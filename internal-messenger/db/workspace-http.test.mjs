@@ -157,6 +157,42 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.equal(await parentId(child),root);
   });
 
+  await t.test('HTTP drafts are private and an atomic send retry preserves newer work', {skip:schemaVersion < 9}, async () => {
+    const room = (await json(manager,'channels',{kind:'case',name:'Draft HTTP fixture',members:[colleague.id]})).id;
+    const draft = 'drafts?channel=' + room;
+    const msg = messages(room);
+    const body = 'Original unposted text';
+    const firstDraft = await json(manager,draft,{body,version:0},200);
+    assert.equal(firstDraft.version,1);
+    assert.equal((await json(manager,draft)).body,body);
+    assert.equal((await json(teammate,draft)).body,'');
+    assert.ok(!(await json(teammate,'drafts?offset=0')).drafts.some(d => d.channel_id === room));
+    await json(outsider,draft,undefined,404);
+    await json(null,draft,undefined,401);
+    const requestId = randomUUID();
+    const post = {body,request_id:requestId,draft_version:firstDraft.version};
+    // The invalid clear is detected after the message insert. Neither operation may survive.
+    await json(manager,msg,{...post,draft_version:-1},400);
+    assert.equal((await json(manager,msg)).messages.length,0);
+    assert.equal((await json(manager,draft)).body,body);
+    const sent = await json(manager,msg,post);
+    assert.equal(sent.draft.body,'');
+    assert.equal(sent.draft.version,2);
+    const replacement = await json(manager,draft,{body:'New draft after send',version:2},200);
+    const retry = await json(manager,msg,post);
+    assert.equal(retry.id,sent.id);
+    assert.equal((await json(manager,msg)).messages.length,1);
+    assert.equal(retry.draft.body,replacement.body);
+    assert.equal(retry.draft.version,replacement.version);
+    const listed = (await json(manager,'drafts?offset=0')).drafts.find(d => d.channel_id === room);
+    assert.equal(listed.body,replacement.body);
+    assert.equal(listed.version,replacement.version);
+    const thread = draft + '&parent=' + sent.id;
+    await json(manager,thread,{body:'Thread draft',version:0},200);
+    assert.equal((await json(manager,thread)).body,'Thread draft');
+    assert.equal((await json(manager,draft)).body,replacement.body);
+  });
+
   await t.test('file-only send, concurrent retry and byte-identical private download', async () => {
     const post = {body:'',request_id:randomUUID(),attachments:[file,another]};
     const [a,b] = await Promise.all([json(manager,messages(privateCase),post),json(manager,messages(privateCase),post)]);
