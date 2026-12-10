@@ -1,0 +1,155 @@
+import { decorateChannels, decorateMessages, handleActivity } from './activity.mjs';
+import { getInbox } from './inbox.mjs';
+
+const schema = 'lawyeon_messenger';
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const statuses = new Set(['진행 중', '자료 대기', '제출 완료', '종결']);
+const invalid = (status = 400) => Object.assign(new Error('Invalid request'), {status});
+
+function id(value) {
+  if (typeof value !== 'string' || !uuid.test(value)) throw invalid();
+  return value;
+}
+
+function displayName(row, ownId) {
+  if (row.kind !== 'direct') return row.name;
+  return row.members?.find(member => member.id !== ownId)?.name || row.name;
+}
+
+async function channelList(client, staff, sessionMarker) {
+  const result = await client.query(`
+    select c.id, c.kind, c.name, info->'members' as members,
+           info->>'status' as status, info->>'next_action' as next_action,
+           coalesce((info->>'can_manage_members')::boolean, false) as can_add_members,
+           ${schema}.is_member(c.id, true) as can_post
+    from ${schema}.channels c
+    cross join lateral ${schema}.channel_info(c.id) as details(info)
+    order by c.created_at, c.id`);
+  const channels = result.rows.map(row => ({...row, name: displayName(row, staff.id)}));
+  const directory = await client.query(`select id, name from ${schema}.directory() order by name, id`);
+  return {
+    staff: {id: staff.id, name: staff.display_name, canPostAsRelo: false, canManageStaff: staff.can_manage_staff, sessionMarker},
+    channels: await decorateChannels(client, channels),
+    directory: directory.rows
+  };
+}
+
+async function openChannel(client, data) {
+  if (!['case', 'direct'].includes(data?.kind) || !Array.isArray(data.members) || data.members.length > 200) throw invalid();
+  const members = [...new Set(data.members.map(id))];
+  const name = data.kind === 'case' && typeof data.name === 'string' ? data.name.trim() : '';
+  if (data.kind === 'case' && (!name || name.length > 100)) throw invalid();
+  if (data.kind === 'direct' && members.length !== 1) throw invalid();
+  const {rows} = await client.query(`select ${schema}.open_channel($1, $2, $3::uuid[]) as id`, [data.kind, name, members]);
+  return rows[0];
+}
+
+async function updateCase(client, channel, data) {
+  if (!statuses.has(data?.status) || typeof data.next_action !== 'string' || data.next_action.length > 500) throw invalid();
+  if (data.add_members !== undefined) {
+    if (!Array.isArray(data.add_members) || data.add_members.length > 200) throw invalid();
+    const members = [...new Set(data.add_members.map(id))];
+    if (members.length) await client.query(`select ${schema}.add_case_members($1, $2::uuid[])`, [channel, members]);
+  }
+  await client.query(`select ${schema}.set_case_info($1, $2, $3)`, [channel, data.status, data.next_action.trim()]);
+  return {ok: true};
+}
+
+async function approveStaff(client, staff, data) {
+  if (!staff.can_manage_staff) throw invalid(403);
+  const email = typeof data?.email === 'string' ? data.email.trim().toLowerCase() : '';
+  const name = typeof data?.name === 'string' ? data.name.trim() : '';
+  const subject = data?.google_subject || null;
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name || name.length > 80 ||
+      (subject !== null && (typeof subject !== 'string' || !/^\d{1,255}$/.test(subject)))) throw invalid();
+  const {rows} = await client.query(`select ${schema}.approve_staff($1, $2, $3) as id`, [email, name, subject]);
+  return rows[0];
+}
+
+const messageFields = `m.id, m.channel_id, m.parent_id, m.created_at, m.body, m.display_author,
+  ${schema}.visible_author(m.channel_id, m.id) as author_name`;
+
+async function visibleChannel(client, channel) {
+  const {rowCount} = await client.query(`select id from ${schema}.channels where id = $1`, [channel]);
+  if (!rowCount) throw invalid(404);
+}
+
+async function messageRoot(client, channel, parent) {
+  if (!parent) return null;
+  const {rows} = await client.query(`select ${messageFields} from ${schema}.messages m
+    where m.channel_id = $1 and m.id = $2 and m.parent_id is null`, [channel, parent]);
+  if (!rows.length) throw invalid(404);
+  return rows[0];
+}
+
+async function messagePage(client, url, channel, parent) {
+  const cursor = url.searchParams.has('before') ? id(url.searchParams.get('before')) : null;
+  const root = await messageRoot(client, channel, parent);
+  const {rows} = await client.query(`select ${messageFields},
+    (select count(*)::int from ${schema}.messages r where r.channel_id = m.channel_id and r.parent_id = m.id) as replies
+    from ${schema}.messages m
+    where m.channel_id = $1 and m.parent_id is not distinct from $2::uuid
+    and ($3::uuid is null or (m.created_at, m.id) < (select p.created_at, p.id from ${schema}.messages p
+      where p.channel_id = $1 and p.parent_id is not distinct from $2::uuid and p.id = $3))
+    order by m.created_at desc, m.id desc limit 101`, [channel, parent, cursor]);
+  const more = rows.length > 100;
+  if (more) rows.pop();
+  const nextCursor = more ? rows[rows.length - 1].id : null;
+  const decorated = await decorateMessages(client, root ? [...rows, root] : rows);
+  return {root: root ? decorated.pop() : null, messages: decorated.reverse(), nextCursor};
+}
+
+async function sendMessage(client, staff, channel, parent, data) {
+  if (typeof data?.body !== 'string' || !data.body.trim() || data.body.length > 12000) throw invalid();
+  if (data.author !== undefined && data.author !== 'staff') throw invalid(403);
+  const requestId = data.request_id === undefined ? null : id(data.request_id);
+  const body = data.body.trim();
+  if (requestId) {
+    await client.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [staff.id + ':' + requestId]);
+    const {rows} = await client.query(`select id, channel_id, parent_id, body from ${schema}.messages
+      where actor_id = $1 and request_id = $2`, [staff.id, requestId]);
+    if (rows.length) {
+      const prior = rows[0];
+      if (prior.channel_id !== channel || prior.parent_id !== parent || prior.body !== body) throw invalid(409);
+      return {id: prior.id};
+    }
+  }
+  if (parent) await messageRoot(client, channel, parent);
+  const {rows} = await client.query(`insert into ${schema}.messages
+    (channel_id, parent_id, actor_id, display_author, body, request_id)
+    values ($1, $2, $3, 'staff', $4, $5) returning id`, [channel, parent, staff.id, body, requestId]);
+  return rows[0];
+}
+
+async function search(client, staff, url) {
+  const term = (url.searchParams.get('q') || '').trim();
+  if (!term || term.length > 200) throw invalid();
+  const channel = url.searchParams.has('channel') ? id(url.searchParams.get('channel')) : null;
+  const {rows} = await client.query(`select ${messageFields}, c.kind, c.name,
+    case when c.kind = 'direct' then ${schema}.channel_info(c.id)->'members' end as members
+    from ${schema}.messages m join ${schema}.channels c on c.id = m.channel_id
+    where ($1::uuid is null or m.channel_id = $1) and strpos(lower(m.body), lower($2)) > 0
+    order by m.created_at desc, m.id desc limit 50`, [channel, term]);
+  return {messages: rows.map(row => {
+    const {kind, name, members, ...message} = row;
+    return {...message, channel_name: displayName({kind, name, members}, staff.id)};
+  })};
+}
+
+export async function workspaceRequest(client, staff, {method, route, url, payload, sessionMarker}) {
+  if (method === 'GET' && route === 'channels') return channelList(client, staff, sessionMarker);
+  if (method === 'POST' && route === 'channels') return openChannel(client, payload);
+  if (method === 'POST' && route === 'staff') return approveStaff(client, staff, payload);
+  if (method === 'GET' && route === 'search') return search(client, staff, url);
+  if (method === 'GET' && route === 'inbox') return getInbox(client, staff, url.searchParams.get('view'));
+  if (!['channel-info', 'messages', 'reaction', 'read'].includes(route)) throw invalid(404);
+  const channel = id(url.searchParams.get('channel'));
+  await visibleChannel(client, channel);
+  if (route === 'channel-info' && method === 'POST') return updateCase(client, channel, payload);
+  if (route === 'reaction' || route === 'read') return handleActivity(client, {method, route, channel, payload});
+  if (route !== 'messages') throw invalid(405);
+  const parent = url.searchParams.has('parent') ? id(url.searchParams.get('parent')) : null;
+  if (method === 'GET') return messagePage(client, url, channel, parent);
+  if (method === 'POST') return sendMessage(client, staff, channel, parent, payload);
+  throw invalid(405);
+}

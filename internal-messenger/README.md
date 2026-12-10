@@ -1,13 +1,15 @@
-# 로연 사내 메신저
-독립 Node 웹 서비스. 공개 웹사이트 및 기존 관리자 대시보드와 별개다. 기존 Supabase의 격리 스키마를 쓰며 AI API는 사용하지 않는다.
+# 로연 팀 메신저
 
-## 개발
-Node 22 이상. 이 디렉터리에서 `npm ci`와 `npm test`. 격리 DB와 합성 Google 계정으로 검증하며, 실제 Google 로그인을 대신하지 않는다.
+운영 화면은 [팀 메신저](https://www.lawyeon-immigration.com/team/)에서 연다. GitHub Pages가 `team/`의 HTML, CSS와 JavaScript를 제공하고, 같은 홈페이지에서 사용하는 Supabase 프로젝트의 전용 Edge Function과 비공개 스키마가 인증 및 대화를 처리한다.
 
-## 배포 확인
-- 운영 Origin: https://team.lawyeon-immigration.com (DNS·HTTPS 미설정). 기존 홈페이지 및 관리자 로그인을 변경하지 않는다.
-- 메신저용 Google Auth Platform OAuth Web client를 만든다. 조직 밖 승인 계정도 쓸 수 있도록 External을 고르고 Authorized JavaScript origins에 운영 Origin을 등록한다. Google 데이터 접근 scope는 추가하지 않는다. 서버에 Client ID만 입력한다.
-- 이미 동의한 Google 계정은 가능한 Chrome에서 One Tap/FedCM을 이용한다. 첫 동의, 계정 선택 또는 자동 선택 비지원 때는 Google 로그인 버튼만 표시한다. 이메일 코드·링크·별도 비밀번호는 사용하지 않는다. 사용자가 로그아웃한 경우 자동 재로그인을 하지 않는다.
-- PREVIEW 및 배포 서버의 환경 변수는 `MESSENGER_ORIGIN`, `GOOGLE_CLIENT_ID`, `MESSENGER_SESSION_SECRET`(32-byte 이상 base64url), `MESSENGER_DATABASE_URL`. 관리자 계정·service role 키를 서버나 브라우저에 넘기지 않는다.
-- 첫 두 DB migration만 분리된 검증 환경에서 먼저 적용한다. 메신저 DB 역할의 기존 public 데이터 접근이 없어야 한다. 승인 명단에 확인된 Google subject와 검증된 이메일을 미리 등록한다. 개인 Gmail도 명단에 있으면 허용한다. Google이 현재 이메일 통제를 보증하지 않는 주소는 이메일 문자열만으로 자동 등록하지 않는다.
-- 미로그인, 미승인, 개인 Gmail 승인, 사건 미배정·권한 회수, 자동 로그인 재방문/로그아웃, 실제 댓글과 Relo 표시·감사 기록을 별도 HTTPS에서 확인한 뒤 운영 배포한다.
+## 운영 코드
+
+- `../team/` — 브라우저 화면과 Google 로그인, 채널·DM, 메시지·스레드, 멘션과 반응
+- `edge/` — 운영 Edge Function과 [배포 및 작성자 권한 안내](edge/README.md)
+- `db/` — 운영 메신저의 데이터 구조와 권한 변경 이력
+
+공개 저장소에는 승인 명단과 사건 자료를 저장하지 않는다. 최초 승인 후에는 센터장 계정에서 팀원을 관리한다. 사건 채널을 만들 때 대화에 참여할 사람을 선택하고, 채널 정보에서 진행 상태와 후속 업무를 공유한다.
+
+## 로컬 프로토타입
+
+`server.mjs`와 이 디렉터리 바로 아래의 정적 파일은 기존 독립 Node 서버의 개발용 프로토타입이다. 해당 서버의 테스트는 Node 22 이상에서 이 디렉터리의 `npm ci`, `npm test`로 실행한다. 운영 화면과 API 변경은 위의 운영 코드 경로에 반영한다.

@@ -1,8 +1,120 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; connect-src https://gqistzsergddnpcvuzba.supabase.co https://accounts.google.com; img-src 'self' data:; form-action 'none';"><meta name="referrer" content="strict-origin-when-cross-origin"><title>로연 사내 메신저</title><link rel="stylesheet" href="/team/app.css"><script src="https://accounts.google.com/gsi/client" defer></script><script src="/team/app.js" defer></script></head>
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#3c183f">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; connect-src https://gqistzsergddnpcvuzba.supabase.co https://accounts.google.com; img-src 'self' data:; form-action 'none';">
+  <title>로연 팀 메신저 · 출입국이민법센터</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/team/app.css?v=20261210-2">
+  <script src="https://accounts.google.com/gsi/client" defer></script>
+  <script src="/team/social.js?v=20261210-2" defer></script>
+  <script src="/team/app.js?v=20261210-2" defer></script>
+</head>
 <body>
-<section id="login" class="sign-in" hidden><h1>로연 업무공간</h1><p class="hint">승인된 Google 계정으로 로그인해 주세요.</p><div id="google-button"></div><p id="login-error" class="local-error" role="alert"></p></section>
-<div id="workspace" class="workspace" hidden>
-<nav class="rail" aria-label="채널 및 개인 메시지"><header class="rail-head">로연 업무공간</header><section class="rail-section"><h2>채널</h2><ul class="rail-list" id="channels"></ul></section><section class="rail-section"><h2>개인 메시지</h2><ul class="rail-list" id="direct"></ul></section><footer class="rail-foot"><span id="staff"></span><br><button type="button" id="sign-out">로그아웃</button></footer></nav>
-<main class="pane"><header class="pane-header"><h1 id="channel-title">대화</h1></header><section id="messages" class="message-list" aria-label="대화 내용"></section><form id="channel-form" class="composer" hidden><textarea name="body" maxlength="12000" aria-label="채널에 메시지 쓰기" placeholder="메시지 쓰기" required></textarea><div class="composer-controls"><label class="relo-option" hidden><input type="checkbox" name="relo"> Relo 작성으로 게시</label><button type="submit">보내기</button></div><p class="local-error" role="alert"></p></form></main>
-<aside id="thread" class="thread" aria-labelledby="thread-title" hidden><header class="thread-header"><h2 id="thread-title">스레드</h2><button id="thread-link" type="button">링크 복사</button><button id="thread-close" type="button" aria-label="스레드 닫기">닫기</button></header><section id="replies" class="message-list" aria-label="스레드 답글"></section><form id="reply-form" class="composer"><textarea name="body" maxlength="12000" aria-label="스레드에 답글 쓰기" placeholder="답글 쓰기" required></textarea><div class="composer-controls"><label class="relo-option" hidden><input type="checkbox" name="relo"> Relo 작성으로 게시</label><button type="submit">보내기</button></div><p class="local-error" role="alert"></p></form></aside></div>
-</body></html>
+  <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+      <symbol id="i-thread" viewBox="0 0 24 24"><path d="M3.5 4.5h14v10h-8l-4.4 3.1v-3.1H3.5zM20.5 9v10h-2v2l-3.7-2H11"/></symbol>
+      <symbol id="i-at" viewBox="0 0 24 24"><circle cx="11.4" cy="11.7" r="3.4"/><path d="M14.9 8.2v5.2c0 2.1 3.7 2.4 4.6-.6C21 7 16.9 3.3 12.2 3.3a8.4 8.4 0 1 0 4.3 15.6"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5m0-9v.4"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="m4 4 16 8-16 8 2-7 9-1-9-1z"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 14 4-4m-1-3 2-2a4.24 4.24 0 0 1 6 6l-3 3a4.24 4.24 0 0 1-6 0m-1 3-2 2a4.24 4.24 0 1 1-6-6l3-3a4.24 4.24 0 0 1 6 0"/></symbol>
+      <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 5H5v14h5m5-11 4 4-4 4m4-4H9"/></symbol>
+    </defs>
+  </svg>
+  <section id="login" class="sign-in" aria-labelledby="login-title">
+    <div class="login-card">
+      <div class="brand-panel">
+        <div class="login-wordmark"><span class="brand-mark" aria-hidden="true"></span><span>LAWYEON</span></div>
+        <div class="brand-art" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div class="brand-caption">법무법인 로연<br><strong>출입국이민법센터</strong></div>
+      </div>
+      <div class="login-main">
+        <div class="login-content">
+          <h1 id="login-title">팀 메신저</h1>
+          <p>승인된 Google 계정으로 로그인해 주세요.</p>
+          <div id="google-button" class="google-button"></div>
+          <p id="login-error" class="local-error" role="alert"></p>
+          <noscript><p>메신저를 이용하려면 브라우저에서 JavaScript를 허용해 주세요.</p></noscript>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="workspace" class="workspace" hidden>
+    <header class="workspace-bar">
+      <button type="button" id="search-open" class="rail-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>로연 팀 메신저에서 검색</span><kbd class="search-shortcut" aria-hidden="true">Ctrl / ⌘ K</kbd></button>
+    </header>
+    <nav class="rail" aria-label="채널 및 개인 메시지">
+      <div class="rail-brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div><strong>로연 팀 메신저</strong><span>출입국이민법센터</span></div>
+        <button type="button" class="icon-button mobile-only" id="nav-close" aria-label="채널 목록 닫기"><svg class="icon"><use href="#i-close"/></svg></button>
+      </div>
+
+      <div class="rail-scroll">
+        <div class="inbox-links">
+          <button type="button" id="inbox-threads" class="inbox-link"><svg class="icon" aria-hidden="true"><use href="#i-thread"/></svg><span>스레드</span></button>
+          <button type="button" id="inbox-mentions" class="inbox-link"><svg class="icon" aria-hidden="true"><use href="#i-at"/></svg><span>내 멘션</span></button>
+        </div>
+        <section id="announcements-section" class="rail-section" aria-labelledby="announcements-label" hidden>
+          <div class="section-header"><h2 id="announcements-label">공지 채널</h2></div>
+          <ul class="rail-list" id="announcements"></ul>
+        </section>
+        <section class="rail-section" aria-labelledby="channels-label">
+          <div class="section-header"><h2 id="channels-label">사건 채널</h2><button type="button" id="new-channel" class="icon-button" title="채널 만들기" aria-label="채널 만들기"><svg class="icon"><use href="#i-plus"/></svg></button></div>
+          <ul class="rail-list" id="channels"></ul>
+        </section>
+        <section class="rail-section" aria-labelledby="dm-label">
+          <div class="section-header"><h2 id="dm-label">개인 메시지</h2><button type="button" id="new-direct" class="icon-button" title="개인 메시지 시작" aria-label="개인 메시지 시작"><svg class="icon"><use href="#i-plus"/></svg></button></div>
+          <ul class="rail-list dm-list" id="direct"></ul>
+        </section>
+      </div>
+      <button type="button" id="manage-members" hidden>팀원 관리</button>
+      <footer class="rail-foot">
+        <span class="staff-avatar" id="staff-avatar" aria-hidden="true"></span>
+        <strong id="staff"></strong>
+        <button type="button" id="sign-out" class="icon-button" aria-label="로그아웃" title="로그아웃"><svg class="icon"><use href="#i-exit"/></svg></button>
+      </footer>
+    </nav>
+    <button type="button" id="nav-shade" class="nav-shade" aria-label="채널 목록 닫기" tabindex="-1"></button>
+    <main class="pane" aria-labelledby="channel-title">
+      <header class="pane-header">
+        <button type="button" id="nav-open" class="icon-button mobile-only" aria-label="채널 목록 열기"><svg class="icon"><use href="#i-menu"/></svg></button>
+        <span id="channel-symbol" class="channel-symbol" aria-hidden="true">#</span>
+        <div class="heading-group"><h1 id="channel-title">대화</h1><p id="channel-subtitle"></p></div>
+        <button type="button" id="channel-details" class="detail-button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>채널 정보</span></button>
+      </header>
+      <p id="connection" class="connection" role="status"></p>
+      <section id="messages" class="message-list" aria-label="채널 대화" tabindex="0"></section>
+      <form id="channel-form" class="composer" hidden>
+        <textarea name="body" rows="2" maxlength="12000" aria-label="대화에 메시지 쓰기" placeholder="메시지 쓰기" required></textarea>
+        <div class="composer-controls"><span class="key-hint" aria-hidden="true">Shift + Enter로 줄바꿈</span><button type="submit" class="send-button" aria-label="메시지 보내기" title="메시지 보내기"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>보내기</span></button></div>
+        <p class="local-error" role="alert"></p>
+      </form>
+    </main>
+    <aside id="thread" class="thread" aria-labelledby="thread-title" hidden>
+      <header class="thread-header">
+        <h2 id="thread-title">스레드</h2>
+        <button type="button" id="thread-link" class="icon-button" title="스레드 링크 복사" aria-label="스레드 링크 복사"><svg class="icon"><use href="#i-link"/></svg></button>
+        <button type="button" id="thread-close" class="icon-button" title="스레드 닫기" aria-label="스레드 닫기"><svg class="icon"><use href="#i-close"/></svg></button>
+      </header>
+      <section id="replies" class="message-list" aria-label="스레드 답글" tabindex="0"></section>
+      <form id="reply-form" class="composer">
+        <textarea name="body" rows="2" maxlength="12000" aria-label="스레드에 답글 쓰기" placeholder="답글 쓰기" required></textarea>
+        <div class="composer-controls"><span class="key-hint" aria-hidden="true">Shift + Enter로 줄바꿈</span><button type="submit" class="send-button" aria-label="답글 보내기" title="답글 보내기"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>보내기</span></button></div>
+        <p class="local-error" role="alert"></p>
+      </form>
+    </aside>
+  </div>
+  <dialog id="workspace-dialog" class="workspace-dialog"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

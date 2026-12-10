@@ -1,6 +1,41 @@
-# Production /team deployment
-- Serve repository `team/` unchanged over GitHub Pages. Never add case data, credentials or staff rosters to these assets.
-- Authorize JS origin `https://www.lawyeon-immigration.com` (path omitted). Use existing Google client; no shared admin auth changes.
-- Deploy only this function as `lawyeon-messenger` to the existing Supabase project. Its Google/OAuth and app sessions are verified inside the function; do not change JWT settings for other functions.
-- Required Edge secrets: LAWHO_MESSENGER_GOOGLE_ID, LAWHO_MESSENGER_SESSION_KEY (32+ random bytes base64url), LAWHO_MESSENGER_DB_URL (TLS, dedicated LOGIN granted ONLY lawyeon_messenger_runtime; no postgres password/service role).
-- Keep empty until real Google token verification and Google subject enrollment can be completed in a controlled flow. Neither previews nor main should be announced until staff login, denied access, message/post/thread and re-entry have been checked. No browser local/session storage for credentials, no new hosting or DNS.
+# Production team messenger
+
+The private workspace opens at [lawyeon-immigration.com/team](https://www.lawyeon-immigration.com/team). GitHub Pages serves `team/`. The existing Supabase project runs the `lawyeon-messenger` Edge Function and keeps messages, approved staff, and conversation membership in the private `lawyeon_messenger` schema.
+
+The interface can be published ahead of the backend upgrade. With the earlier API it uses the existing conversations, thread replies and a search of loaded messages. When the authenticated roster includes the staff directory and staff ID, it enables the workspace features below.
+
+## Google sign-in and staff approval
+
+1. A messenger manager approves a staff member's exact Google email and display name in the workspace. The new member receives access to shared announcements. Case access is granted separately, and the two participants see their own direct messages.
+2. The staff member opens `/team` and uses Google's sign-in button. Google can reuse its existing account session or show its account chooser. The Edge Function checks the Google signature, issuer, client ID, token expiry, nonce, and verified email.
+3. For an approved Gmail address or a Google Workspace account carrying a signed hosted-domain claim, the first successful sign-in binds the Google account's numeric subject to that staff record. Future requests must match the enabled employee.
+4. A Google account using an externally managed email is also eligible. The sign-in screen gives the account holder their own numeric Google subject for manager confirmation. The manager verifies the account holder through an existing staff contact, then submits the same approved name and email with that subject. The employee can then sign in. An existing binding can only be changed through a separately reviewed administrative operation.
+
+The browser posts ordinary messages under the signed-in employee's name. New case channels include the creator, the selected staff and Relo. A case creator or a participating manager can add approved staff later. A direct conversation is restricted to its original pair.
+
+## Cloud posting as Relo
+
+When the user requests a post from the cloud assistant, confirm the intended case or shared announcement channel from the instruction and use the trusted Supabase connector. The connector calls the private SQL function below with bound parameters. A successful call returns the new message UUID.
+
+```sql
+select lawyeon_messenger.post_relo(
+  $1::uuid,  -- target channel
+  $2::text,  -- exact message
+  $3::uuid,  -- top-level message for a thread reply, otherwise NULL
+  $4::uuid   -- unique request ID, reused on retries of the same post
+);
+```
+
+Relo has a distinct database identity and must have posting membership in the target channel. The function accepts case and shared announcement channels. Direct messages are private to their participants. Web users and the Edge runtime have no execution grant on this function. A mention in the messenger is a message addressed to Relo, and an assistant response requires a separately initiated cloud action. The application makes no model API calls.
+
+## Deployment
+
+- Serve the repository's `team/` assets at the existing Pages origin. Keep employee names, addresses, Google subjects, client records and message content out of public source.
+- Keep `https://www.lawyeon-immigration.com` as the authorized JavaScript origin of the Google web client. The browser retrieves the public client ID from the sign-in endpoint.
+- On the existing private messenger schema, apply `internal-messenger/db/003-workspace.sql`, `internal-messenger/db/004-message-activity.sql` and `internal-messenger/db/005-team-membership.sql` in order on a fresh upgrade. On an existing deployment, check migration history and only apply outstanding changes. Keep the original schema and role grants in place.
+- Deploy index.ts, core.mjs, workspace.mjs, activity.mjs and inbox.mjs from `internal-messenger/edge/` together with `index.ts` as the entrypoint. This function verifies Google ID tokens and its own messenger sessions internally, so its gateway setting is `verify_jwt=false`.
+- Configure `LAWHO_MESSENGER_GOOGLE_ID`, `LAWHO_MESSENGER_SESSION_KEY` (at least 32 random bytes encoded as base64url), and `LAWHO_MESSENGER_DB_URL` (TLS connection for a dedicated login with the private messenger runtime role). Store values in Edge secrets. Other functions and the website's administrator login use their own settings.
+
+## Verification
+
+From the production origin, the sign-in challenge should succeed and an unauthenticated channel request should return HTTP 401. Check approved Google sign-in and denied access for an unapproved account. With authorized test participants, verify case membership, the isolation of a direct conversation, thread replies, unread counts, reactions, and sign-out. Use rollback-only database checks for cloud posting and private membership tests on production.

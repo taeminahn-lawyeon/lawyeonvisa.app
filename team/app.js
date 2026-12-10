@@ -1,182 +1,853 @@
-"use strict";
-const byId=(id)=>document.getElementById(id);
-let staff=null,channels=[],active=null,parent=null,selection=0,pending=false;
-const list=byId('messages'),replies=byId('replies'),thread=byId('thread'),forms=[byId('channel-form'),byId('reply-form')];
-const backend='https://gqistzsergddnpcvuzba.supabase.co/functions/v1/lawyeon-messenger/';
-let authToken='',challenge='';
-async function api(route,data) {
-  const headers={};
-  if(authToken)headers.Authorization='Bearer '+authToken;
-  if(data!==undefined)headers['Content-Type']='application/json';
-  if(route==='sign-in'&&data!==undefined&&challenge)headers['x-messenger-challenge']=challenge;
-  const response=await fetch(backend+route,{cache:'no-store',credentials:'omit',headers,...(data===undefined?{}:{method:'POST',body:JSON.stringify(data)})});
-  if(response.ok && route==='sign-in' && data===undefined)challenge=response.headers.get('x-messenger-challenge')??'';
-  if(response.ok && route==='sign-in' && data!==undefined){authToken=response.headers.get('x-messenger-session')??'';challenge='';}
-  if(route==='sign-out'||response.status===401){authToken='';challenge='';}
-  const payload=await response.json();
-  if(!response.ok) throw Object.assign(new Error(payload.error),{status:response.status});
-  return payload;
-}
-function showLogin(message='') {
-  staff=null;channels=[];clearConversation();
-  byId('channels').replaceChildren();byId('direct').replaceChildren();byId('staff').textContent='';
-  document.querySelectorAll('.relo-option').forEach(n=>{n.hidden=true;});
-  byId('workspace').hidden=true;byId('login').hidden=false;byId('login-error').textContent=message;
-}
-async function loginForm(message='') {
-  showLogin(message);
-  const root=byId('google-button');root.replaceChildren();
-  try {
-    const {clientId,nonce}=await api('sign-in');
-    if(!window.google?.accounts?.id) throw new Error('Google 로그인 화면을 불러오지 못했습니다.');
-    let skipAuto=Boolean(message);
-    try {skipAuto ||= sessionStorage.getItem('lawyeon-signed-out')==='1';}catch{}
-    let processing=false;
-    google.accounts.id.initialize({client_id:clientId,nonce,use_fedcm_for_prompt:true,use_fedcm_for_button:true,auto_select:!skipAuto,callback:async({credential})=>{
-      if(processing)return;
-      processing=true;
-      try{await api('sign-in',{credential});try{sessionStorage.removeItem('lawyeon-signed-out');}catch{} await loadWorkspace();}
-      catch(error){await loginForm(error.message);}
-    }});
-    google.accounts.id.renderButton(root,{theme:'outline',size:'large',text:'signin_with'});
-    if(!skipAuto) google.accounts.id.prompt();
-  }catch(error){byId('login-error').textContent=error.message;}
-}
-function textNode(tag,text,className) {
-  const node=document.createElement(tag);if(className)node.className=className;node.textContent=text;return node;
-}
-function labels() {
-  byId('channels').replaceChildren();byId('direct').replaceChildren();
-  for(const c of channels){
-    const item=document.createElement('li'),button=textNode('button',(c.kind==='direct'?'':'#  ')+c.name);
-    button.type='button';
-    if(c.id===active?.id)button.setAttribute('aria-current','true');
-    button.addEventListener('click',()=>select(c));
-    item.append(button);byId(c.kind==='direct'?'direct':'channels').append(item);
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const endpoint = 'https://gqistzsergddnpcvuzba.supabase.co/functions/v1/lawyeon-messenger/';
+  const channelForm = $('channel-form');
+  const replyForm = $('reply-form');
+  const dialog = $('workspace-dialog');
+  const dayFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+  const timeFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' });
+  const statuses = ['진행 중', '자료 대기', '제출 완료', '종결'];
+  const drafts = new Map();
+  const deliveries = new Map();
+  const readMessages = new Map();
+  let token = '', challenge = '', loginVersion = 0, rosterRequest = 0, appliedRoster = 0;
+  let staff = null, channels = [], directory = [], active = null, threadId = null;
+  let fullWorkspace = false;
+  let timeline = null, discussion = null, polling = false, dialogVersion = 0;
+  let openTarget = null, navigationTicket = 0;
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
   }
-}
-function url() {
-  const current=new URL(location.href);
-  if(active)current.searchParams.set('channel',active.id);else current.searchParams.delete('channel');
-  if(parent)current.searchParams.set('thread',parent.id);else current.searchParams.delete('thread');
-  history.replaceState(null,'',current);
-}
-function drawMessage(msg,{withReplies=false,root=false}={}) {
-  const el=textNode('article','',root?'message root-message':'message');
-  if(msg.display_author==='relo'){
-    const avatar=textNode('span','R','relo-avatar');avatar.setAttribute('aria-hidden','true');el.append(avatar);
+  function button(text, className, action) {
+    const node = el('button', className, text);
+    node.type = 'button';
+    if (action) node.addEventListener('click', action);
+    return node;
   }
-  el.append(textNode('strong',msg.author_name??'팀원'));
-  const time=textNode('time',new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(msg.created_at)));
-  time.dateTime=msg.created_at; el.append(time,textNode('p',msg.body));
-  if(withReplies){const open=textNode('button',msg.replies?'답글 '+msg.replies+'개':'스레드에 답글','reply-link');open.type='button';open.addEventListener('click',()=>openThread(msg));el.append(open);}
-  return el;
-}
-function paint(holder, rows, options) {
-  const before=holder.scrollHeight-holder.scrollTop-holder.clientHeight;
-  const key=JSON.stringify([options.root?.id??'',...rows.map(m=>[m.id,m.replies,m.author_name,m.display_author])]);
-  if(holder.dataset.signature===key)return;
-  holder.dataset.signature=key;
-  holder.replaceChildren(...(options.root?[drawMessage(options.root,{root:true})]:[]),...rows.map(row=>drawMessage(row,options)));
-  if(!rows.length&&!options.root)holder.append(textNode('p','아직 메시지가 없습니다.','info'));
-  if(before<60)holder.scrollTop=holder.scrollHeight;
-}
-const route=(channel,p)=>'messages?channel='+encodeURIComponent(channel)+(p?'&parent='+encodeURIComponent(p):'');
-async function refresh({link=null}={}) {
-  if(!staff||pending)return;
-  pending=true;
-  const current=selection;
-  try{
-    const roster=await api('channels');
-    if(current!==selection)return;
-    const previouslyActive=active;
-    if(staff.sessionMarker!==roster.staff.sessionMarker){
-      await loadWorkspace(roster);
-      return;
+  function path(name, params = {}) {
+    const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== ''));
+    return name + (query.size ? '?' + query : '');
+  }
+  async function request(route, data, extraHeaders = {}) {
+    const headers = { ...extraHeaders };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const controller = new AbortController();
+    const options = { cache: 'no-store', credentials: 'omit', headers, signal: controller.signal };
+    if (data !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      Object.assign(options, { method: 'POST', body: JSON.stringify(data) });
     }
+    let response, payload;
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      response = await fetch(endpoint + route, options);
+      payload = await response.json().catch(() => null);
+    } catch {
+      throw new Error(controller.signal.aborted ? '서버 응답이 지연되고 있습니다. 다시 시도해 주세요.' : '연결이 끊겼습니다. 네트워크 연결을 확인해 주세요.');
+    } finally { clearTimeout(timeout); }
+    if (!payload || typeof payload !== 'object') {
+      throw Object.assign(new Error('서버 응답을 확인할 수 없습니다. 다시 시도해 주세요.'), { status: response.status });
+    }
+    if (!response.ok) throw Object.assign(new Error(payload.error || '요청을 처리하지 못했습니다.'), { status: response.status });
+    return { payload, headers: response.headers };
+  }
+  async function api(route, data) {
+    const order = route === 'channels' && data === undefined ? ++rosterRequest : 0;
+    const { payload } = await request(route, data);
+    if (order) payload.order = order;
+    return payload;
+  }
+  function clearPrivateState() {
+    window.MessengerSocial?.dismiss();
+    fullWorkspace = false;
+    staff = active = threadId = timeline = discussion = null;
+    channels = []; directory = []; drafts.clear(); deliveries.clear(); readMessages.clear();
+    for (const id of ['announcements', 'channels', 'direct', 'messages', 'replies', 'staff', 'staff-avatar', 'channel-title', 'channel-subtitle', 'toast']) {
+      $(id)?.replaceChildren();
+    }
+    closeDialog();
+    $('workspace').dataset.nav = 'closed';
+    $('thread').hidden = true;
+    $('manage-members').hidden = true;
+    for (const form of [channelForm, replyForm]) { form.reset(); form.querySelector('[role=alert]').textContent = ''; }
+  }
+  function authError(error) {
+    if (error.status !== 401) return false;
+    if (staff) void showLogin('다시 로그인해 주세요.');
+    return true;
+  }
+  async function showLogin(message = '') {
+    const version = ++loginVersion;
+    clearPrivateState();
+    token = challenge = '';
+    $('workspace').hidden = true;
+    $('boot')?.setAttribute('hidden', '');
+    $('login').hidden = false;
+    const errorBox = $('login-error');
+    errorBox.textContent = message;
+    const googleButton = $('google-button');
+    googleButton.replaceChildren();
+    try {
+      const result = await request('sign-in');
+      if (version !== loginVersion) return;
+      challenge = result.headers.get('x-messenger-challenge') || '';
+      const gis = window.google?.accounts?.id;
+      if (!gis || !challenge) throw new Error('Google 로그인에 연결할 수 없습니다.');
+      let signedOut = Boolean(message);
+      try { signedOut ||= sessionStorage.getItem('lawyeon-signed-out') === '1'; } catch {}
+      let processing = false;
+      gis.initialize({
+        client_id: result.payload.clientId, nonce: result.payload.nonce,
+        use_fedcm_for_prompt: true, use_fedcm_for_button: true, auto_select: !signedOut,
+        callback: async ({ credential }) => {
+          if (processing || version !== loginVersion) return;
+          processing = true;
+          errorBox.textContent = '계정을 확인하고 있습니다.';
+          try {
+            const auth = await request('sign-in', { credential }, { 'x-messenger-challenge': challenge });
+            if (version !== loginVersion) return;
+            token = auth.headers.get('x-messenger-session') || '';
+            if (!token) throw new Error('로그인 세션을 확인할 수 없습니다.');
+            challenge = '';
+            const roster = await api('channels');
+            if (version !== loginVersion) return;
+            try { sessionStorage.removeItem('lawyeon-signed-out'); } catch {}
+            $('login').hidden = true;
+            $('workspace').hidden = false;
+            applyRoster(roster);
+            navigateFromUrl();
+            if (location.search && !active) writeUrl('replace');
+          } catch (e) { if (version === loginVersion) void showLogin(e.message); }
+        }
+      });
+      gis.renderButton(googleButton, { theme: 'outline', size: 'large', text: 'signin_with', locale: 'ko' });
+      if (!signedOut) gis.prompt();
+    } catch (e) {
+      if (version !== loginVersion) return;
+      errorBox.textContent = e.message;
+      googleButton.replaceChildren(button('다시 연결', 'secondary', () => {
+        if (window.google?.accounts?.id) void showLogin();
+        else location.reload();
+      }));
+    }
+  }
+  function closeDialog() {
+    dialogVersion++;
+    if (dialog.open) dialog.close();
+    dialog.replaceChildren();
+  }
+  let toastTimer;
+  function notify(text) {
+    $('toast').textContent = text;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 3200);
+  }
+  function initial(name) {
+    const value = String(name || '').trim();
+    return Array.from(value)[0]?.toLocaleUpperCase() || '·';
+  }
+  function avatar(name, isRelo, klass = 'avatar') {
+    const node = el('span', klass, initial(name));
+    node.setAttribute('aria-hidden', 'true');
+    node.dataset.tone = isRelo ? 'relo' : String(Array.from(name || '').reduce((n, c) => n + c.codePointAt(0), 0) % 6);
+    return node;
+  }
+  function renderSidebar() {
+    for (const [id, kind] of [['announcements', 'announcement'], ['channels', 'case'], ['direct', 'direct']]) {
+      const rows = channels.filter(c => c.kind === kind);
+      const direct = kind === 'direct';
+      if (kind === 'announcement') $('announcements-section').hidden = !rows.length;
+      const items = rows.map(c => {
+        const li = el('li');
+        const control = button('', 'nav-item', () => select(c));
+        if (c.id === active?.id) control.setAttribute('aria-current', 'true');
+        const symbol = direct ? avatar(c.name, false, 'nav-symbol nav-avatar') : el('span', 'nav-symbol', '#');
+        symbol.setAttribute('aria-hidden', 'true');
+        control.append(symbol, el('span', 'nav-name', c.name));
+        if (c.unread > 0) {
+          control.classList.add('unread');
+          const badge = el('span', 'unread-count', c.unread > 99 ? '99+' : String(c.unread));
+          badge.setAttribute('aria-label', '읽지 않은 메시지 ' + c.unread + '개');
+          control.append(badge);
+        }
+        li.append(control);
+        return li;
+      });
+      if (direct) {
+        const known = new Set(rows.flatMap(c => (c.members || []).map(p => p.id)));
+        for (const person of directory.filter(p => p.id !== staff.id && !known.has(p.id))) {
+          const item = el('li');
+          const control = button('', 'nav-item', () => startDirect(person));
+          control.append(avatar(person.name, false, 'nav-symbol nav-avatar'), el('span', 'nav-name', person.name));
+          item.append(control); items.push(item);
+        }
+      }
+      $(id).replaceChildren(...items);
+      if (kind !== 'announcement') $(id).closest('section').hidden = !fullWorkspace && !items.length;
+    }
+  }
+  function applyRoster(roster) {
+    if (roster.order < appliedRoster) return;
+    appliedRoster = roster.order;
+    const supported = Boolean(roster.staff.id) && Array.isArray(roster.directory);
+    const switched = supported !== fullWorkspace;
+    fullWorkspace = supported;
+    const changed = switched || JSON.stringify([channels, directory]) !== JSON.stringify([roster.channels, roster.directory || []]);
+    if (switched) {
+      closeDialog();
+      window.MessengerSocial?.dismiss();
+    }
+    staff = roster.staff;
+    channels = roster.channels;
+    directory = fullWorkspace ? roster.directory : [];
+    $('staff').textContent = staff.name;
+    if ($('staff-avatar')) $('staff-avatar').textContent = initial(staff.name);
+    $('manage-members').hidden = !fullWorkspace || !staff.canManageStaff;
+    for (const id of ['new-channel', 'new-direct', 'inbox-threads', 'inbox-mentions', 'channel-details']) $(id).hidden = !fullWorkspace;
+    $('inbox-threads').parentElement.hidden = !fullWorkspace;
+    $('search-open').querySelector('span').textContent = fullWorkspace ? '로연 팀 메신저에서 검색' : '현재 대화와 채널 찾기';
+    if (active) {
+      const updated = channels.find(c => c.id === active.id);
+      if (!updated) {
+        drafts.clear(); deliveries.clear(); closeDialog();
+        select(channels[0] || null, { history: 'replace' });
+        return;
+      }
+      active = updated;
+      updateHeader();
+      if (switched) {
+        for (const view of [timeline, discussion]) if (view?.ready) renderView(view);
+      }
+    }
+    if (changed) renderSidebar();
+  }
+  function updateHeader() {
+    $('channel-title').textContent = active?.name || '업무 대화';
+    $('channel-symbol').textContent = active?.kind === 'direct' ? initial(active.name) : '#';
+    const count = active?.members?.length;
+    const summary = [];
+    if (active?.kind === 'case' && !fullWorkspace) summary.push('사건 채널');
+    else if (active?.kind === 'case') {
+      summary.push(active.status || statuses[0]);
+      if (active.next_action) summary.push('다음 업무 · ' + active.next_action);
+    } else if (active?.kind === 'direct') summary.push('개인 메시지');
+    else if (active) summary.push('공지 채널');
+    if (count && active.kind !== 'direct') summary.push('멤버 ' + count + '명');
+    $('channel-subtitle').textContent = summary.join('  ·  ');
+    $('channel-details').disabled = !active;
+    channelForm.hidden = !active || active.can_post === false;
+    replyForm.hidden = !active || active.can_post === false;
+    channelForm.elements.body.placeholder = active ? (active.kind === 'direct' ? active.name + '님에게 메시지 보내기' : '# ' + active.name + '에 메시지 보내기') : '메시지 쓰기';
+    if (active?.can_post === false) $('channel-subtitle').textContent += '  ·  읽기 전용';
+  }
+  function writeUrl(mode) {
+    if (!mode) return;
+    const url = new URL(location.href);
+    if (active) url.searchParams.set('channel', active.id); else url.searchParams.delete('channel');
+    if (threadId) url.searchParams.set('thread', threadId); else url.searchParams.delete('thread');
+    if (url.href !== location.href) history[mode === 'push' ? 'pushState' : 'replaceState'](null, '', url);
+  }
+  function navigateFromUrl() {
+    const params = new URLSearchParams(location.search);
+    const found = channels.find(c => c.id === params.get('channel'));
+    select(found || channels[0] || null, { root: found ? params.get('thread') : null, history: 'replace' });
+  }
+  function draftKey(form) { return active && (form !== replyForm || threadId) ? active.id + '/' + (form === replyForm ? threadId : '') : ''; }
+  function restoreDraft(form) {
+    const key = draftKey(form);
+    form.elements.body.value = drafts.get(key) || '';
+    form.querySelector('[role=alert]').textContent = '';
+    form.querySelector('[type=submit]').disabled = Boolean(deliveries.get(key)?.sending) || !form.elements.body.value.trim();
+  }
+  function setNav(open) {
+    $('workspace').dataset.nav = open ? 'open' : 'closed';
+    $('nav-open').setAttribute('aria-expanded', String(open));
+    if (open) $('nav-close').focus();
+  }
+  function select(c, options = {}) {
+    navigationTicket++;
+    window.MessengerSocial?.dismiss();
+    closeDialog(); setNav(false);
+    active = c; threadId = options.root || null;
+    timeline = c ? makeView(c.id, null) : null;
+    discussion = c && threadId ? makeView(c.id, threadId) : null;
+    openTarget = options.target || null;
+    $('thread').hidden = !discussion;
+    if (timeline) {
+      timeline.fromSearch = Boolean(openTarget);
+      timeline.unreadStart = c.first_unread_id || null;
+    }
+    renderSidebar(); updateHeader();
+    restoreDraft(channelForm); restoreDraft(replyForm);
+    $('messages').replaceChildren(el('p', 'list-notice', c ? '대화를 불러오는 중…' : '아직 참여 중인 채널이 없습니다.'));
+    $('replies').replaceChildren();
+    writeUrl(options.history === undefined ? 'push' : options.history);
+    if (timeline) void loadPage(timeline);
+    if (discussion) void loadPage(discussion);
+  }
+  function openThread(id, target = null) {
+    if (!active) return;
+    navigationTicket++;
+    window.MessengerSocial?.dismiss();
+    threadId = id; openTarget = target;
+    discussion = makeView(active.id, id);
+    $('replies').replaceChildren(el('p', 'list-notice', '스레드를 불러오는 중…'));
+    $('thread').hidden = false;
+    restoreDraft(replyForm);
+    writeUrl('push'); void loadPage(discussion);
+  }
+  function closeThread() {
+    window.MessengerSocial?.dismiss();
+    threadId = discussion = openTarget = null;
+    $('thread').hidden = true; $('replies').replaceChildren(); restoreDraft(replyForm);
+    if (timeline) timeline.fromSearch = false;
+    writeUrl('push'); $('messages').focus({ preventScroll: true }); void markRead();
+  }
+  function makeView(channel, root) {
+    return { channel, root, parent: null, rows: [], cursor: null, ready: false, loading: false, replay: false, failed: false };
+  }
+  function isCurrent(view) { return view === timeline || view === discussion; }
+  function linkText(node, text) {
+    const regex = /https?:\/\/[^\s<>"']+/giu;
+    let offset = 0;
+    for (const match of text.matchAll(regex)) {
+      let value = match[0].replace(/[.,;!?。，]+$/u, '');
+      while (value.endsWith(')') && (value.match(/\)/g) || []).length > (value.match(/\(/g) || []).length) value = value.slice(0, -1);
+      let url;
+      try { url = new URL(value); } catch { continue; }
+      if (!url.hostname || url.username || url.password) continue;
+      node.append(text.slice(offset, match.index));
+      const a = el('a', '', value);
+      a.href = url.href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      node.append(a); offset = match.index + value.length;
+    }
+    node.append(text.slice(offset));
+  }
+  function messageNode(row, root = false, showReply = false) {
+    const name = row.author_name || '팀원';
+    const article = el('article', root ? 'message thread-root' : 'message');
+    article.dataset.messageId = row.id;
+    const content = el('div', 'message-content');
+    const meta = el('div', 'message-meta');
+    const date = new Date(row.created_at);
+    const stamp = el('time', '', timeFormat.format(date));
+    stamp.dateTime = row.created_at; stamp.title = dayFormat.format(date) + ' ' + timeFormat.format(date);
+    meta.append(el('strong', '', name), stamp);
+    const body = el('p', 'message-body'); linkText(body, row.body);
+    window.MessengerSocial?.highlight(body, active?.members || []);
+    content.append(meta, body);
+    const channel = active.id, session = staff.sessionMarker, version = loginVersion;
+    if (fullWorkspace && window.MessengerSocial && active.can_post !== false) {
+      const reactions = window.MessengerSocial.reactions(row, { onChange: async (emoji, enabled) => {
+        try {
+          const result = await api(path('reaction', { channel }), { messageId: row.id, emoji, active: enabled });
+          if (loginVersion !== version || staff?.sessionMarker !== session) return [];
+          if (active?.id === channel) {
+            for (const view of [timeline, discussion].filter(Boolean)) {
+              const item = view.rows.find(m => m.id === row.id);
+              if (item) item.reactions = result.reactions;
+              if (view.parent?.id === row.id) view.parent.reactions = result.reactions;
+              if (item || view.parent?.id === row.id) renderView(view);
+            }
+          }
+          return result.reactions;
+        } catch (e) {
+          if (version === loginVersion && staff?.sessionMarker === session && !authError(e)) notify(e.message);
+          throw e;
+        }
+      } });
+      content.append(reactions);
+    } else if (row.reactions?.length) {
+      content.append(el('div', 'reaction-summary', row.reactions.map(r => r.emoji + ' ' + r.count).join('  ')));
+    }
+    if (showReply) {
+      const reply = button(row.replies ? '답글 ' + row.replies + '개' : '답글 쓰기', 'reply-link', () => openThread(row.id));
+      reply.classList.add(row.replies ? 'has-replies' : 'is-empty');
+      content.append(reply);
+    }
+    article.append(avatar(name, row.display_author === 'relo'), content);
+    return article;
+  }
+  function renderView(view, mode = '') {
+    const holder = view.root ? $('replies') : $('messages');
+    const atBottom = holder.scrollHeight - holder.clientHeight - holder.scrollTop < 80;
+    const top = holder.scrollTop, height = holder.scrollHeight;
+    const focused = document.activeElement;
+    const focusRow = holder.contains(focused) ? focused.closest('[data-message-id]')?.dataset.messageId : null;
+    const children = [];
+    if (view.parent) children.push(messageNode(view.parent, true), el('div', 'thread-divider', '답글'));
+    if (view.cursor) children.push(button('이전 ' + (view.root ? '답글' : '메시지') + ' 보기', 'history-button', () => loadPage(view, true)));
+    let lastDay = null;
+    for (const row of view.rows) {
+      const day = dayFormat.format(new Date(row.created_at));
+      if (lastDay !== day) { children.push(el('div', 'day-divider', day)); lastDay = day; }
+      if (!view.root && view.unreadStart === row.id) children.push(el('div', 'unread-divider', '새 메시지'));
+      children.push(messageNode(row, false, !view.root));
+    }
+    if (!view.rows.length) children.push(el('p', 'list-notice', view.root ? '첫 답글을 남겨 주세요.' : '첫 메시지를 남겨 주세요.'));
+    holder.replaceChildren(...children);
+    if (mode === 'older') holder.scrollTop = top + holder.scrollHeight - height;
+    else if (mode === 'first' || atBottom) holder.scrollTop = holder.scrollHeight;
+    else holder.scrollTop = top;
+    if (focusRow) {
+      const found = [...holder.querySelectorAll('article')].find(node => node.dataset.messageId === focusRow);
+      found?.querySelector('button')?.focus({ preventScroll: true });
+    }
+    if (view.root && openTarget) {
+      const match = [...holder.querySelectorAll('article')].find(n => n.dataset.messageId === openTarget);
+      if (match) {
+        match.scrollIntoView({ block: 'nearest' }); match.classList.add('search-target'); openTarget = null;
+      } else if (!view.cursor) openTarget = null;
+    }
+  }
+  async function loadPage(view, older = false) {
+    if (!view || !isCurrent(view) || (older && !view.cursor)) return;
+    if (view.loading) { if (!older) view.replay = true; return; }
+    view.loading = true;
+    const holder = view.root ? $('replies') : $('messages');
+    const historyButton = older ? holder.querySelector('.history-button') : null;
+    if (historyButton) historyButton.disabled = true;
+    try {
+      const data = await api(path('messages', { channel: view.channel, parent: view.root, before: older ? view.cursor : null }));
+      if (!isCurrent(view)) return;
+      const first = !view.ready;
+      const incomingIds = new Set(data.messages.map(m => m.id));
+      const overlap = view.rows.findIndex(m => incomingIds.has(m.id));
+      let rows = data.messages;
+      let cursor = data.nextCursor || null;
+      if (older) {
+        const existingIds = new Set(view.rows.map(m => m.id));
+        rows = [...data.messages.filter(m => !existingIds.has(m.id)), ...view.rows];
+      } else if (cursor && overlap >= 0) {
+        rows = [...view.rows.slice(0, overlap), ...data.messages];
+        cursor = view.cursor;
+      }
+      const changed = first || view.failed || view.cursor !== cursor || JSON.stringify([view.parent, view.rows]) !== JSON.stringify([data.root || null, rows]);
+      view.cursor = cursor; view.parent = data.root || null; view.rows = rows; view.ready = true; view.failed = false;
+      if (changed) renderView(view, older ? 'older' : first ? 'first' : '');
+      if (!view.root) void markRead();
+      if (view.root && openTarget && view.cursor && (first || older)) {
+        // Search can point to a reply outside the first page of its thread.
+        setTimeout(() => { if (openTarget && isCurrent(view)) void loadPage(view, true); }, 0);
+      }
+    } catch (e) {
+      if (!isCurrent(view) || authError(e)) return;
+      if (e.status === 403 || e.status === 404) {
+        if (view.root) { closeThread(); notify('이 스레드에 접근할 수 없습니다.'); }
+        else { select(null, { history: 'replace' }); notify('이 대화에 접근할 수 없습니다.'); void sync(); }
+      } else {
+        if (!view.ready) holder.replaceChildren(el('p', 'list-notice', e.message), button('다시 시도', 'history-button', () => loadPage(view)));
+        if (older) notify(e.message);
+        view.failed = true; setConnection(false);
+      }
+    } finally {
+      if (historyButton) historyButton.disabled = false;
+      view.loading = false;
+      if (view.replay && isCurrent(view)) { view.replay = false; void loadPage(view); }
+    }
+  }
+
+  async function markRead() {
+    const view = timeline;
+    if (!fullWorkspace || !staff || !view?.ready || view.fromSearch || document.hidden || !document.hasFocus() || dialog.open) return;
+    if (matchMedia('(max-width: 760px)').matches && (discussion || $('workspace').dataset.nav === 'open')) return;
+    const holder = $('messages');
+    if (!holder.clientHeight || holder.scrollHeight - holder.scrollTop - holder.clientHeight > 24) return;
+    const last = view.rows.at(-1);
+    if (!last || readMessages.get(view.channel) === last.id) return;
+    const version = loginVersion;
+    readMessages.set(view.channel, last.id);
+    try { await api(path('read', { channel: view.channel }), { messageId: last.id }); }
+    catch (error) {
+      if (version !== loginVersion) return;
+      if (readMessages.get(view.channel) === last.id) readMessages.delete(view.channel);
+      authError(error);
+    }
+  }
+
+  function setConnection(connected) {
+    const status = $('connection');
+    if (!status) return;
+    status.textContent = connected ? '' : '연결을 다시 시도하고 있습니다.';
+    status.dataset.state = connected ? 'online' : 'offline';
+  }
+  async function sync() {
+    if (!staff || polling || document.hidden) return;
+    polling = true;
+    const version = loginVersion;
+    try {
+      const roster = await api('channels');
+      if (!staff || version !== loginVersion) return;
+      if (roster.staff.sessionMarker !== staff.sessionMarker) {
+        closeDialog(); drafts.clear(); deliveries.clear(); readMessages.clear(); active = threadId = timeline = discussion = null;
+        applyRoster(roster); navigateFromUrl(); return;
+      }
+      applyRoster(roster); setConnection(true);
+      if (!active && channels.length) select(channels[0], { history: 'replace' });
+      else await Promise.all([loadPage(timeline), loadPage(discussion)]);
+    } catch (e) {
+      if (version !== loginVersion || !staff || authError(e)) return;
+      if (e.status === 403) { void showLogin('이 계정의 메신저 접근 권한을 확인해 주세요.'); return; }
+      setConnection(false);
+    } finally { polling = false; }
+  }
+
+  function beginDialog(title) {
+    navigationTicket++;
+    closeDialog();
+    const version = dialogVersion;
+    const heading = el('div', 'dialog-heading');
+    const label = el('h2', 'dialog-title', title);
+    label.id = 'workspace-dialog-title';
+    const close = button('×', 'dialog-close', closeDialog);
+    close.setAttribute('aria-label', '닫기');
+    heading.append(label, close);
+    const body = el('div', 'dialog-body');
+    dialog.setAttribute('aria-labelledby', label.id);
+    dialog.append(heading, body);
+    dialog.showModal();
+    return { body, version, current: () => dialog.open && dialogVersion === version };
+  }
+  function field(label, control) {
+    const group = el('label', 'field');
+    group.append(el('span', 'field-label', label), control);
+    return group;
+  }
+  function input(type, max, required = false) {
+    const node = el('input'); node.type = type; node.required = required;
+    if (max) node.maxLength = max;
+    return node;
+  }
+  function modalForm(modal, submitLabel, onSubmit) {
+    const form = el('form', 'dialog-form'), content = el('div', 'dialog-fields');
+    const errorBox = el('p', 'dialog-error');
+    errorBox.setAttribute('role', 'alert');
+    const actions = el('div', 'dialog-actions'), submit = el('button', 'primary', submitLabel);
+    submit.type = 'submit'; actions.append(button('취소', 'secondary', closeDialog), submit);
+    form.append(content, errorBox, actions);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      errorBox.textContent = ''; submit.disabled = true;
+      try { await onSubmit(); }
+      catch (e) { if (modal.current() && !authError(e)) errorBox.textContent = e.message; }
+      finally { submit.disabled = false; }
+    });
+    modal.body.append(form); return content;
+  }
+  function peopleList(members) {
+    const box = el('ul', 'member-list');
+    for (const person of members) {
+      const item = el('li', 'member-item');
+      item.append(avatar(person.name), el('span', '', person.name + (person.id === staff.id ? ' (나)' : '')));
+      box.append(item);
+    }
+    return box;
+  }
+  async function enterCreated(id, modal) {
+    const roster = await api('channels');
+    if (!modal.current()) return;
     applyRoster(roster);
-    const authorized=channels.find(item=>item.id===previouslyActive?.id);
-    if(!authorized){
-      if(channels[0])select(channels[0]);
-      else emptyWorkspace();
-      return;
-    }
-    active=authorized;
-    byId('channel-title').textContent=active.name;
-    const c=active.id,p=parent;
-    const data=await api(route(c));
-    if(current!==selection)return;
-    paint(list,data.messages,{withReplies:true});
-    if(link&&!p){const root=data.messages.find(m=>m.id===link);if(root)queueMicrotask(()=>openThread(root));else {try{const linked=await api(route(c,link));if(linked.root&&current===selection)queueMicrotask(()=>openThread(linked.root));}catch{if(current===selection)list.prepend(textNode('p','이 스레드를 열 수 없습니다.','local-error'));}}}
-    if(p){const data=await api(route(c,p.id));if(current===selection)paint(replies,data.messages,{root:p});}
-  } catch(error) {
-    if(current!==selection)return;
-    if(error.status===401||error.status===403){await loginForm(error.message);return;}
-    if(error.status===404){ clearConversation();await loadWorkspace();return; }
-    list.prepend(textNode('p',error.message,'local-error'));
-  } finally {
-    pending=false;
-    if(staff&&active&&current!==selection)void refresh();
+    const channel = channels.find(c => c.id === id);
+    if (!channel) throw new Error('새 대화를 불러올 수 없습니다.');
+    select(channel);
+    channelForm.elements.body.focus();
   }
-}
-function resetList(){delete list.dataset.signature;delete replies.dataset.signature;list.replaceChildren();replies.replaceChildren();}
-function clearConversation(){
-  active=null;parent=null;selection++;
-  thread.hidden=true;byId('channel-form').hidden=true;
-  byId('channel-title').textContent='대화';byId('thread-link').textContent='링크 복사';
-  resetList();
-  for(const form of forms){form.reset();form.querySelector('[role="alert"]').textContent='';}
-}
-function emptyWorkspace(){
-  clearConversation();labels();url();
-  list.append(textNode('p','배정된 채널이 없습니다.','info'));
-}
-function applyRoster(data){
-  const changed=JSON.stringify(channels)!==JSON.stringify(data.channels);
-  staff=data.staff;channels=data.channels;
-  byId('staff').textContent=staff.name;
-  document.querySelectorAll('.relo-option').forEach(n=>{n.hidden=!staff.canPostAsRelo;});
-  if(!staff.canPostAsRelo)for(const form of forms){form.elements.relo.checked=false;}
-  if(changed)labels();
-}
-function select(channel,{link=null}={}) {
-  active=channel;parent=null;selection++;thread.hidden=true;resetList();
-  for(const form of forms){form.reset();form.querySelector('[role="alert"]').textContent='';}
-  byId('channel-title').textContent=channel.name;byId('channel-form').hidden=false;
-  labels();url();void refresh({link});
-}
-function openThread(message){
-  if(!active)return;
-  parent=message;selection++;thread.hidden=false;byId('reply-form').reset();url();void refresh();
-}
-async function loadWorkspace(initial=null) {
-  const data=initial??await api('channels');
-  clearConversation();
-  applyRoster(data);
-  byId('login').hidden=true;byId('workspace').hidden=false;
-  const query=new URL(location.href).searchParams;
-  const desired=channels.find(x=>x.id===query.get('channel'))??channels[0];
-  if(desired)select(desired,{link:query.get('thread')});
-  else emptyWorkspace();
-}
-for(const form of forms)form.addEventListener('submit',async(e)=>{
-  e.preventDefault(); const c=active?.id; const p=form===forms[1]?parent?.id:null;
-  if(!c||(form===forms[1]&&!p))return;
-  const submittedUnder=selection;
-  const errorEl=form.querySelector('[role="alert"]'),button=form.querySelector('button[type="submit"]');
-  errorEl.textContent='';button.disabled=true;
-  try{
-    await api(route(c,p),{body:form.elements.body.value,author:form.elements.relo.checked?'relo':'staff'});
-    if(selection===submittedUnder)form.reset();
-    void refresh();
-  }catch(error){if(selection===submittedUnder)errorEl.textContent=error.message;}
-  finally{button.disabled=false;}
-});
-byId('thread-close').addEventListener('click',()=>{parent=null;selection++;thread.hidden=true;url();});
-byId('thread-link').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(location.href);byId('thread-link').textContent='복사됨';setTimeout(()=>{byId('thread-link').textContent='링크 복사';},1500);}catch{byId('thread-link').textContent='주소창에서 복사';}});
-byId('sign-out').addEventListener('click',async()=>{
-  try{sessionStorage.setItem('lawyeon-signed-out','1');}catch{}
-  window.google?.accounts?.id?.disableAutoSelect();await api('sign-out',{});window.google?.accounts?.id?.disableAutoSelect();await loginForm();});
-setInterval(()=>{if(!document.hidden)void refresh();},5000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
-loadWorkspace().catch(e=>loginForm(e.status===401?'':e.message));
+  async function startDirect(person) {
+    if (!staff || !fullWorkspace) return;
+    const existing = channels.find(c => c.kind === 'direct' && c.members?.some(member => member.id === person.id));
+    if (existing) { select(existing); return; }
+    const ticket = ++navigationTicket, version = loginVersion;
+    const current = () => staff && loginVersion === version && ticket === navigationTicket;
+    try {
+      const { id } = await api('channels', { kind: 'direct', members: [person.id] });
+      if (current()) await enterCreated(id, { current });
+    } catch (error) { if (current() && !authError(error)) notify(error.message); }
+  }
+  function createChannel() {
+    if (!fullWorkspace) return;
+    const modal = beginDialog('사건 채널 만들기');
+    const name = input('text', 100, true); name.placeholder = '사건명'; name.autocomplete = 'off';
+    const chosen = new Set();
+    const content = modalForm(modal, '채널 만들기', async () => {
+      if (!name.value.trim()) throw new Error('사건명을 입력해 주세요.');
+      // Explicitly include the creator so selecting no other members stays private.
+      const result = await api('channels', { kind: 'case', name: name.value.trim(), members: [staff.id, ...chosen] });
+      await enterCreated(result.id, modal);
+    });
+    content.append(field('채널 이름', name));
+    const members = el('fieldset', 'member-choices');
+    members.append(el('legend', 'field-label', '참여할 팀원'));
+    for (const person of directory) {
+      const label = el('label', 'member-choice');
+      const check = input('checkbox'); check.checked = check.disabled = person.id === staff.id;
+      check.addEventListener('change', () => { if (check.checked) chosen.add(person.id); else chosen.delete(person.id); });
+      label.append(check, el('span', '', person.name + (person.id === staff.id ? ' (나)' : ''))); members.append(label);
+    }
+    content.append(members); name.focus();
+  }
+  function createDirect() {
+    if (!fullWorkspace) return;
+    const modal = beginDialog('새 개인 메시지');
+    const filter = input('search', 100);
+    filter.placeholder = '이름으로 찾기';
+    const choices = el('div', 'picker-list');
+    const errorBox = el('p', 'dialog-error'); errorBox.setAttribute('role', 'alert');
+    const people = directory.filter(p => p.id !== staff.id);
+    let opening = false;
+    function draw() {
+      const matches = people.filter(p => p.name.toLocaleLowerCase().includes(filter.value.trim().toLocaleLowerCase()));
+      choices.replaceChildren(...matches.map(person => {
+        const choice = button('', 'picker-item', async () => {
+          if (opening) return;
+          opening = true;
+          errorBox.textContent = '';
+          try {
+            const result = await api('channels', { kind: 'direct', members: [person.id] });
+            await enterCreated(result.id, modal);
+          } catch (e) { if (modal.current() && !authError(e)) errorBox.textContent = e.message; }
+          finally { opening = false; }
+        });
+        choice.append(avatar(person.name), el('span', '', person.name)); return choice;
+      }));
+      if (!matches.length) choices.append(el('p', 'list-notice', people.length ? '일치하는 팀원이 없습니다.' : '개인 메시지를 보낼 다른 승인 팀원이 없습니다.'));
+    }
+    modal.body.append(field('받는 사람', filter), choices, errorBox);
+    filter.addEventListener('input', draw); draw(); filter.focus();
+  }
+  function details() {
+    if (!active || !fullWorkspace) return;
+    const channel = active;
+    const modal = beginDialog(channel.name);
+    if (channel.kind === 'case') {
+      const addedMembers = new Set();
+      const next = el('textarea'); next.maxLength = 500; next.rows = 3; next.value = channel.next_action || '';
+      const status = el('select');
+      for (const s of statuses) status.append(new Option(s, s));
+      status.value = channel.status || statuses[0];
+      const editable = channel.can_post !== false;
+      let content = modal.body;
+      if (editable) {
+        content = modalForm(modal, '저장', async () => {
+          const changes = { status: status.value, next_action: next.value.trim() };
+          if (addedMembers.size) changes.add_members = [...addedMembers];
+          await api(path('channel-info', { channel: channel.id }), changes);
+          const roster = await api('channels');
+          if (!modal.current()) return;
+          applyRoster(roster);
+          const updated = channels.find(c => c.id === channel.id);
+          if ([...addedMembers].some(id => !updated?.members?.some(m => m.id === id))) throw new Error('참여자 추가를 완료하지 못했습니다.');
+          closeDialog(); notify('채널 정보를 저장했습니다.');
+        });
+      }
+      next.readOnly = status.disabled = !editable;
+      content.append(field('진행 상태', status), field('후속 업무', next));
+      content.append(el('h3', 'field-label', '참여자'), peopleList(channel.members || []));
+      const current = new Set((channel.members || []).map(p => p.id));
+      const available = directory.filter(person => !current.has(person.id));
+      if (editable && channel.can_add_members && available.length) {
+        const extra = el('fieldset', 'member-choices');
+        extra.append(el('legend', 'field-label', '참여자 추가'));
+        for (const person of available) {
+          const label = el('label', 'member-choice');
+          const check = input('checkbox');
+          check.addEventListener('change', () => { if (check.checked) addedMembers.add(person.id); else addedMembers.delete(person.id); });
+          label.append(check, el('span', '', person.name)); extra.append(label);
+        }
+        content.append(extra);
+      }
+      if (editable) status.focus();
+    } else modal.body.append(el('h3', 'field-label', '참여자'), peopleList(channel.members || []));
+  }
+  function manageStaff() {
+    if (!fullWorkspace || !staff?.canManageStaff) return;
+    const modal = beginDialog('팀원 관리');
+    modal.body.append(el('h3', 'field-label', '승인된 팀원'), peopleList(directory));
+    const name = input('text', 80, true), email = input('email', 254, true), subject = input('text', 255);
+    name.autocomplete = email.autocomplete = subject.autocomplete = 'off';
+    subject.pattern = '[0-9]+';
+    const content = modalForm(modal, '접속 승인', async () => {
+      if (!name.value.trim()) throw new Error('표시 이름을 입력해 주세요.');
+      const data = { email: email.value.trim(), name: name.value.trim() };
+      if (subject.value.trim()) data.google_subject = subject.value.trim();
+      await api('staff', data);
+      const roster = await api('channels');
+      if (!modal.current()) return;
+      applyRoster(roster); closeDialog(); notify('팀원의 메신저 접속을 승인했습니다.');
+    });
+    content.append(el('h3', 'field-label', '팀원 추가'), field('표시 이름', name), field('Google 계정 이메일', email));
+    const advanced = el('details', 'advanced');
+    advanced.append(el('summary', '', 'Google 계정 식별자 지정'), field('Google 계정 식별자 (숫자)', subject),
+      el('p', 'field-note', 'Gmail 또는 Google Workspace에서 관리하지 않는 이메일은 검증된 Google 계정 식별자가 필요합니다.'));
+    content.append(advanced); name.focus();
+  }
+  function resultButton(message, inboxThreads = false) {
+    const channel = channels.find(c => c.id === message.channel_id);
+    const result = button('', 'picker-item search-result', () => {
+      if (channel) select(channel, { root: message.root_id || message.parent_id || message.id, target: message.id });
+    });
+    const channelLabel = (channel?.kind === 'direct' ? '' : '# ') + (channel?.name || message.channel_name || '');
+    const posted = new Date(message.last_activity_at || message.created_at);
+    result.append(el('strong', 'result-meta', channelLabel + ' · ' + (message.author_name || '팀원')),
+      el('span', 'result-body', message.body),
+      el('span', 'result-meta', dayFormat.format(posted) + (inboxThreads ? ' · 답글 ' + message.replies + '개' : '')));
+    return result;
+  }
+  async function inbox(view) {
+    if (!fullWorkspace) return;
+    const threads = view === 'threads';
+    const modal = beginDialog(threads ? '스레드' : '내 멘션');
+    const status = el('p', 'search-status', '불러오는 중…');
+    status.setAttribute('role', 'status');
+    const list = el('div', 'picker-list');
+    modal.body.append(status, list);
+    try {
+      const data = await api(path('inbox', { view }));
+      if (!modal.current()) return;
+      status.textContent = threads ? '내가 작성하거나 답글을 남긴 스레드' : '팀원이 나를 언급한 메시지';
+      if (data.messages.length) list.append(...data.messages.map(m => resultButton(m, threads)));
+      else list.append(el('p', 'list-notice', threads ? '아직 참여한 스레드가 없습니다.' : '아직 받은 멘션이 없습니다.'));
+    } catch (e) { if (modal.current() && !authError(e)) status.textContent = e.message; }
+  }
+  function searchDialog() {
+    const modal = beginDialog(fullWorkspace ? '업무공간 검색' : '현재 대화와 채널 찾기');
+    const query = input('search', 180);
+    query.placeholder = fullWorkspace ? '메시지 또는 채널 이름 검색' : '불러온 메시지 또는 채널 이름 검색';
+    const channelsBox = el('div', 'picker-list'), hits = el('div', 'picker-list');
+    const status = el('p', 'search-status'); status.setAttribute('role', 'status');
+    modal.body.append(field('검색어', query), channelsBox, status, hits);
+    let timer, generation = 0;
+    function draw() {
+      const value = query.value.trim();
+      const current = ++generation;
+      clearTimeout(timer);
+      hits.replaceChildren(); status.textContent = '';
+      const matching = channels.filter(c => c.name.toLocaleLowerCase().includes(value.toLocaleLowerCase())).slice(0, 8);
+      channelsBox.replaceChildren(...matching.map(c => button((c.kind === 'direct' ? '' : '# ') + c.name, 'picker-item', () => select(c))));
+      if (!value) return;
+      if (!fullWorkspace) {
+        const loaded = new Map();
+        for (const view of [timeline, discussion].filter(Boolean)) {
+          for (const row of view.rows) {
+            if (row.body.toLocaleLowerCase().includes(value.toLocaleLowerCase())) {
+              loaded.set(row.id, { ...row, channel_id: view.channel, parent_id: view.root });
+            }
+          }
+        }
+        const matches = [...loaded.values()].reverse();
+        status.textContent = matches.length ? '현재 대화에서 ' + matches.length + '개 찾음' : '불러온 메시지에 검색어가 없습니다.';
+        hits.replaceChildren(...matches.map(message => resultButton(message)));
+        return;
+      }
+      status.textContent = '메시지를 찾는 중…';
+      timer = setTimeout(async () => {
+        if (!modal.current()) return;
+        try {
+          const result = await api(path('search', { q: value }));
+          if (!modal.current() || current !== generation) return;
+          status.textContent = result.messages.length ? '메시지 ' + result.messages.length + '개' : '일치하는 메시지가 없습니다.';
+          hits.replaceChildren(...result.messages.map(m => resultButton(m)));
+        } catch (e) { if (modal.current() && current === generation && !authError(e)) status.textContent = e.message; }
+      }, 220);
+    }
+    query.addEventListener('input', draw); draw(); query.focus();
+  }
+
+  for (const form of [channelForm, replyForm]) {
+    const editor = form.elements.body, submit = form.querySelector('[type=submit]');
+    window.MessengerSocial?.bindMentions(editor, () => fullWorkspace ? active?.members || [] : []);
+    editor.addEventListener('input', () => {
+      const key = draftKey(form); if (!key) return;
+      if (editor.value) drafts.set(key, editor.value); else drafts.delete(key);
+      submit.disabled = Boolean(deliveries.get(key)?.sending) || !editor.value.trim();
+    });
+    editor.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+      if (window.MessengerSocial?.isSelecting(editor)) return;
+      event.preventDefault();
+      if (!submit.disabled && editor.value.trim()) form.requestSubmit();
+    });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const key = draftKey(form), body = editor.value.trim(), channel = active?.id;
+      const parent = form === replyForm ? threadId : null, version = loginVersion;
+      if (!key || !body || active?.can_post === false || deliveries.get(key)?.sending) return;
+      const previous = deliveries.get(key);
+      const delivery = { body, id: previous?.body === body ? previous.id : crypto.randomUUID(), sending: true };
+      deliveries.set(key, delivery); submit.disabled = true;
+      form.querySelector('[role=alert]').textContent = '';
+      try {
+        const payload = { body, author: 'staff' };
+        if (fullWorkspace) payload.request_id = delivery.id;
+        await api(path('messages', { channel, parent }), payload);
+        if (!staff || version !== loginVersion) return;
+        if (drafts.get(key)?.trim() === body) drafts.delete(key);
+        deliveries.delete(key);
+        if (key === draftKey(form) && editor.value.trim() === body) editor.value = '';
+        if (active?.id === channel) {
+          if (parent && threadId === parent) void loadPage(discussion);
+          void loadPage(timeline);
+        }
+      } catch (e) {
+        if (version !== loginVersion || authError(e)) return;
+        delivery.sending = false;
+        if (key === draftKey(form)) form.querySelector('[role=alert]').textContent = e.message;
+        if (e.status === 403 || e.status === 404) void sync();
+      } finally {
+        if (key === draftKey(form)) submit.disabled = Boolean(deliveries.get(key)?.sending) || !editor.value.trim();
+      }
+    });
+  }
+  $('new-channel').addEventListener('click', createChannel);
+  $('new-direct').addEventListener('click', createDirect);
+  $('manage-members').addEventListener('click', manageStaff);
+  $('channel-details').addEventListener('click', details);
+  $('search-open').addEventListener('click', searchDialog);
+  $('inbox-threads').addEventListener('click', () => inbox('threads'));
+  $('inbox-mentions').addEventListener('click', () => inbox('mentions'));
+  $('nav-open').addEventListener('click', () => setNav(true));
+  $('nav-close').addEventListener('click', () => setNav(false));
+  $('nav-shade').addEventListener('click', () => setNav(false));
+  $('thread-close').addEventListener('click', closeThread);
+  $('thread-link').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(location.href); notify('스레드 링크를 복사했습니다.'); }
+    catch { notify('주소창에서 스레드 링크를 복사해 주세요.'); }
+  });
+  $('sign-out').addEventListener('click', async () => {
+    try { sessionStorage.setItem('lawyeon-signed-out', '1'); } catch {}
+    window.google?.accounts?.id?.disableAutoSelect();
+    const signOut = request('sign-out', {}).catch(() => {});
+    const signedOutUrl = new URL(location.href);
+    signedOutUrl.searchParams.delete('channel'); signedOutUrl.searchParams.delete('thread');
+    history.replaceState(null, '', signedOutUrl);
+    void showLogin(); await signOut;
+  });
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeDialog(); });
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) closeDialog();
+  });
+  document.addEventListener('keydown', event => {
+    if (!staff) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault(); searchDialog();
+    } else if (event.key === 'Escape' && !dialog.open && !event.defaultPrevented) {
+      if ($('workspace').dataset.nav === 'open') setNav(false);
+      else if (discussion) closeThread();
+    }
+  });
+  window.addEventListener('popstate', () => { if (staff) navigateFromUrl(); });
+  $('messages').addEventListener('scroll', markRead, { passive: true });
+  window.addEventListener('focus', markRead);
+  setInterval(sync, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void sync(); });
+  window.addEventListener('online', sync);
+  window.addEventListener('offline', () => setConnection(false));
+  void showLogin();
+})();
