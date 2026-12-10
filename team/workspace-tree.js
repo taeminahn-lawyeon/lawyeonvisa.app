@@ -13,14 +13,15 @@
   const phaseKeys = {inquiry:'inquiries',active:'active_cases',closed:'closed_cases'};
   const phaseNames = {inquiry:'문의 사건',active:'진행 사건',closed:'종결 사건'};
   const collator = new Intl.Collator('ko', {numeric:true});
-  const defaultOpen = new Set(['operations','business','cases','assembly']);
+  const defaultOpen = new Set(['operations','business']);
   const ancestry = {
-    operations:[null,'운영관리',1],business:[null,'사업관리',2],assembly:[null,'총회·공지',3],
+    operations:[null,'운영관리',1],business:[null,'사업관리',2],
     finance:['operations','재무',1],hr:['operations','HR',2],infrastructure:['operations','인프라',3],general_affairs:['operations','총무',4],
-    cases:['business','사건',1],sales:['business','영업',2],new_business:['business','신사업',3],
-    inquiries:['cases','문의 사건',1],active_cases:['cases','진행 사건',2],closed_cases:['cases','종결 사건',3]
+    assembly:['operations','총회·공지',5],
+    inquiries:['business','문의 사건',1],active_cases:['business','진행 사건',2],closed_cases:['business','종결 사건',3],
+    sales:['business','영업',4],new_business:['business','신사업',5]
   };
-  const historicalParents={center_meeting:'assembly',messenger_qa:'infrastructure'};
+  const historicalParents={cases:'business',center_meeting:'assembly',messenger_qa:'infrastructure'};
   let staffKey, selectedKey, signature, scope, listKey, virtualKey, query = '', collapsed = false;
   let structural = new Map(), clients = [], expanded = new Set(), focusKey, selection;
   function node(tag,cls,text) {
@@ -36,7 +37,7 @@
     const result = new Set(defaultOpen);
     try {
       const stored = JSON.parse(localStorage.getItem('lawyeon.room-tree.'+id));
-      if (Array.isArray(stored)) return new Set(stored.filter(x=>typeof x==='string'));
+      if (Array.isArray(stored)) return new Set(stored.filter(x=>defaultOpen.has(x)));
     } catch {}
     return result;
   }
@@ -63,7 +64,7 @@
     const phase = phaseOf(c.nav_id);
     let count = unread(c);
     if (phase) count += byPhase(phase).reduce((n,item)=>n+unread(item),0);
-    if (collapsedBranch && depth<3) for(const child of kids(c.nav_id)) count+=total(child,depth+1,true);
+    if (collapsedBranch && depth<2) for(const child of kids(c.nav_id)) count+=total(child,depth+1,true);
     return count;
   }
   function navButton(key) {return tree.querySelector('[role=treeitem][data-nav="'+CSS.escape(key)+'"]');}
@@ -83,7 +84,7 @@
       list.setAttribute('role',depth===1?'tree':'group');
       if (depth===1) list.setAttribute('aria-label','업무 채널');
       for(const room of kids(parent)) {
-        const key=room.nav_id, children=depth<3&&kids(key).length>0, isExpanded=expanded.has(key);
+        const key=room.nav_id, children=depth<2&&kids(key).length>0, isExpanded=expanded.has(key);
         const li=node('li','workspace-tree-branch'),row=node('div','workspace-tree-row');
         li.setAttribute('role','none');row.setAttribute('role','none');
         const go = button('','nav-item workspace-tree-channel',()=>openRoom(room));

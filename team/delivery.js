@@ -3,7 +3,7 @@
   const channelForm = document.getElementById('channel-form'), replyForm = document.getElementById('reply-form');
   const dateFormat = new Intl.DateTimeFormat('ko-KR', {dateStyle:'medium',timeStyle:'short'});
   const seen = new Set(), displayed = new Set(), buttons = new Map();
-  let app, inboxButton, session, cursor, cursorId, prefs, loading, cycle=0, dueCount=0;
+  let app, session, cursor, cursorId, prefs, loading, cycle=0;
   const el = (tag, text='', cls='') => {const node=document.createElement(tag);node.textContent=text;node.className=cls;return node;};
   function btn(text, click, cls='secondary') {
     const node=el('button',text,cls);node.type='button';node.addEventListener('click',click);return node;
@@ -27,8 +27,6 @@
     if (!app) return;
     const context=ctx();
     if ((context?.session||null)!==session) {reset();session=context?.session||null;}
-    inboxButton.hidden=!context?.enabled;
-    inboxButton.textContent='예약·알림'+(dueCount?' ('+dueCount+')':'');
     for (const [form,button] of buttons) {
       const c=ctx(form); button.hidden=!c?.enabled || !c.channel || (form===replyForm && !c.parent);
       button.disabled=!c?.canPost;
@@ -67,20 +65,20 @@
         if(current!==cycle||session!==ctx()?.session)return;
         prefs=data.prefs;cursor=data.cursor;cursorId=data.cursorId;more=data.more;
         const quiet=prefs.dnd_until && new Date(prefs.dnd_until)>new Date(prefs.now);
-        if(!quiet){dueCount=data.reminders.length;data.reminders.forEach(m=>announce(m,true));data.messages.forEach(m=>announce(m,false));}
+        if(!quiet){data.reminders.forEach(m=>announce(m,true));data.messages.forEach(m=>announce(m,false));}
         updateButtons();
       }while(more && current===cycle);
     }catch(e){if(current===cycle)app.authError(e);}finally{if(current===cycle)loading=false;}
   }
   function reset() {
-    cycle++;session=null;cursor=cursorId=prefs=null;loading=false;dueCount=0;seen.clear();
+    cycle++;session=null;cursor=cursorId=prefs=null;loading=false;seen.clear();
     displayed.forEach(n=>n.close());displayed.clear();
   }
   function plan(kind,form,channel,message) {
     const c=ctx(form); if(!c?.enabled || !channel || (kind==='schedule'&&!c.canPost))return;
     const scheduled=kind==='schedule', snapshot={body:scheduled?form.elements.body.value:'',files:scheduled?(c.files||[]):[],
       channel,parent:message,session:c.session};
-    if(scheduled && !snapshot.body.trim() && !snapshot.files.length){app.notify('먼저 메시지나 첨부파일을 입력해 주세요.');return;}
+    if(scheduled && !snapshot.body.trim() && !snapshot.files.length){void dashboard();return;}
     const modal=app.beginDialog(scheduled?'메시지 예약':'나중에 알림');
     const when=timePicker(Date.now()+3600000);
     const note=el('textarea');note.maxLength=12000;note.rows=3;note.value=scheduled?snapshot.body:'';
@@ -106,7 +104,7 @@
       finally{submit.disabled=false;}
     },'primary');
     let lastAttempt,reqKey;
-    modal.body.append(error,submit);
+    modal.body.append(error,submit,btn('내 예약과 리마인더',()=>void dashboard()));
     if(scheduled){
       submit.disabled=true;
       get({view:'settings',channel}).then(data=>{
@@ -134,7 +132,7 @@
   }
   async function dashboard() {
     if(!ctx()?.enabled)return;
-    const modal=app.beginDialog('예약·알림');
+    const modal=app.beginDialog('내 예약과 리마인더');
     const actions=el('div','','composer-controls');
     if(ctx()?.channel)actions.append(btn('리마인더 만들기',()=>remind(ctx().channel,null)));
     actions.append(btn('알림 설정',()=>void preferences()));
@@ -203,15 +201,14 @@
         if(modal.current())await preferences();
       });
       modal.body.append(desktop,el('p','이 설정은 메신저 탭의 알림을 조절합니다. 예약 메시지는 탭을 닫아도 서버에서 발송합니다.','field-note'));
-      if(window.MessengerPush?.enabled?.())modal.body.append(el('p','탭을 닫은 뒤에도 알림을 받으려면 알림함에서 기기 알림 설정을 여세요.','field-note'));
+      window.MessengerPush?.addDeviceSettings?.(modal);
     }catch(e){if(modal.current()&&!app.authError(e))status.textContent=e.message;}
   }
   function init(options) {
-    app=options;inboxButton=btn('예약·알림',()=>void dashboard(),'inbox-link');inboxButton.hidden=true;
-    document.querySelector('.inbox-links').append(inboxButton);
+    app=options;
     for(const form of [channelForm,replyForm]){
       const button=btn('예약',()=>{const c=ctx(form);plan('schedule',form,c?.channel,c?.parent||null);});
-      button.setAttribute('aria-label','메시지 예약 발송');button.title='메시지 예약 발송';button.hidden=true;
+      button.setAttribute('aria-label','메시지 예약 발송 및 내 예약 확인');button.title='메시지 예약 발송 및 내 예약 확인';button.hidden=true;
       form.querySelector('.send-button').before(button);buttons.set(form,button);
     }
     const observer=new MutationObserver(()=>{updateButtons();if(session&&!cursor)void poll();});

@@ -938,11 +938,11 @@
     const modal = beginDialog('사건 채널 만들기');
     const name = input('text', 100, true); name.placeholder = '사건명'; name.autocomplete = 'off';
     const phase = features.channelNavigation ? window.WorkspaceTree?.phaseSelect(initialPhase) : null;
-    const chosen = new Set();
+    const automaticMembers = new Set(features.defaultChannelMembers || []);
+    const chosen = new Set([staff.id, ...automaticMembers]);
     const content = modalForm(modal, '채널 만들기', async () => {
       if (!name.value.trim()) throw new Error('사건명을 입력해 주세요.');
-      // Explicitly include the creator so selecting no other members stays private.
-      const result = await api('channels', { kind: 'case', name: name.value.trim(), members: [staff.id, ...chosen],
+      const result = await api('channels', { kind: 'case', name: name.value.trim(), members: [...chosen],
         ...(phase ? {casePhase:phase.value} : {}) });
       await enterCreated(result.id, modal);
     });
@@ -950,9 +950,10 @@
     if (phase) content.append(field('사건 목록',phase));
     const members = el('fieldset', 'member-choices');
     members.append(el('legend', 'field-label', '참여할 팀원'));
+    if (automaticMembers.size) members.append(el('p', 'field-note', '승인된 팀원은 새 채널에 자동으로 참여합니다.'));
     for (const person of directory) {
       const label = el('label', 'member-choice');
-      const check = input('checkbox'); check.checked = check.disabled = person.id === staff.id;
+      const check = input('checkbox'); check.checked = check.disabled = chosen.has(person.id);
       check.addEventListener('change', () => { if (check.checked) chosen.add(person.id); else chosen.delete(person.id); });
       label.append(check, el('span', '', person.name + (person.id === staff.id ? ' (나)' : ''))); members.append(label);
     }
