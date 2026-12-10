@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/team/app.css?v=20261210-8">
   <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
   <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-2">
+  <link rel="stylesheet" href="/team/workspace-tree.css?v=1">
   <link rel="stylesheet" href="/team/team-directory.css?v=1">
   <link rel="stylesheet" href="/team/video-clips.css?v=1">
   <link rel="stylesheet" href="/team/reaction-library.css?v=1">
@@ -23,6 +24,7 @@
   <script src="https://accounts.google.com/gsi/client" defer></script>
   <script src="/team/social.js?v=20261210-3" defer></script>
   <script src="/team/formatting.js?v=20261210-1" defer></script>
+  <script src="/team/workspace-tree.js?v=1" defer></script>
   <script src="/team/message-actions.js?v=20261210-7" defer></script>
   <script src="/team/channel-work.js?v=20261210-3" defer></script>
   <script src="/team/conversation-tabs.js?v=20261210-3" defer></script>
@@ -40,7 +42,7 @@
   <script src="/team/lifecycle.js?v=20261210-1" defer></script>
   <script src="/team/work-items.js?v=20261210-1" defer></script>
   <script src="/team/workflows.js?v=20261210-1" defer></script>
-  <script src="/team/app.js?v=20261210-11" defer></script>
+  <script src="/team/app.js?v=20261210-24" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -97,6 +99,11 @@
           <button type="button" id="saved-open" class="inbox-link" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>저장한 메시지</span></button>
           <button type="button" id="drafts-open" class="inbox-link" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 15l1-4L19 3l3 3-8 8z"/></svg><span>임시 보관함</span></button>
         </div>
+        <section id="workspace-navigation" class="workspace-navigation" aria-labelledby="workspace-navigation-label" hidden>
+          <div class="section-header"><h2 id="workspace-navigation-label">채널</h2><button type="button" class="workspace-case-create" id="workspace-case-create">사건 채널 만들기</button></div>
+          <div id="workspace-tree"></div>
+        </section>
+        <div id="legacy-room-navigation">
         <section id="announcements-section" class="rail-section" aria-labelledby="announcements-label" hidden>
           <div class="section-header"><h2 id="announcements-label">공지 채널</h2></div>
           <ul class="rail-list" id="announcements"></ul>
@@ -135,6 +142,7 @@
             <ul class="rail-list" id="other-channels"></ul>
           </details>
         </section>
+        </div>
         <section class="rail-section" aria-labelledby="archived-label" hidden>
           <details class="rail-group"><summary><h2 id="archived-label">보관된 채널</h2></summary>
             <ul class="rail-list" id="archived-channels"></ul>
@@ -162,6 +170,7 @@
         <div class="heading-group"><h1 id="channel-title">대화</h1><p id="channel-subtitle"></p></div>
         <button type="button" id="channel-details" class="detail-button" aria-label="채널 정보" title="채널 정보"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>채널 정보</span></button>
       </header>
+      <section id="workspace-case-context" class="case-directory" aria-label="사건 목록" hidden></section>
       <div id="conversation-tabs" class="conversation-tabs" role="tablist" aria-label="대화 보기" hidden>
         <button type="button" role="tab" id="tab-messages" data-view="messages" aria-controls="conversation-chat" aria-selected="true">메시지</button>
         <button type="button" role="tab" id="tab-files" data-view="files" aria-controls="conversation-items" aria-selected="false" tabindex="-1">파일</button>

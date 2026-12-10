@@ -76,7 +76,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 23 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 24 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -101,7 +101,8 @@ test('private workspace requests on PostgreSQL', async t => {
     [20,"./personal-workspace.test.sql","개인 섹션과 북마크"],
     [21,"./web-notifications.test.sql","개인 알림과 기기 등록"],
     [22,"./advanced-search.test.sql","권한을 적용한 첨부 검색"],
-    [23,"./team-directory.test.sql","팀 디렉터리와 상태"]];
+    [23,"./team-directory.test.sql","팀 디렉터리와 상태"],
+    [24,"./hierarchy-navigation.test.sql","3단계 채널 탐색 및 사건 단계"]];
   for (const [firstSchema,file,description] of featureFixtures) {
     await t.test(description,{skip:schemaVersion < firstSchema},() => runSqlFixture(file));
   }
@@ -197,6 +198,10 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.ok((await json(outsider,'channels')).channels.every(c => c.id !== privateCase && c.id !== direct));
   });
 
+  await t.test('three-level channel navigation and case transitions', async () => {
+    const {verifyChannelNavigation} = await import('./navigation.http.mjs');
+    await verifyChannelNavigation({json,manager,teammate,outsider,colleague,admin,privateCase,direct,schemaVersion});
+  });
   await t.test('workspace search returns only accessible documents and paginates', {skip:schemaVersion < 22}, async () => {
     const {verifyAdvancedSearch} = await import('./advanced-search-http.mjs');
     await verifyAdvancedSearch({json,manager,teammate,outsider,colleague,admin});
@@ -211,16 +216,33 @@ test('private workspace requests on PostgreSQL', async t => {
     const openCase = (session, name, members) => json(session, 'channels', {kind:'case', name, members});
     const parentId = async room => (await admin.query(
       'select parent_id from lawyeon_messenger.channels where id=$1', [room])).rows[0].parent_id;
-    assert.equal(await parentId(privateCase), null, 'a workspace may start without a case group');
-    await json(teammate,'channels',{kind:'case',name:'사건 관리',members:[]},403);
-    const root = (await openCase(manager,'사건 관리',[observer.id])).id;
+    const rooms = async session => (await json(session,'channels')).channels;
+    let root, operations, qa;
+    if (schemaVersion >= 24) {
+      const seeded = await rooms(manager);
+      root = seeded.find(c => c.nav_id === 'cases').id;
+      operations = seeded.find(c => c.nav_id === 'inquiries').id;
+      qa = seeded.find(c => c.nav_id === 'hr').id;
+      assert.equal(await parentId(privateCase),root);
+      assert.ok(!(await rooms(outsider)).some(c => c.id === root));
+      // Give the observer access to the structural room alone to verify it confers no child access.
+      await admin.query('insert into lawyeon_messenger.channel_members(channel_id,staff_id) values($1,$2)',[root,observer.id]);
+      const ordinary = await openCase(teammate,'문의·수임',[]);
+      const independent = await rosterRoom(teammate,ordinary.id);
+      assert.equal(independent.nav_id,null);
+      assert.equal(independent.case_phase,'active');
+      assert.equal(await parentId(ordinary.id),root);
+    } else {
+      assert.equal(await parentId(privateCase), null, 'a workspace may start without a case group');
+      await json(teammate,'channels',{kind:'case',name:'사건 관리',members:[]},403);
+      root = (await openCase(manager,'사건 관리',[observer.id])).id;
+      operations = (await openCase(manager,'문의·수임',[])).id;
+      qa = (await openCase(manager,'메신저 기능 확인',[])).id;
+    }
     const child = (await openCase(manager,'Synthetic following case',[colleague.id])).id;
-    const operations = (await openCase(manager,'문의·수임',[])).id;
-    const qa = (await openCase(manager,'메신저 기능 확인',[])).id;
     assert.equal(await parentId(privateCase),root);
     assert.equal(await parentId(child),root);
     for (const room of [operations,qa,direct,root]) assert.equal(await parentId(room),null);
-    const rooms = async session => (await json(session,'channels')).channels;
     const parentView = await rooms(manager), memberView = await rooms(teammate), outsideView = await rooms(outsider);
     assert.equal(parentView.find(c => c.id === child).parent_id,root);
     assert.equal(memberView.find(c => c.id === child).parent_id,null);
@@ -322,9 +344,9 @@ test('private workspace requests on PostgreSQL', async t => {
 
   await t.test('renaming a hierarchy or center room never reclassifies that channel or its children', {skip:schemaVersion < 11}, async () => {
     const workspace = await json(manager,'channels');
-    const root = workspace.channels.find(c => c.sidebar_group === 'case_root');
-    const center = workspace.channels.find(c => c.sidebar_group === 'center' && c.sidebar_order === 1);
-    const quality = workspace.channels.find(c => c.sidebar_group === 'other');
+    const root = workspace.channels.find(c => schemaVersion >= 24 ? c.nav_id === 'cases' : c.sidebar_group === 'case_root');
+    const center = workspace.channels.find(c => schemaVersion >= 24 ? c.nav_id === 'inquiries' : c.sidebar_group === 'center' && c.sidebar_order === 1);
+    const quality = workspace.channels.find(c => schemaVersion >= 24 ? c.nav_id === 'hr' : c.sidebar_group === 'other');
     for (const [original, display] of [[root,'Matter management'],[center,'Intake desk'],[quality,'Quality checks']]) {
       assert.ok(original);
       const oldName = original.name;
@@ -333,10 +355,16 @@ test('private workspace requests on PostgreSQL', async t => {
       assert.equal(room.sidebar_group,original.sidebar_group);
       assert.equal(room.sidebar_order,original.sidebar_order);
       assert.equal(room.parent_id,null);
+      if (schemaVersion >= 24) {
+        assert.deepEqual([room.nav_id,room.nav_parent,room.nav_order],[original.nav_id,original.nav_parent,original.nav_order]);
+        assert.equal(room.can_delete,false);
+        await deleteRoom(manager,room.id,room.name,403);
+      }
       const {id} = await json(manager,'channels',{kind:'case',name:oldName,members:[]});
       const reused = await rosterRoom(manager,id);
       assert.equal(reused.sidebar_group,'case');
       assert.equal(reused.parent_id,root.id);
+      if (schemaVersion >= 24) assert.deepEqual([reused.nav_id,reused.case_phase],[null,'active']);
     }
     assert.equal((await rosterRoom(manager,privateCase)).parent_id,root.id);
     const {id:future} = await json(manager,'channels',{kind:'case',name:'Later ordinary case',members:[]});
@@ -684,7 +712,7 @@ test('private workspace requests on PostgreSQL', async t => {
     const reused = await json(manager,'channels',{kind:'case',name,members:[]});
     assert.notEqual(reused.id,room);
     assert.deepEqual((await json(manager,messages(reused.id))).messages,[]);
-    const root = (await json(manager,'channels')).channels.find(c => c.sidebar_group === 'case_root');
+    const root = (await json(manager,'channels')).channels.find(c => schemaVersion >= 24 ? c.nav_id === 'cases' : c.sidebar_group === 'case_root');
     // Exercise the child guard independently of being the protected root.
     await admin.query(`update ${schema}.channels set parent_id=$1 where id=$2`,[neighbor,reused.id]);
     assert.equal((await rosterRoom(manager,neighbor)).can_delete,false);

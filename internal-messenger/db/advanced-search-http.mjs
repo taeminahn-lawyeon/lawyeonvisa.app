@@ -37,10 +37,17 @@ export async function verifyAdvancedSearch({json,manager,teammate,outsider,colle
   await json(teammate,'reaction?channel='+room,{messageId:reply.id,emoji:'👍',active:true},200);
   await json(manager,'message-action?channel='+room,{messageId:root.id,action:'pin',active:true},200);
   await json(manager,'message-action?channel='+room,{messageId:reply.id,action:'save',active:true},200);
-  assert.deepEqual(await ids('has:reaction is:thread'),[reply.id]);
-  assert.deepEqual(await ids('has:pin filename:검토'),[root.id]);
-  assert.deepEqual(await ids('is:saved'),[reply.id]);
-  assert.deepEqual(await ids('is:saved',teammate),[]);
+  try {
+    assert.deepEqual(await ids('has:reaction is:thread'),[reply.id]);
+    assert.deepEqual(await ids('has:pin filename:검토'),[root.id]);
+    assert.deepEqual(await ids('is:saved'),[reply.id]);
+    assert.deepEqual(await ids('is:saved',teammate),[]);
+  } finally {
+    await json(manager,'message-action?channel='+room,{messageId:reply.id,action:'save',active:false},200);
+    await json(manager,'message-action?channel='+room,{messageId:root.id,action:'pin',active:false},200);
+  }
+  assert.deepEqual(await ids('is:saved'),[]);
+  assert.deepEqual(await ids('has:pin'),[]);
 
   const marker='searchpaging'+randomUUID().replaceAll('-','');
   const expected=[];

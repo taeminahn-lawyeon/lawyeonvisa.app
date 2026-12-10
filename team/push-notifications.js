@@ -162,5 +162,5 @@
     observer.observe(document.getElementById('workspace'),{attributes:true,attributeFilter:['hidden']});
     window.addEventListener('focus',()=>void update());setInterval(()=>void update(),20000);void update();
   }
-  window.MessengerPush={init,reset,refresh:update,signOut,subscribed:()=>knownDevice,inbox};
+  window.MessengerPush={init,reset,refresh:update,signOut,enabled:()=>Boolean(context()?.enabled),subscribed:()=>knownDevice,inbox};
 })();

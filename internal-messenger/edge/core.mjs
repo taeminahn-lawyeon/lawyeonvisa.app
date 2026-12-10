@@ -87,6 +87,7 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.matter_governance(uuid)'),'EXECUTE'),false) as governance,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.get_personal_workspace()'),'EXECUTE'),false) as personal_workspace,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.search_attachment_text(text,bytea)'),'EXECUTE'),false) as advanced_search,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.open_case_channel(text,uuid[],text)'),'EXECUTE'),false) as channel_navigation,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.team_directory_profiles()'),'EXECUTE'),false) as team_directory,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.read_notifications(uuid)'),'EXECUTE'),false) as push_notifications
         from lawyeon_messenger.staff where email=$1`,[identity.email])).rows[0];

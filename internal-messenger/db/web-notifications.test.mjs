@@ -2,6 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {hkdfSync, webcrypto, randomBytes} from 'node:crypto';
 import {Buffer} from 'node:buffer';
+import {readFile} from 'node:fs/promises';
+import {runInNewContext} from 'node:vm';
 import {dispatchWebPush,pushRequest,pushPublicKey} from '../edge/push-notifications.mjs';
 const {subtle}=webcrypto, b=x=>Buffer.from(x),un64=x=>Buffer.from(x,'base64url');
 
@@ -56,4 +58,34 @@ test('subscription lookup requires a recognized HTTPS provider and canonicalizes
     await assert.rejects(lookup(url),e=>e.status===400);
   }
   await lookup('https://FCM.GOOGLEAPIS.COM:443/fcm/send/%61');assert.equal(endpoint,'https://fcm.googleapis.com/fcm/send/a');
+});
+
+test('device worker never displays payload details or follows a URL from the payload',async()=>{
+  const source=await readFile(new URL('../../team/notification-worker.js',import.meta.url),'utf8');
+  const handlers={},shown=[],opened=[],origin='https://messenger.example.invalid';
+  const self={location:{origin},registration:{showNotification:(...args)=>{shown.push(args);}},
+    clients:{matchAll:async()=>[{url:origin+'/other/'}],openWindow:async url=>{opened.push(url);}},
+    addEventListener:(name,fn)=>{handlers[name]=fn;}};
+  runInNewContext(source,{self,URL});
+  assert.deepEqual(Object.keys(handlers).sort(),['notificationclick','push']);
+  let done;
+  handlers.push({data:{json:()=>({type:'notification',body:'private fixture',url:'https://example.invalid/untrusted'})},waitUntil:x=>{done=x;}});
+  await done;
+  assert.equal(shown.length,1);
+  assert.ok(!JSON.stringify(shown[0]).includes('private fixture'));assert.ok(!JSON.stringify(shown[0]).includes('example.invalid'));
+  handlers.notificationclick({notification:{close(){},data:{url:'https://example.invalid/untrusted'}},waitUntil:x=>{done=x;}});
+  await done;assert.deepEqual(opened,[origin+'/team/?notifications=1']);
+});
+
+test('restore and explicit sign-out cannot read or unsubscribe another application service worker',async()=>{
+  const source=await readFile(new URL('../../team/push-notifications.js',import.meta.url),'utf8');
+  const origin='https://messenger.example.invalid',fakeNode=()=>({addEventListener(){},append(){},setAttribute(){}});
+  let queried=0,apiCalls=0;
+  const other={scope:origin+'/',active:{scriptURL:origin+'/main-worker.js'},pushManager:{getSubscription:async()=>{queried++;}}};
+  const navigator={serviceWorker:{getRegistration:async()=>other,addEventListener(){}}};
+  const window={PushManager:{},Notification:{},addEventListener(){}};
+  runInNewContext(source,{window,URL,navigator,location:new URL(origin+'/team/'),isSecureContext:true,setInterval(){},
+    MutationObserver:class{observe(){}},document:{hidden:true,createElement:fakeNode,querySelector:fakeNode,getElementById:fakeNode}});
+  window.MessengerPush.init({getContext:()=>({session:'test-scope',enabled:true}),api:async()=>{apiCalls++;}});
+  await window.MessengerPush.signOut();assert.equal(queried,0);assert.equal(apiCalls,0);
 });

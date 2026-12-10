@@ -72,6 +72,7 @@
   }
   function clearPrivateState() {
     features = {};
+    window.WorkspaceTree?.clear();
     window.MessengerSocial?.setReactionLibrary(null);
     window.PersonalWorkspace?.configure(false,null);
     window.MessengerTeamDirectory?.configure(false,null);
@@ -209,6 +210,8 @@
   }
   function caseParentChannel() { return channels.find(c => sidebarGroup(c) === 'case_root'); }
   function renderSidebar() {
+    const tree = window.WorkspaceTree?.render({enabled:features.channelNavigation===true && Boolean(staff),
+      channels,active,staff,select,create:createChannel,beginDialog});
     const caseParent = caseParentChannel();
     const parentButton = $('case-parent-open');
     const parentName = caseParent?.name || '사건 관리';
@@ -228,6 +231,7 @@
       const group = sidebarGroup(channel);
       if (channel.archived_at) groups['archived-channels'].push(channel);
       else if (group === 'direct') groups.direct.push(channel);
+      else if (tree) continue;
       else if (group === 'announcement') groups.announcements.push(channel);
       else if (group === 'center') groups['center-channels'].push(channel);
       else if (group === 'other') groups['other-channels'].push(channel);
@@ -289,7 +293,8 @@
     conversationFilesEnabled = roster.capabilities?.conversationFiles === true;
     channelWorkEnabled = roster.capabilities?.channelWork === true;
     window.MessengerActions?.setEnabled(messageActionsEnabled);
-    const changed = switched || JSON.stringify([channels, directory]) !== JSON.stringify([roster.channels, roster.directory || []]);
+    const changed = switched || Boolean(features.channelNavigation)!==Boolean(roster.capabilities?.channelNavigation) ||
+      JSON.stringify([channels, directory]) !== JSON.stringify([roster.channels, roster.directory || []]);
     if (switched) {
       closeDialog();
       window.MessengerSocial?.dismiss();
@@ -350,11 +355,11 @@
     const count = active?.members?.length;
     const summary = [];
     if (active?.kind === 'case' && !fullWorkspace) summary.push('사건 채널');
-    else if (active?.kind === 'case') {
+    else if (active?.kind === 'case' && !active.nav_id) {
       summary.push(active.status || statuses[0]);
       if (active.next_action) summary.push('다음 업무 · ' + active.next_action);
     } else if (active?.kind === 'direct') summary.push('개인 메시지');
-    else if (active) summary.push('공지 채널');
+    else if (active?.kind === 'announcement') summary.push('공지 채널');
     if (count && active.kind !== 'direct') summary.push('멤버 ' + count + '명');
     $('channel-subtitle').textContent = summary.join('  ·  ');
     $('channel-details').disabled = !active;
@@ -928,18 +933,21 @@
       if (current()) await enterCreated(id, { current });
     } catch (error) { if (current() && !authError(error)) notify(error.message); }
   }
-  function createChannel() {
+  function createChannel(initialPhase) {
     if (!fullWorkspace) return;
     const modal = beginDialog('사건 채널 만들기');
     const name = input('text', 100, true); name.placeholder = '사건명'; name.autocomplete = 'off';
+    const phase = features.channelNavigation ? window.WorkspaceTree?.phaseSelect(initialPhase) : null;
     const chosen = new Set();
     const content = modalForm(modal, '채널 만들기', async () => {
       if (!name.value.trim()) throw new Error('사건명을 입력해 주세요.');
       // Explicitly include the creator so selecting no other members stays private.
-      const result = await api('channels', { kind: 'case', name: name.value.trim(), members: [staff.id, ...chosen] });
+      const result = await api('channels', { kind: 'case', name: name.value.trim(), members: [staff.id, ...chosen],
+        ...(phase ? {casePhase:phase.value} : {}) });
       await enterCreated(result.id, modal);
     });
     content.append(field('채널 이름', name));
+    if (phase) content.append(field('사건 목록',phase));
     const members = el('fieldset', 'member-choices');
     members.append(el('legend', 'field-label', '참여할 팀원'));
     for (const person of directory) {
@@ -1142,18 +1150,42 @@
         api,path,beginDialog,notify,getChannel:() => active,authError
       })));
     }
+    if (features.channelNavigation && channel.case_phase && window.WorkspaceTree) {
+      properties.append(window.WorkspaceTree.phaseForm(channel,{
+        current:modal.current,authError,notify,
+        change:(phase,expectedPhase) => api(path('channel-info',{channel:channel.id}),{action:'phase',phase,expectedPhase}),
+        reload:async()=>{
+          const roster=await api('channels');
+          if(!modal.current())return null;
+          applyRoster(roster);
+          const latest=channels.find(c=>c.id===channel.id);
+          const status=properties.querySelector('[name="caseStatus"]');
+          if(latest && status) {
+            if(status.value===status.dataset.original)status.value=latest.status||statuses[0];
+            status.dataset.original=latest.status||statuses[0];
+          }
+          return latest;
+        }
+      }));
+    }
     if (channel.kind === 'case') {
       const addedMembers = new Set();
       const next = el('textarea'); next.maxLength = 500; next.rows = 3; next.value = channel.next_action || '';
       const status = el('select');
       for (const s of statuses) status.append(new Option(s, s));
       status.value = channel.status || statuses[0];
+      status.name='caseStatus';status.dataset.original=status.value;
       const editable = channel.can_post !== false;
+      const structural = features.channelNavigation && Boolean(channel.nav_id);
+      const current = new Set((channel.members || []).map(p => p.id));
+      const available = directory.filter(person => !current.has(person.id));
+      const invite = editable && channel.can_add_members && available.length;
       let content = properties;
-      if (editable) {
+      if (editable && (!structural || invite)) {
         content = modalForm({...modal,body:properties}, '저장', async () => {
           const changes = { status: status.value, next_action: next.value.trim() };
           if (addedMembers.size) changes.add_members = [...addedMembers];
+          if (structural && !addedMembers.size) throw new Error('추가할 참여자를 선택해 주세요.');
           await api(path('channel-info', { channel: channel.id }), changes);
           const roster = await api('channels');
           if (!modal.current()) return;
@@ -1164,11 +1196,9 @@
         });
       }
       next.readOnly = status.disabled = !editable;
-      content.append(field('진행 상태', status), field('후속 업무', next));
+      if (!structural) content.append(field('진행 상태', status), field('후속 업무', next));
       content.append(el('h3', 'field-label', '참여자'), peopleList(channel.members || []));
-      const current = new Set((channel.members || []).map(p => p.id));
-      const available = directory.filter(person => !current.has(person.id));
-      if (editable && channel.can_add_members && available.length) {
+      if (invite) {
         const extra = el('fieldset', 'member-choices');
         extra.append(el('legend', 'field-label', '참여자 추가'));
         for (const person of available) {
@@ -1179,7 +1209,7 @@
         }
         content.append(extra);
       }
-      if (editable) status.focus();
+      if (editable && !structural) status.focus();
     } else properties.append(el('h3', 'field-label', '참여자'), peopleList(channel.members || []));
     const danger = properties.querySelector('.channel-danger-zone');
     if (danger) properties.append(danger);

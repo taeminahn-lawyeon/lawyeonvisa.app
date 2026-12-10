@@ -44,6 +44,7 @@
     if(!reminder && document.hasFocus() && !document.hidden && ctx()?.channel===item.channel_id &&
       (!item.parent_id || ctx(replyForm)?.parent===item.parent_id))return;
     const label=reminder?'설정한 리마인더 시간이 되었습니다.':'팀 메신저에 새 메시지가 있습니다.';
+    if(window.MessengerPush?.subscribed())return;
     if(prefs?.desktop && window.Notification?.permission==='granted'){
       try {
         const marker=session, notice=new Notification('로연 팀 메신저',{body:label,tag:'lawyeon-'+identity});
@@ -201,7 +202,8 @@
         await change({mode:'desktop',desktop:!enabled});
         if(modal.current())await preferences();
       });
-      modal.body.append(desktop,el('p','브라우저 알림은 메신저가 열려 있는 동안 작동합니다. 예약 메시지는 창을 닫아도 지정한 시간 이후 서버에서 발송됩니다.','field-note'));
+      modal.body.append(desktop,el('p','이 설정은 메신저 탭의 알림을 조절합니다. 예약 메시지는 탭을 닫아도 서버에서 발송합니다.','field-note'));
+      if(window.MessengerPush?.enabled?.())modal.body.append(el('p','탭을 닫은 뒤에도 알림을 받으려면 알림함에서 기기 알림 설정을 여세요.','field-note'));
     }catch(e){if(modal.current()&&!app.authError(e))status.textContent=e.message;}
   }
   function init(options) {
