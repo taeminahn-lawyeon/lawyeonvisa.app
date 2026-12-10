@@ -4,6 +4,7 @@
   const legacy = document.querySelector('#legacy-room-navigation');
   const panel = document.querySelector('#workspace-case-context');
   const navigation = document.querySelector('#workspace-navigation');
+  const manageButton=document.getElementById('workspace-tree-manage');
   if (!tree || !legacy || !panel) return;
   const retiredSection=legacy.querySelector('[aria-labelledby="other-label"]');
   if(retiredSection) {
@@ -23,7 +24,7 @@
   };
   const historicalParents={cases:'business',center_meeting:'assembly',messenger_qa:'infrastructure'};
   let staffKey, selectedKey, signature, scope, listKey, virtualKey, query = '', collapsed = false;
-  let structural = new Map(), clients = [], expanded = new Set(), focusKey, selection;
+  let structural = new Map(), children = new Map(), clients = [], expanded = new Set(), focusKey, selection, selectedPath='';
   function node(tag,cls,text) {
     const item = document.createElement(tag);
     if (cls) item.className = cls;
@@ -34,12 +35,11 @@
     const item = node('button',cls,label); item.type = 'button'; item.addEventListener('click',action); return item;
   }
   function readOpen(id) {
-    const result = new Set(defaultOpen);
     try {
       const stored = JSON.parse(localStorage.getItem('lawyeon.room-tree.'+id));
-      if (Array.isArray(stored)) return new Set(stored.filter(x=>defaultOpen.has(x)));
+      if (Array.isArray(stored)) return new Set(stored.filter(x=>typeof x==='string'));
     } catch {}
-    return result;
+    return null;
   }
   function remember() {
     if (staffKey) try {localStorage.setItem('lawyeon.room-tree.'+staffKey,JSON.stringify([...expanded]));} catch {}
@@ -56,22 +56,27 @@
     item.setAttribute('aria-label',label || '읽지 않은 메시지 '+value+'개');
     return item;
   }
-  function kids(key) {
-    return [...structural.values()].filter(c=>(c.nav_parent||null)===key)
-      .sort((a,b)=>a.nav_order-b.nav_order||collator.compare(a.name,b.name));
-  }
-  function total(c,depth,collapsedBranch) {
+  function kids(key) {return children.get(key)||[];}
+  function total(c,collapsedBranch) {
     const phase = phaseOf(c.nav_id);
     let count = unread(c);
     if (phase) count += byPhase(phase).reduce((n,item)=>n+unread(item),0);
-    if (collapsedBranch && depth<2) for(const child of kids(c.nav_id)) count+=total(child,depth+1,true);
+    if (collapsedBranch) for(const child of kids(c.nav_id)) count+=total(child,true);
     return count;
   }
   function navButton(key) {return tree.querySelector('[role=treeitem][data-nav="'+CSS.escape(key)+'"]');}
-  function openParents(key) {
+  function parents(key) {
+    const rows=[],seen=new Set([key]);
+    for(let p=structural.get(key)?.nav_parent;p&&!seen.has(p);) {
+      const row=structural.get(p);if(!row)break;
+      rows.unshift(row);seen.add(p);p=row.nav_parent;
+    }
+    return rows;
+  }
+  function openParents(rows) {
     let changed = false;
-    for(let i=0,p=structural.get(key)?.nav_parent; p&&i<2; i++,p=structural.get(p)?.nav_parent) {
-      if (!expanded.has(p)) {expanded.add(p);changed=true;}
+    for(const row of rows) {
+      if (!expanded.has(row.nav_id)) {expanded.add(row.nav_id);changed=true;}
     }
     if (changed) remember();
   }
@@ -84,7 +89,7 @@
       list.setAttribute('role',depth===1?'tree':'group');
       if (depth===1) list.setAttribute('aria-label','업무 채널');
       for(const room of kids(parent)) {
-        const key=room.nav_id, children=depth<2&&kids(key).length>0, isExpanded=expanded.has(key);
+        const key=room.nav_id, children=kids(key).length>0, isExpanded=expanded.has(key);
         const li=node('li','workspace-tree-branch'),row=node('div','workspace-tree-row');
         li.setAttribute('role','none');row.setAttribute('role','none');
         const go = button('','nav-item workspace-tree-channel',()=>openRoom(room));
@@ -102,13 +107,20 @@
           const mark=node('span','workspace-tree-mark','#');mark.setAttribute('aria-hidden','true');row.append(mark);
         }
         go.append(node('span','nav-name',room.name));
-        const count=total(room,depth,children&&!isExpanded);
+        const count=total(room,children&&!isExpanded);
         if (count) {
           go.classList.add('unread');
           const includesChildren = count>unread(room);
           go.append(badge(count,includesChildren?'하위 대화 포함 읽지 않은 메시지 '+count+'개':undefined));
         }
-        row.append(go);li.append(row);
+        row.append(go);
+        if(scope.canManage && room.id) {
+          const manage=button('⋯','workspace-tree-manage',()=>scope.manage(scope.channels.find(c=>c.id===room.id)));
+          manage.dataset.nav=key;manage.tabIndex=-1;manage.title=room.name+' 채널 관리';
+          manage.setAttribute('aria-label',manage.title);manage.setAttribute('aria-haspopup','dialog');
+          row.append(manage);
+        }
+        li.append(row);
         if (children && isExpanded) {
           const sub=group(key,depth+1);
           sub.id='workspace-node-'+key;go.setAttribute('aria-owns',sub.id);row.firstElementChild.setAttribute('aria-controls',sub.id);
@@ -122,6 +134,7 @@
     const target=navButton(oldFocus||focusKey||selectedKey||'')||navButton(selectedKey||'')||visible()[0];
     if (target) {
       target.tabIndex=0;focusKey=target.dataset.nav;
+      const manage=target.parentElement.querySelector('.workspace-tree-manage');if(manage)manage.tabIndex=0;
       if(oldFocus) target.focus({preventScroll:true});
     }
   }
@@ -132,7 +145,10 @@
   tree.addEventListener('focusin',event=>{
     const item=event.target.closest('[role=treeitem]');
     if (!item) return;
-    for(const other of visible()) other.tabIndex=other===item?0:-1;
+    for(const other of visible()) {
+      other.tabIndex=other===item?0:-1;
+      const manage=other.parentElement.querySelector('.workspace-tree-manage');if(manage)manage.tabIndex=other.tabIndex;
+    }
     focusKey=item.dataset.nav;
   });
   tree.addEventListener('keydown',event=>{
@@ -200,7 +216,8 @@
   function drawPanel(room) {
     const phase=phaseOf(room?.nav_id), clientPhase=room?.case_phase;
     const bucket=clientPhase && structural.get(phaseKeys[clientPhase]);
-    const next=JSON.stringify([room?.id,phase,bucket?.name,phase?byPhase(phase).map(c=>[c.id,c.name,c.unread,c.status]):null,collapsed]);
+    const pathLabel=bucket?parents(bucket.nav_id).map(r=>r.name).join(' › '):'';
+    const next=JSON.stringify([room?.id,phase,bucket?.name,pathLabel,phase?byPhase(phase).map(c=>[c.id,c.name,c.unread,c.status]):null,collapsed]);
     if(next===panelSignature)return;
     panelSignature=next;
     const searchFocused=panel.querySelector('.case-directory-search')===document.activeElement;
@@ -211,27 +228,27 @@
       if(searchFocused){const input=panel.querySelector('.case-directory-search');if(input){input.focus({preventScroll:true});input.setSelectionRange(caret,caret);}}
     } else if (bucket) {
       const back=button(bucket.name+' 목록','case-directory-back',()=>openRoom(bucket));
-      const ancestors=[];
-      for(let p=bucket.nav_parent,i=0;p&&i<2;i++) {
-        const row=structural.get(p);if(!row)break;ancestors.unshift(row.name);p=row.nav_parent;
-      }
-      const path=node('span','case-directory-path',ancestors.join(' › '));
+      const path=node('span','case-directory-path',pathLabel);
+      path.hidden=!pathLabel;
       panel.append(path,back);
     }
   }
   function clear() {
     staffKey=scope=selection=selectedKey=focusKey=signature=listKey=virtualKey=null;
-    query='';panelSignature='';collapsed=false;clients=[];structural.clear();expanded.clear();
+    query='';panelSignature=selectedPath='';collapsed=false;clients=[];structural.clear();children.clear();expanded.clear();
+    if(manageButton)manageButton.hidden=true;
     delete document.getElementById('workspace').dataset.directoryOnly;
     navigation.hidden=panel.hidden=true;tree.replaceChildren();panel.replaceChildren();legacy.hidden=false;
   }
   function render(options) {
     if(!options.enabled) {if(scope)clear();return false;}
     scope=options;
-    if(options.staff.id!==staffKey){staffKey=options.staff.id;expanded=readOpen(staffKey);selectedKey=signature=focusKey=virtualKey=null;panelSignature='';}
+    if(options.staff.id!==staffKey){staffKey=options.staff.id;expanded=readOpen(staffKey);selectedKey=signature=focusKey=virtualKey=null;panelSignature=selectedPath='';}
     navigation.hidden=false;legacy.hidden=true;
+    if(manageButton)manageButton.hidden=!options.canManage;
     const visible=options.channels.filter(c=>!c.archived_at&&c.kind!=='direct');
-    structural=new Map(visible.filter(c=>Object.hasOwn(ancestry,c.nav_id)).map(c=>{
+    structural=new Map(visible.filter(c=>options.dynamic ? c.nav_id && c.nav_visible===true : Object.hasOwn(ancestry,c.nav_id)).map(c=>{
+      if(options.dynamic)return [c.nav_id,c];
       const [parent,,order]=ancestry[c.nav_id];
       return [c.nav_id,{...c,nav_parent:parent,nav_order:order}];
     }));
@@ -243,8 +260,27 @@
       structural.set(key,{nav_id:key,nav_parent:parent,nav_order:order,name});
       ensureAncestor(parent);
     }
-    for(const room of [...structural.values()])ensureAncestor(room.nav_parent);
-    for(const c of clients)ensureAncestor(phaseKeys[c.case_phase]);
+    if(options.dynamic) {
+      // An authorized room whose parent is private stays reachable without revealing that parent's title or ID.
+      for(const [key,room] of structural) {
+        if(room.nav_parent&&!structural.has(room.nav_parent))structural.set(key,{...room,nav_parent:null});
+      }
+      for(const c of clients) {
+        const key=phaseKeys[c.case_phase];
+        if(!structural.has(key))structural.set(key,{nav_id:key,nav_parent:null,nav_order:1000,name:phaseNames[c.case_phase]});
+      }
+    } else {
+      for(const room of [...structural.values()])ensureAncestor(room.nav_parent);
+      for(const c of clients)ensureAncestor(phaseKeys[c.case_phase]);
+    }
+    children=new Map();
+    for(const room of structural.values()){
+      const key=room.nav_parent||null;
+      if(!children.has(key))children.set(key,[]);
+      children.get(key).push(room);
+    }
+    for(const group of children.values())group.sort((a,b)=>a.nav_order-b.nav_order||collator.compare(a.name,b.name));
+    if(!expanded)expanded=options.dynamic?new Set(kids(null).filter(r=>kids(r.nav_id).length).map(r=>r.nav_id)):new Set(defaultOpen);
     if(options.active || !structural.has(virtualKey))virtualKey=null;
     const active=options.active || structural.get(virtualKey);
     const workspace=document.getElementById('workspace');
@@ -256,15 +292,19 @@
     }else delete workspace.dataset.directoryOnly;
     const canonical=active?.nav_id;
     let key=structural.has(canonical)?canonical:phaseKeys[active?.case_phase]||null;
+    if (!key && active?.nav_parent && structural.has(active.nav_parent))key=active.nav_parent;
     if (!key && Object.hasOwn(historicalParents,canonical)) {
       for (let parent=historicalParents[canonical];parent;parent=ancestry[parent][0]) {
         if (structural.has(parent)) {key=parent;break;}
       }
     }
-    if(key!==selectedKey || active?.id!==selection){openParents(key);selectedKey=key;selection=active?.id;focusKey=key;}
+    const path=parents(key),pathKey=JSON.stringify(path.map(row=>row.nav_id));
+    if(key!==selectedKey || active?.id!==selection || selectedPath!==pathKey){
+      openParents(path);selectedKey=key;selection=active?.id;selectedPath=pathKey;focusKey=key;
+    }
     const pageId=active?.id||virtualKey;
     if(listKey!==pageId){listKey=pageId;query='';collapsed=false;panelSignature='';}
-    const next=JSON.stringify([key,[...structural.values()].map(c=>[c.id,c.nav_id,c.nav_parent,c.nav_order,c.name,c.unread]),
+    const next=JSON.stringify([key,options.canManage,[...structural.values()].map(c=>[c.id,c.nav_id,c.nav_parent,c.nav_order,c.name,c.unread]),
       clients.map(c=>[c.case_phase,c.unread]),[...expanded]]);
     if(signature!==next){signature=next;drawTree();}
     drawPanel(active);return true;
@@ -308,5 +348,6 @@
   document.getElementById('workspace-case-create').addEventListener('click',()=>{
     if(scope)scope.create(phaseOf(scope.active?.nav_id||virtualKey)||scope.active?.case_phase||'active');
   });
+  manageButton?.addEventListener('click',()=>{if(scope?.canManage)scope.manage(null);});
   window.WorkspaceTree={render,clear,phaseSelect,phaseForm,phaseOf};
 })();

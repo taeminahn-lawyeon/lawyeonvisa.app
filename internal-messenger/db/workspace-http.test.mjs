@@ -81,7 +81,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 25 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 26 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -108,7 +108,8 @@ test('private workspace requests on PostgreSQL', async t => {
     [22,"./advanced-search.test.sql","권한을 적용한 첨부 검색"],
     [23,"./team-directory.test.sql","팀 디렉터리와 상태"],
     [24,"./hierarchy-navigation.test.sql","채널 탐색 및 사건 단계"],
-    [25,"./shared-navigation.test.sql","기본 채널 참여와 2단계 채널 탐색"]];
+    [25,"./shared-navigation.test.sql","기본 채널 참여와 2단계 채널 탐색"],
+    [26,"./editable-navigation.test.sql","관리자가 편집하는 공용 채널 메뉴"]];
   for (const [firstSchema,file,description] of featureFixtures) {
     await t.test(description,{skip:schemaVersion < firstSchema},() => runSqlFixture(file));
   }
@@ -183,6 +184,8 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.equal(Boolean(workspace.capabilities.channelWork),schemaVersion >= 10);
     assert.equal(Boolean(workspace.capabilities.channelRename),schemaVersion >= 11);
     assert.equal(Boolean(workspace.capabilities.channelDelete),schemaVersion >= 11);
+    assert.equal(workspace.capabilities.editableNavigation,schemaVersion >= 26);
+    if (schemaVersion < 26) await json(manager,'navigation',undefined,404);
     if (schemaVersion < 25) assert.deepEqual(workspace.capabilities.defaultChannelMembers,[]);
     privateCase = (await json(manager,'channels',{kind:'case',name:'Case documents',members:[colleague.id]})).id;
     direct = (await json(manager,'channels',{kind:'direct',members:[colleague.id]})).id;
@@ -736,5 +739,9 @@ test('private workspace requests on PostgreSQL', async t => {
     await deleteRoom(manager,neighbor,'Keep this channel',403);
     assert.ok((await json(manager,messages(neighbor))).messages.some(m => m.id === neighborPost.id));
     await admin.query(`update ${schema}.channels set parent_id=$1 where id=$2`,[root.id,reused.id]);
+  });
+  await t.test('workspace administrator can create, rename, reorder and move shared channel entries',{skip:schemaVersion < 26},async () => {
+    const {verifyEditableNavigation} = await import('./editable-navigation.http.mjs');
+    await verifyEditableNavigation({json,login,manager,teammate,outsider,direct,privateCase});
   });
 });
