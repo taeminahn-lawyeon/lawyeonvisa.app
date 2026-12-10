@@ -221,5 +221,10 @@
       if ([...states.values()].some(s => s.dirty || s.write && s.hold)) { event.preventDefault(); event.returnValue = ''; }
     });
   }
-  window.MessengerDrafts = {init, reset, configure, restore, typed, prepare, finish, flushAll};
+  function forgetChannel(id) {
+    for (const [key, s] of states) if (key.startsWith(id+'/')) {
+      clearTimeout(s.timer); states.delete(key); app.display(key,'');
+    }
+  }
+  window.MessengerDrafts = {init, reset, configure, restore, typed, prepare, finish, flushAll, forgetChannel};
 })();

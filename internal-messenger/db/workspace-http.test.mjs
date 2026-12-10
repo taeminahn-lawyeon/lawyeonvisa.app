@@ -12,9 +12,40 @@ const localDb = { host: '127.0.0.1', port: Number(process.env.TEAM_TEST_PORT), d
 const schemaVersion = Number(process.env.TEAM_TEST_SCHEMA);
 const origin = 'https://messenger.example.invalid';
 const schema = 'lawyeon_messenger';
-const operator = { sub: '30001', email: 'manager@example.invalid', name: 'Manager' };
+// The isolated Google verifier below supplies synthetic claims, including the designated admin principal.
+const operator = { sub: '30001', email: 'taemin.ahn@lawyeon.com', name: 'Manager' };
 const colleague = { sub: '30002', email: 'colleague@example.invalid', name: 'Colleague' };
 const observer = { sub: '30003', email: 'observer@example.invalid', name: 'Observer' };
+
+async function verifyAdministrationUpgrade(admin, migration) {
+  const client = await admin.connect();
+  try {
+    await client.query('begin');
+    const {rows:[manager]} = await client.query(`select id from ${schema}.staff where email=$1`,[operator.email]);
+    const {rows:[former]} = await client.query(`insert into ${schema}.staff
+      (google_subject,email,display_name,enabled,can_manage_staff) values ('39999','former@example.invalid','Earlier administrator',true,true) returning id`);
+    const create = async name => (await client.query(`insert into ${schema}.channels(kind,name,created_by)
+      values ('case',$1,$2) returning id`,[name,manager.id])).rows[0].id;
+    const ordinary = await create('Pre-upgrade case');
+    const center = await create('문의·수임');
+    const other = await create('메신저 기능 확인');
+    const root = await create('사건 관리');
+    await client.query(migration);
+    const {rows} = await client.query(`select id,sidebar_group,sidebar_order,parent_id from ${schema}.channels
+      where id = any($1::uuid[])`,[[ordinary,center,other,root]]);
+    const byId = new Map(rows.map(row => [row.id,row]));
+    assert.equal(byId.get(root).sidebar_group,'case_root');
+    assert.equal(byId.get(center).sidebar_group,'center');
+    assert.equal(byId.get(center).sidebar_order,1);
+    assert.equal(byId.get(other).sidebar_group,'other');
+    assert.equal(byId.get(ordinary).sidebar_group,'case');
+    assert.equal(byId.get(ordinary).parent_id,root);
+    const flags = await client.query(`select id,can_manage_staff from ${schema}.staff where id=any($1::uuid[])`,[[manager.id,former.id]]);
+    assert.deepEqual(new Map(flags.rows.map(row => [row.id,row.can_manage_staff])),new Map([[manager.id,true],[former.id,false]]));
+  } finally {
+    try { await client.query('rollback'); } finally { client.release(); }
+  }
+}
 
 async function prepareDatabase(admin) {
   const initial = await admin.query("select to_regnamespace('lawyeon_messenger') is null as empty");
@@ -27,7 +58,9 @@ async function prepareDatabase(admin) {
   const migrations = (await readdir(directory)).filter(name => /^\d{3}-.+\.sql$/.test(name)).sort();
   for (const name of migrations) {
     if (Number(name.slice(0,3)) > schemaVersion) continue;
-    await admin.query(await readFile(new URL(name, directory), 'utf8'));
+    const migration = await readFile(new URL(name, directory), 'utf8');
+    if (name.startsWith('011-')) await verifyAdministrationUpgrade(admin,migration);
+    await admin.query(migration);
     if (!name.startsWith('001-')) continue;
     // Reproduce an existing workspace before upgrading it from 001.
     await admin.query('grant lawyeon_messenger_runtime to lawyeon_messenger_edge');
@@ -43,7 +76,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok([6,7,8,9,10].includes(schemaVersion), 'Choose schema 6, 7, 8, 9 or 10');
+  assert.ok([6,7,8,9,10,11].includes(schemaVersion), 'Choose schema 6, 7, 8, 9, 10 or 11');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -110,6 +143,11 @@ test('private workspace requests on PostgreSQL', async t => {
   const another = { name:'일정.txt', data:Buffer.from('다음 접수일\n').toString('base64') };
   const messages = (channel, parent) => 'messages?channel=' + channel + (parent ? '&parent=' + parent : '');
   const download = (channel, id) => 'file?channel=' + channel + '&id=' + id;
+  const rename = (session, channel, expectedName, name, status = 200) =>
+    json(session,'channel-info?channel=' + channel,{action:'rename',expectedName,name},status);
+  const deleteRoom = (session, channel, expectedName, status = 200) =>
+    json(session,'channel-info?channel=' + channel,{action:'delete',expectedName},status);
+  const rosterRoom = async (session, channel) => (await json(session,'channels')).channels.find(row => row.id === channel);
 
   await t.test('approved staff can create cases and a two-person DM', async () => {
     await json(null, 'channels', undefined, 401);
@@ -126,8 +164,16 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.equal(workspace.capabilities.attachments.max_files,4);
     assert.equal(Boolean(workspace.capabilities.messageActions),schemaVersion >= 7);
     assert.equal(Boolean(workspace.capabilities.channelWork),schemaVersion >= 10);
+    assert.equal(Boolean(workspace.capabilities.channelRename),schemaVersion >= 11);
+    assert.equal(Boolean(workspace.capabilities.channelDelete),schemaVersion >= 11);
     privateCase = (await json(manager,'channels',{kind:'case',name:'Case documents',members:[colleague.id]})).id;
     direct = (await json(manager,'channels',{kind:'direct',members:[colleague.id]})).id;
+    if (schemaVersion < 11) {
+      const route = 'channel-info?channel=' + privateCase;
+      await json(manager,route,{action:'rename',name:'Unavailable',expectedName:'Case documents'},404);
+      await json(manager,route,{action:'delete',expectedName:'Case documents'},404);
+      assert.equal((await json(manager,'channels')).channels.find(c => c.id === privateCase).name,'Case documents');
+    }
     if (schemaVersion < 10) {
       const route = 'channel-work?channel=' + privateCase;
       await json(manager,route + '&view=canvas',undefined,404);
@@ -161,10 +207,123 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.ok(!memberView.some(c => c.id === root));
     assert.ok(outsideView.some(c => c.id === root));
     assert.ok(!outsideView.some(c => c.id === child || c.id === privateCase));
-    // Reapply the migration to the now populated installation, as on a legacy upgrade.
-    await admin.query('update lawyeon_messenger.channels set parent_id=null where id=$1',[child]);
-    await admin.query(await readFile(new URL('./008-case-channel-parent.sql',import.meta.url),'utf8'));
-    assert.equal(await parentId(child),root);
+    if (schemaVersion < 11) {
+      // 011 supersedes 008's name-based triggers. Replay 008 only on matching historical schemas.
+      await admin.query('update lawyeon_messenger.channels set parent_id=null where id=$1',[child]);
+      await admin.query(await readFile(new URL('./008-case-channel-parent.sql',import.meta.url),'utf8'));
+      assert.equal(await parentId(child),root);
+    }
+  });
+
+  await t.test('only the designated administrator can rename a joined room and manage its members', {skip:schemaVersion < 11}, async () => {
+    const workspace = await json(manager,'channels');
+    const roomName = 'Administration fixture';
+    const {id:room} = await json(teammate,'channels',{kind:'case',name:roomName,members:[workspace.staff.id]});
+    const originRoom = await rosterRoom(manager,room);
+    const senderView = await rosterRoom(teammate,room);
+    assert.equal(originRoom.can_rename,true);
+    assert.equal(originRoom.can_delete,true);
+    assert.equal(senderView.can_rename,false);
+    assert.equal(senderView.can_delete,false);
+    assert.equal(senderView.can_add_members,false);
+    const firstMsg = await json(teammate,messages(room),{request_id:randomUUID(),body:'Rename preserves this message'});
+    const reply = await json(manager,messages(room,firstMsg.id),{request_id:randomUUID(),body:'Thread stays in the same room'});
+    await rename(null,room,roomName,'Signed out',401);
+    await rename(outsider,room,roomName,'Inaccessible',404);
+    await rename(teammate,room,roomName,'Created by me',403);
+    await deleteRoom(teammate,room,roomName,403);
+    await deleteRoom(outsider,room,roomName,404);
+    const addMember = {status:'진행 중',next_action:'',add_members:[observer.id]};
+    await json(teammate,'channel-info?channel=' + room,addMember,403);
+    await json(teammate,'staff',{email:'unapproved@example.invalid',name:'Unapproved'},403);
+    const hiddenName = 'Private isolated room';
+    const {id:hiddenRoom} = await json(teammate,'channels',{kind:'case',name:hiddenName,members:[]});
+    assert.equal(await rosterRoom(manager,hiddenRoom),undefined);
+    await rename(manager,hiddenRoom,hiddenName,'Manager outside room',404);
+    await deleteRoom(manager,hiddenRoom,hiddenName,404);
+    const duplicate = (await json(manager,'channels',{kind:'case',name:'Already Visible',members:[]})).id;
+    assert.ok(duplicate);
+    for (const invalidName of ['  ','Line\nbreak','Tab\tmiddle','가'.repeat(101)]) await rename(manager,room,roomName,invalidName,400);
+    await rename(manager,room,roomName,'  already visible  ',409);
+    const longName = '𠮷'.repeat(100);
+    const renamed = await rename(manager,room,roomName,' ' + longName + ' ');
+    assert.equal(renamed.id,room);
+    assert.equal(renamed.name,longName);
+    assert.equal(renamed.conflict,false);
+    assert.equal((await rename(manager,room,roomName,longName)).conflict,false);
+    const stale = await rename(manager,room,roomName,'An out-of-date choice');
+    assert.equal(stale.conflict,true);
+    assert.equal(stale.name,longName);
+    // A hidden room's name must not be disclosed through duplicate-name validation.
+    assert.equal((await rename(manager,room,longName,hiddenName)).name,hiddenName);
+    const current = await rosterRoom(manager,room);
+    assert.deepEqual(current.members,originRoom.members);
+    assert.equal(current.parent_id,originRoom.parent_id);
+    assert.equal((await rosterRoom(teammate,room)).name,hiddenName);
+    assert.deepEqual((await json(manager,messages(room))).messages.map(m => m.id),[firstMsg.id]);
+    assert.deepEqual((await json(teammate,messages(room,firstMsg.id))).messages.map(m => [m.id,m.parent_id]),[[reply.id,firstMsg.id]]);
+    await json(manager,'channel-info?channel=' + room,addMember,200);
+    assert.ok((await rosterRoom(outsider,room)).id);
+    await rename(outsider,room,hiddenName,'New member',403);
+    await admin.query(`update ${schema}.channel_members set can_post=false where channel_id=$1 and staff_id=$2`,[room,workspace.staff.id]);
+    assert.equal((await rosterRoom(manager,room)).can_rename,true);
+    assert.equal((await rename(manager,room,hiddenName,'Manager with read-only posting')).conflict,false);
+    const dm = await rosterRoom(manager,direct);
+    assert.equal(dm.can_rename,false);
+    assert.equal(dm.can_delete,false);
+    await rename(manager,direct,dm.name,'Not a channel',403);
+    await deleteRoom(manager,direct,dm.name,403);
+    const announcement = workspace.channels.find(c => c.kind === 'announcement');
+    assert.equal(announcement.can_rename,true);
+    assert.equal(announcement.can_delete,false);
+    assert.equal((await rename(manager,announcement.id,announcement.name,'Renamed announcements')).id,announcement.id);
+    await deleteRoom(manager,announcement.id,'Renamed announcements',403);
+
+    const bot = await admin.connect();
+    try {
+      await bot.query('begin');
+      const {rows:[relo]} = await bot.query(`select google_subject from ${schema}.staff where email='relo@lawyeon.invalid'`);
+      await bot.query(`select set_config('lawyeon_messenger.google_subject',$1,true)`,[relo.google_subject]);
+      await bot.query('set local role lawyeon_messenger_runtime');
+      const permissions = await bot.query(`select ${schema}.can_rename_channel($1) as rename, ${schema}.can_delete_channel($1) as remove,
+        ${schema}.can_manage_case_members($1) as members`,[room]);
+      assert.deepEqual(permissions.rows[0],{rename:false,remove:false,members:false});
+      for (const [sql,args] of [
+        [`select ${schema}.rename_channel($1,$2,$3)`,[room,'Relo rename',hiddenName]],
+        [`select ${schema}.delete_channel($1,$2)`,[room,hiddenName]],
+        [`select ${schema}.add_case_members($1,$2::uuid[])`,[room,[colleague.id]]],
+        [`select ${schema}.approve_staff($1,$2,null)`,['relo-approval@example.invalid','Unapproved']]
+      ]) {
+        await bot.query('savepoint permission_check');
+        await assert.rejects(bot.query(sql,args),error => ['42501','P0002'].includes(error.code));
+        await bot.query('rollback to savepoint permission_check');
+      }
+    } finally { try { await bot.query('rollback'); } finally { bot.release(); } }
+  });
+
+  await t.test('renaming a hierarchy or center room never reclassifies that channel or its children', {skip:schemaVersion < 11}, async () => {
+    const workspace = await json(manager,'channels');
+    const root = workspace.channels.find(c => c.sidebar_group === 'case_root');
+    const center = workspace.channels.find(c => c.sidebar_group === 'center' && c.sidebar_order === 1);
+    const quality = workspace.channels.find(c => c.sidebar_group === 'other');
+    for (const [original, display] of [[root,'Matter management'],[center,'Intake desk'],[quality,'Quality checks']]) {
+      assert.ok(original);
+      const oldName = original.name;
+      assert.equal((await rename(manager,original.id,oldName,display)).conflict,false);
+      const room = await rosterRoom(manager,original.id);
+      assert.equal(room.sidebar_group,original.sidebar_group);
+      assert.equal(room.sidebar_order,original.sidebar_order);
+      assert.equal(room.parent_id,null);
+      const {id} = await json(manager,'channels',{kind:'case',name:oldName,members:[]});
+      const reused = await rosterRoom(manager,id);
+      assert.equal(reused.sidebar_group,'case');
+      assert.equal(reused.parent_id,root.id);
+    }
+    assert.equal((await rosterRoom(manager,privateCase)).parent_id,root.id);
+    const {id:future} = await json(manager,'channels',{kind:'case',name:'Later ordinary case',members:[]});
+    assert.equal((await rosterRoom(manager,future)).parent_id,root.id);
+    assert.equal((await rosterRoom(manager,root.id)).can_delete,false);
+    await deleteRoom(manager,root.id,'Matter management',403);
   });
 
   await t.test('HTTP drafts are private and an atomic send retry preserves newer work', {skip:schemaVersion < 9}, async () => {
@@ -446,5 +605,72 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.equal(thread.messages.find(message => message.id === posted).author_name,'Relo');
     await assert.rejects(admin.query(sql,[direct,'Private message',null,randomUUID()]),{code:'42501'});
     await json(manager,messages(privateCase),{author:'relo',body:'Staff post'},403);
+  });
+
+  await t.test('permanent channel deletion removes all room content and preserves neighboring rooms', {skip:schemaVersion < 11}, async () => {
+    const name = 'Remove this channel';
+    const {id:room} = await json(manager,'channels',{kind:'case',name,members:[colleague.id]});
+    const neighbor = (await json(manager,'channels',{kind:'case',name:'Keep this channel',members:[colleague.id]})).id;
+    const neighborPost = await json(teammate,messages(neighbor),{request_id:randomUUID(),body:'Neighbor is unchanged'});
+    const dmPost = await json(manager,messages(direct),{request_id:randomUUID(),body:'DM is unchanged'});
+    const marker = 'testedchannelremovalmarker';
+    const post = await json(manager,messages(room),{request_id:randomUUID(),body:marker,attachments:[file]});
+    const reply = await json(teammate,messages(room,post.id),{request_id:randomUUID(),body:marker + ' reply'});
+    const item = (await json(teammate,messages(room))).messages.find(m => m.id === post.id);
+    const fileRoute = download(room,item.attachments[0].id);
+    assert.equal((await request(teammate,fileRoute)).status,200);
+    const draft = 'drafts?channel=' + room + '&parent=' + post.id;
+    await json(teammate,draft,{version:0,body:'Not yet sent'},200);
+    const work = 'channel-work?channel=' + room;
+    await json(manager,work,{action:'save-canvas',version:0,body:'Private case notes'},200);
+    await json(manager,work,{action:'create-task',request_id:randomUUID(),title:'Private case task',assignee_id:colleague.id},200);
+    for (const action of ['pin','save']) await json(manager,'message-action?channel=' + room,{messageId:post.id,action,active:true},200);
+    await json(teammate,'reaction?channel=' + room,{messageId:post.id,emoji:'👍',active:true},200);
+    await json(teammate,'read?channel=' + room,{messageId:post.id},200);
+    const dependentTables = ['channel_members','messages','message_files','message_drafts','channel_canvases','channel_tasks',
+      'channel_reads','reactions','message_pins','message_saves'];
+    const counts = async () => {
+      const query = dependentTables.map(table => `select '${table}' as kind,count(*)::int as n from ${schema}.${table} where channel_id=$1`).join(' union all ');
+      return (await admin.query(query,[room])).rows;
+    };
+    const before = await counts();
+    assert.ok(before.every(row => row.n > 0),JSON.stringify(before));
+    const stale = await deleteRoom(manager,room,'Former display name');
+    assert.equal(stale.conflict,true);
+    assert.equal(stale.deleted,false);
+    assert.equal(stale.name,name);
+    assert.deepEqual(await counts(),before);
+    await deleteRoom(teammate,room,name,403);
+    await deleteRoom(outsider,room,name,404);
+    const remove = await deleteRoom(manager,room,name);
+    assert.equal(remove.deleted,true);
+    assert.equal(remove.conflict,false);
+    assert.equal(remove.id,room);
+    const after = await counts();
+    assert.ok(after.every(row => row.n === 0),JSON.stringify(after));
+    assert.equal((await admin.query(`select id from ${schema}.channels where id=$1`,[room])).rowCount,0);
+    for (const session of [manager,teammate]) {
+      assert.equal(await rosterRoom(session,room),undefined);
+      await json(session,messages(room),undefined,404);
+      await json(session,messages(room,post.id),undefined,404);
+      await json(session,draft,undefined,404);
+      await json(session,work + '&view=tasks',undefined,404);
+      await json(session,work + '&view=canvas',undefined,404);
+      assert.equal((await request(session,fileRoute)).status,404);
+      assert.ok(!(await json(session,'search?q=' + marker)).messages.some(m => m.id === post.id || m.id === reply.id));
+    }
+    await deleteRoom(manager,room,name,404);
+    assert.ok((await json(manager,messages(neighbor))).messages.some(m => m.id === neighborPost.id));
+    assert.ok((await json(teammate,messages(direct))).messages.some(m => m.id === dmPost.id));
+    const reused = await json(manager,'channels',{kind:'case',name,members:[]});
+    assert.notEqual(reused.id,room);
+    assert.deepEqual((await json(manager,messages(reused.id))).messages,[]);
+    const root = (await json(manager,'channels')).channels.find(c => c.sidebar_group === 'case_root');
+    // Exercise the child guard independently of being the protected root.
+    await admin.query(`update ${schema}.channels set parent_id=$1 where id=$2`,[neighbor,reused.id]);
+    assert.equal((await rosterRoom(manager,neighbor)).can_delete,false);
+    await deleteRoom(manager,neighbor,'Keep this channel',403);
+    assert.ok((await json(manager,messages(neighbor))).messages.some(m => m.id === neighborPost.id));
+    await admin.query(`update ${schema}.channels set parent_id=$1 where id=$2`,[root.id,reused.id]);
   });
 });

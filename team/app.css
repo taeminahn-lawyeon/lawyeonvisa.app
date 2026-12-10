@@ -441,3 +441,15 @@ h1, h2, p, ul { margin: 0; }
 .voice-panel { flex-wrap: wrap; padding: .5rem 0; font-size: .88rem; }
 .voice-panel audio, .workspace-dialog audio { width: min(100%, 20rem); }
 .voice-play { margin-top: .25rem; }
+.thread-heading { display: flex; align-items: baseline; gap: .55rem; }
+.thread-heading h2 { flex: none; }
+#thread-channel-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .83rem; }
+.channel-properties,.channel-name-section,.channel-name-copy { display: grid; gap: .6rem; min-width: 0; }
+.channel-name-copy { gap: .16rem; }
+.channel-name-row { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
+.channel-display-name { font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+.channel-name-row button { flex: none; }
+.channel-danger-zone { padding-top: .65rem; border-top: 1px solid var(--line); }
+.channel-remove { padding: .4rem .6rem; border: 1px solid var(--control-line); border-radius: .35rem; color: var(--danger); background: var(--surface); }
+.channel-remove:hover { background: var(--hover); }
+.channel-deletion-warning { color: var(--danger); font-size: .9rem; line-height: 1.55; }
