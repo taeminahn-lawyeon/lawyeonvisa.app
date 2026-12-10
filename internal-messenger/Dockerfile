@@ -7,7 +7,7 @@ FROM node:24-bookworm-slim
 ENV NODE_ENV=production PORT=8080
 WORKDIR /srv/messenger
 COPY --from=deps /srv/messenger/node_modules ./node_modules
-COPY package.json server.mjs email-auth.mjs index.html app.css app.js ./
+COPY package.json server.mjs index.html app.css app.js ./
 USER node
 EXPOSE 8080
 CMD ["node", "server.mjs"]
