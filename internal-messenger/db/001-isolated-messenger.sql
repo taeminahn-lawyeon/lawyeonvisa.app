@@ -1,6 +1,6 @@
 -- Staged only. Run on an isolated Postgres/Supabase branch before production.
 -- The service (not the browser) verifies a Google Workspace login and sets
--- messenger.google_subject from the verified Google token in each DB transaction.
+-- lawyeon_messenger.google_subject from the verified Google token in each DB transaction.
 begin;
 
 create schema lawyeon_messenger;
