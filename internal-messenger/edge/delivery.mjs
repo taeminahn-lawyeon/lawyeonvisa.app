@@ -1,4 +1,3 @@
-import {parseFiles} from './files.mjs';
 const schema = 'lawyeon_messenger';
 const validId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const bad = (status=400) => Object.assign(new Error('Invalid delivery request'), {status});
@@ -11,7 +10,7 @@ function time(value) {
 }
 async function settings(client) {
   const {rows} = await client.query(`select coalesce(p.desktop,false) as desktop,p.dnd_until,
-    ${schema}.delivery_worker_active() as scheduled, clock_timestamp() as now
+    false as scheduled, clock_timestamp() as now
     from (select ${schema}.actor() as id) a left join ${schema}.delivery_preferences p on p.staff_id=a.id`);
   return rows[0];
 }
@@ -69,23 +68,12 @@ export async function deliveryRequest(client, staff, {method,url,payload}) {
   }
   if(method!=='POST') throw bad(405);
   switch(payload?.action) {
-    case 'plan': {
-      if (!['schedule','reminder'].includes(payload.kind) || typeof payload.body!=='string' || payload.body.length>12000) throw bad();
-      if(payload.kind==='schedule' && !(await settings(client)).scheduled) {
-        throw Object.assign(new Error('예약 발송 작업이 활성화되지 않았습니다.'),{status:503});
-      }
-      const files=parseFiles(payload.attachments).map(({name,bytes})=>({name,data:bytes.toString('base64')}));
-      const {rows}=await client.query(`select ${schema}.plan_delivery($1,$2,$3,$4,$5,$6,$7::jsonb) as id`,
-        [id(payload.request_id),payload.kind,id(payload.channel),payload.message? id(payload.message):null,payload.body,
-          time(payload.due_at),JSON.stringify(files)]);
-      return rows[0];
-    }
-    case 'cancel':
-    case 'reschedule': {
-      if(!Number.isSafeInteger(payload.revision) || payload.revision<1 ||
-        (payload.body!=null && (typeof payload.body!=='string'||payload.body.length>12000))) throw bad();
-      await client.query(`select ${schema}.change_delivery($1,$2,$3,$4,$5)`,[id(payload.id),payload.revision,payload.action,
-        payload.action==='cancel'?null:time(payload.due_at),payload.body??null]);
+    case 'plan':
+    case 'reschedule':
+      throw bad(410);
+    case 'cancel': {
+      if (!Number.isSafeInteger(payload.revision) || payload.revision < 1) throw bad();
+      await client.query(`select ${schema}.change_delivery($1,$2,'cancel',null,null)`, [id(payload.id),payload.revision]);
       return {ok:true};
     }
     case 'settings': {

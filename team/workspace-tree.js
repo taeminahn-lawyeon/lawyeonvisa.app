@@ -114,12 +114,6 @@
           go.append(badge(count,includesChildren?'하위 대화 포함 읽지 않은 메시지 '+count+'개':undefined));
         }
         row.append(go);
-        if(scope.canManage && room.id) {
-          const manage=button('⋯','workspace-tree-manage',()=>scope.manage(scope.channels.find(c=>c.id===room.id)));
-          manage.dataset.nav=key;manage.tabIndex=-1;manage.title=room.name+' 채널 관리';
-          manage.setAttribute('aria-label',manage.title);manage.setAttribute('aria-haspopup','dialog');
-          row.append(manage);
-        }
         li.append(row);
         if (children && isExpanded) {
           const sub=group(key,depth+1);
@@ -134,7 +128,6 @@
     const target=navButton(oldFocus||focusKey||selectedKey||'')||navButton(selectedKey||'')||visible()[0];
     if (target) {
       target.tabIndex=0;focusKey=target.dataset.nav;
-      const manage=target.parentElement.querySelector('.workspace-tree-manage');if(manage)manage.tabIndex=0;
       if(oldFocus) target.focus({preventScroll:true});
     }
   }
@@ -145,10 +138,7 @@
   tree.addEventListener('focusin',event=>{
     const item=event.target.closest('[role=treeitem]');
     if (!item) return;
-    for(const other of visible()) {
-      other.tabIndex=other===item?0:-1;
-      const manage=other.parentElement.querySelector('.workspace-tree-manage');if(manage)manage.tabIndex=other.tabIndex;
-    }
+    for (const other of visible()) other.tabIndex = other === item ? 0 : -1;
     focusKey=item.dataset.nav;
   });
   tree.addEventListener('keydown',event=>{
@@ -173,7 +163,6 @@
     const head=node('div','case-directory-heading'), heading=node('h2','', '참여 중인 사건');
     heading.append(node('span','case-directory-count',String(rooms.length)));
     head.append(heading);
-    const add=button('사건 채널 만들기','case-directory-add',()=>scope.create(phase));
     const collapse=button(collapsed?'사건 목록 열기':'채널 대화','case-directory-switch',()=>{
       collapsed=!collapsed;panelSignature='';drawPanel(room);
       if (collapsed) {
@@ -181,7 +170,8 @@
       } else panel.querySelector('.case-directory-search')?.focus({preventScroll:true});
     });
     collapse.setAttribute('aria-expanded',String(!collapsed));collapse.setAttribute('aria-controls','case-directory-results');
-    head.append(add);if(room.id)head.append(collapse);panel.append(head);
+    if (room.id) head.append(collapse);
+    panel.append(head);
     if(collapsed)return;
     const list=node('ul','case-directory-list');list.id='case-directory-results';
     const search=node('input','case-directory-search');search.type='search';search.placeholder='사건명으로 찾기';search.setAttribute('aria-label','참여 중인 사건 찾기');search.value=query;
@@ -245,7 +235,7 @@
     scope=options;
     if(options.staff.id!==staffKey){staffKey=options.staff.id;expanded=readOpen(staffKey);selectedKey=signature=focusKey=virtualKey=null;panelSignature=selectedPath='';}
     navigation.hidden=false;legacy.hidden=true;
-    if(manageButton)manageButton.hidden=!options.canManage;
+    if (manageButton) manageButton.hidden = !options.canOpenManagement;
     const visible=options.channels.filter(c=>!c.archived_at&&c.kind!=='direct');
     structural=new Map(visible.filter(c=>options.dynamic ? c.nav_id && c.nav_visible===true : Object.hasOwn(ancestry,c.nav_id)).map(c=>{
       if(options.dynamic)return [c.nav_id,c];
@@ -304,7 +294,7 @@
     }
     const pageId=active?.id||virtualKey;
     if(listKey!==pageId){listKey=pageId;query='';collapsed=false;panelSignature='';}
-    const next=JSON.stringify([key,options.canManage,[...structural.values()].map(c=>[c.id,c.nav_id,c.nav_parent,c.nav_order,c.name,c.unread]),
+    const next=JSON.stringify([key,[...structural.values()].map(c=>[c.id,c.nav_id,c.nav_parent,c.nav_order,c.name,c.unread]),
       clients.map(c=>[c.case_phase,c.unread]),[...expanded]]);
     if(signature!==next){signature=next;drawTree();}
     drawPanel(active);return true;
@@ -345,9 +335,10 @@
     });
     return form;
   }
-  document.getElementById('workspace-case-create').addEventListener('click',()=>{
-    if(scope)scope.create(phaseOf(scope.active?.nav_id||virtualKey)||scope.active?.case_phase||'active');
+  manageButton?.addEventListener('click', () => {
+    if (!scope?.canOpenManagement) return;
+    const phase = phaseOf(scope.active?.nav_id || virtualKey) || scope.active?.case_phase || 'active';
+    scope.manage(null, phase);
   });
-  manageButton?.addEventListener('click',()=>{if(scope?.canManage)scope.manage(null);});
   window.WorkspaceTree={render,clear,phaseSelect,phaseForm,phaseOf};
 })();

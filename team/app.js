@@ -79,7 +79,6 @@
     window.MessengerPush?.reset();
     window.MessengerSharing?.configure(false);
     window.MessengerDelivery?.reset();
-    window.MessengerVoice?.cancel();
     window.MessengerDrafts?.reset();
     window.MessengerSocial?.dismiss();
     window.MessengerActions?.clear();
@@ -212,10 +211,13 @@
   function canManageNavigation() {
     return features.editableNavigation===true && staff?.canManageStaff===true && Boolean(window.MessengerNavigationAdmin);
   }
+  function canOpenChannelManagement() {
+    return Boolean(staff && fullWorkspace && window.MessengerNavigationAdmin);
+  }
   function renderSidebar() {
     const tree = window.WorkspaceTree?.render({enabled:features.channelNavigation===true && Boolean(staff),
-      channels,active,staff,select,create:createChannel,beginDialog,dynamic:features.editableNavigation===true,
-      canManage:canManageNavigation(),manage:room=>window.MessengerNavigationAdmin?.open(room)});
+      channels,active,staff,select,beginDialog,dynamic:features.editableNavigation===true,
+      canOpenManagement:canOpenChannelManagement(),manage:(room,phase)=>window.MessengerNavigationAdmin.open(room,phase)});
     const caseParent = caseParentChannel();
     const parentButton = $('case-parent-open');
     const parentName = caseParent?.name || '사건 관리';
@@ -325,8 +327,7 @@
     if ($('staff-avatar')) $('staff-avatar').textContent = initial(staff.name);
     $('manage-members').hidden = !fullWorkspace || !staff.canManageStaff;
     for (const id of ['new-direct', 'inbox-threads', 'inbox-mentions', 'channel-details']) $(id).hidden = !fullWorkspace;
-    $('new-channel').disabled = !fullWorkspace;
-    $('new-channel').title = fullWorkspace ? '사건 채널 만들기' : '운영 서버 적용 후 채널을 만들 수 있습니다.';
+    $('legacy-channel-manage').disabled = !canOpenChannelManagement();
     const availability = $('channel-availability');
     availability.hidden = Boolean(fullWorkspace && fileLimits);
     if (!availability.hidden) availability.textContent = (fullWorkspace ? '파일 첨부는' : '채널 만들기와 파일 첨부는') + ' 운영 서버 적용 후 사용할 수 있습니다.';
@@ -410,7 +411,6 @@
     const pending = Boolean(deliveries.get(key)?.sending);
     const picker = form.querySelector('.attach-button'), list = form.querySelector('.attachment-drafts');
     picker.disabled = !fileLimits || !key || pending || active?.can_post === false;
-    window.MessengerVoice?.update(form);
     if (picker.disabled) form.classList.remove('is-file-drop');
     picker.title = fileLimits ? '파일 선택, 끌어 놓기 또는 붙여넣기 · 최대 ' + fileLimits.max_files + '개, 합계 ' + fileSize(fileLimits.max_total_bytes) : '운영 서버 적용 후 파일을 첨부할 수 있습니다.';
     updateFileStatus(form);
@@ -568,7 +568,6 @@
     if (open) $('nav-close').focus();
   }
   function select(c, options = {}) {
-    window.MessengerVoice?.cancel();
     navigationTicket++;
     window.ConversationTabs?.messages();
     window.MessengerSocial?.dismiss();
@@ -592,7 +591,6 @@
   }
   function openThread(id, target = null) {
     if (!active) return;
-    window.MessengerVoice?.cancel();
     navigationTicket++;
     window.MessengerSocial?.dismiss();
     threadId = id; openTarget = target;
@@ -604,7 +602,6 @@
     writeUrl('push'); void loadPage(discussion);
   }
   function closeThread() {
-    window.MessengerVoice?.cancel();
     window.MessengerSocial?.dismiss();
     threadId = discussion = openTarget = null;
     $('thread').hidden = true; $('replies').replaceChildren(); restoreDraft(replyForm);
@@ -869,7 +866,6 @@
   }
 
   function beginDialog(title) {
-    window.MessengerVoice?.cancel();
     navigationTicket++;
     closeDialog();
     const version = dialogVersion;
@@ -1137,9 +1133,6 @@
     const properties = el('div','channel-properties');
     if (channel.kind !== 'direct') modal.body.append(channelNameControls(modal,channel,properties));
     modal.body.append(properties);
-    if(canManageNavigation() && channel.nav_visible===true && channel.nav_id && !channel.archived_at) {
-      properties.append(button('채널 위치·이름 관리','secondary',()=>window.MessengerNavigationAdmin.open(channel)));
-    }
     if (features.channelLifecycle && window.MessengerLifecycle) {
       void window.MessengerLifecycle.mount(properties,{
         channel,staffId:staff.id,isCurrent:modal.current,
@@ -1191,7 +1184,7 @@
       const structural = features.channelNavigation && Boolean(channel.nav_id);
       const current = new Set((channel.members || []).map(p => p.id));
       const available = directory.filter(person => !current.has(person.id));
-      const invite = editable && channel.can_add_members && available.length;
+      const invite = !features.channelInvites && editable && channel.can_add_members && available.length;
       let content = properties;
       if (editable && (!structural || invite)) {
         content = modalForm({...modal,body:properties}, '저장', async () => {
@@ -1443,7 +1436,7 @@
     children.hidden = !children.hidden;
     event.currentTarget.setAttribute('aria-expanded', String(!children.hidden));
   });
-  $('new-channel').addEventListener('click', createChannel);
+  $('legacy-channel-manage').addEventListener('click', () => window.MessengerNavigationAdmin?.open());
   $('new-direct').addEventListener('click', createDirect);
   $('manage-members').addEventListener('click', manageStaff);
   $('channel-details').addEventListener('click', details);
@@ -1459,7 +1452,6 @@
     catch { notify('주소창에서 스레드 링크를 복사해 주세요.'); }
   });
   $('sign-out').addEventListener('click', async () => {
-    window.MessengerVoice?.cancel();
     window.MessengerVoice?.closePlayer();
     const [draftsSaved] = await Promise.all([window.MessengerDrafts?.flushAll(),window.MessengerPush?.signOut()]);
     try { sessionStorage.setItem('lawyeon-signed-out', '1'); } catch {}
@@ -1497,7 +1489,9 @@
     if (destination) select(destination,{root,target});
   }
   window.MessengerNavigationAdmin?.init({api,path,beginDialog,closeDialog,notify,authError,
-    getSession:()=>staff?.sessionMarker,getChannels:()=>channels,canManage:canManageNavigation,
+    getSession:()=>staff?.sessionMarker,getChannels:()=>channels,getPeople:()=>directory,
+    canOpen:canOpenChannelManagement,canManage:canManageNavigation,canInvite:()=>features.channelInvites===true,
+    createCase:createChannel,
     refresh:async()=>{const session=staff?.sessionMarker,roster=await api('channels');if(session&&session===staff?.sessionMarker)applyRoster(roster);},
     openChannel:room=>{const current=channels.find(c=>c.id===room?.id);if(current)select(current);}
   });
@@ -1512,29 +1506,9 @@
   window.MessengerSharing?.init({api,beginDialog,closeDialog,getSession:() => staff?.sessionMarker,
     getChannels:() => channels,getPeople:() => directory.filter(p => p.id !== staff?.id),
     enterCreated,openOriginal,notify,authError});
-  window.MessengerDelivery?.init({api,path,beginDialog,closeDialog,notify,authError,encodeFile,
-    getContext(form) {
-      const files = form ? fileDrafts.get(draftKey(form)) || [] : [];
-      return {session:staff?.sessionMarker,channel:active?.id,parent:form === replyForm ? threadId : null,
-        canPost:Boolean(staff && active && active.can_post !== false),hasFiles:files.length > 0,files,
-        enabled:features.delivery === true};
-    },
-    onScheduled(form,snapshot) {
-      const key = draftKey(form);
-      if (!key || snapshot.session !== staff?.sessionMarker || snapshot.channel !== active?.id ||
-          snapshot.parent !== (form === replyForm ? threadId : null)) return;
-      if (form.elements.body.value === snapshot.body) {
-        form.elements.body.value = '';
-        drafts.delete(key);
-        window.MessengerDrafts?.typed(key,'');
-        void window.MessengerDrafts?.flushAll();
-      }
-      const files=fileDrafts.get(key) || [];
-      if (files.length === snapshot.files.length && files.every((file,i)=>file === snapshot.files[i])) fileDrafts.delete(key);
-      renderFiles(form);
-      updateSubmit(form);
-    },
-    openMessage:(channelId,messageId,parentId) => openOriginal(channelId,parentId || messageId,messageId)
+  window.MessengerDelivery?.init({api,path,beginDialog,notify,authError,
+    getContext:form=>({session:staff?.sessionMarker,channel:active?.id,parent:form===replyForm?threadId:null,enabled:features.delivery===true}),
+    openMessage:(channelId,messageId,parentId)=>openOriginal(channelId,parentId||messageId,messageId)
   });
   window.MessengerWorkItems?.init({api,path,authError,notify,beginDialog,closeDialog,linkText,
     enabled:() => features.workItems === true});
@@ -1554,14 +1528,6 @@
     }
   });
   window.ConversationTabs?.init({api, path, saveFile, fileSize, resultButton, authError, openThread, linkText, notify, beginDialog, closeDialog});
-  window.MessengerVoice?.init({forms:[channelForm, replyForm], beginDialog, authError, stage:stageFiles,
-    context(form) {
-      const key = draftKey(form);
-      if (!key || !fileLimits || !staff) return null;
-      const files = fileDrafts.get(key) || [];
-      return {key:staff.sessionMarker + '/' + key, active:active?.can_post !== false && !deliveries.get(key)?.sending,
-        remaining:fileLimits.max_total_bytes - files.reduce((size, file) => size + file.size, 0), hasSlot:files.length < fileLimits.max_files};
-    }
-  });
+  window.MessengerVoice?.init({beginDialog,authError});
   void showLogin();
 })();

@@ -81,7 +81,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 26 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 27 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -185,6 +185,7 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.equal(Boolean(workspace.capabilities.channelRename),schemaVersion >= 11);
     assert.equal(Boolean(workspace.capabilities.channelDelete),schemaVersion >= 11);
     assert.equal(workspace.capabilities.editableNavigation,schemaVersion >= 26);
+    assert.equal(workspace.capabilities.channelInvites,schemaVersion >= 27);
     if (schemaVersion < 26) await json(manager,'navigation',undefined,404);
     if (schemaVersion < 25) assert.deepEqual(workspace.capabilities.defaultChannelMembers,[]);
     privateCase = (await json(manager,'channels',{kind:'case',name:'Case documents',members:[colleague.id]})).id;
@@ -743,5 +744,13 @@ test('private workspace requests on PostgreSQL', async t => {
   await t.test('workspace administrator can create, rename, reorder and move shared channel entries',{skip:schemaVersion < 26},async () => {
     const {verifyEditableNavigation} = await import('./editable-navigation.http.mjs');
     await verifyEditableNavigation({json,login,manager,teammate,outsider,direct,privateCase});
+  });
+  await t.test('invite approved participants without changing channel or case details',{skip:schemaVersion < 27},async () => {
+    const {verifyChannelInvites} = await import('./channel-invitations.http.mjs');
+    await verifyChannelInvites({admin,json,manager,teammate,outsider,direct});
+  });
+  await t.test('retired manual scheduling rejects new jobs and preserves pending delivery',{skip:schemaVersion < 12},async () => {
+    const {verifyRetiredScheduling} = await import('./retired-scheduling.http.mjs');
+    await verifyRetiredScheduling({json,admin,manager,privateCase});
   });
 });

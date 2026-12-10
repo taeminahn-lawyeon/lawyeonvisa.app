@@ -1,8 +1,7 @@
 (() => {
   'use strict';
   const channelForm = document.getElementById('channel-form'), replyForm = document.getElementById('reply-form');
-  const dateFormat = new Intl.DateTimeFormat('ko-KR', {dateStyle:'medium',timeStyle:'short'});
-  const seen = new Set(), displayed = new Set(), buttons = new Map();
+  const seen = new Set(), displayed = new Set();
   let app, session, cursor, cursorId, prefs, loading, cycle=0;
   const el = (tag, text='', cls='') => {const node=document.createElement(tag);node.textContent=text;node.className=cls;return node;};
   function btn(text, click, cls='secondary') {
@@ -17,20 +16,12 @@
   function timePicker(value) {
     const input=el('input');input.type='datetime-local';input.required=true;input.value=localTime(value);return input;
   }
-  function errorText(e) {
-    return e.status===409?'이미 변경된 항목입니다. 목록을 다시 열어 주세요.':e.message;
-  }
   const ctx = (form=channelForm) => app?.getContext(form);
   const post = data => app.api('delivery',data);
   const get = args => app.api(app.path('delivery',args));
-  function updateButtons() {
-    if (!app) return;
-    const context=ctx();
-    if ((context?.session||null)!==session) {reset();session=context?.session||null;}
-    for (const [form,button] of buttons) {
-      const c=ctx(form); button.hidden=!c?.enabled || !c.channel || (form===replyForm && !c.parent);
-      button.disabled=!c?.canPost;
-    }
+  function syncSession() {
+    const current = ctx()?.session || null;
+    if (current !== session) { reset(); session = current; }
   }
   function remember(key) {
     if(seen.has(key)) return false;
@@ -48,14 +39,17 @@
         const marker=session, notice=new Notification('로연 팀 메신저',{body:label,tag:'lawyeon-'+identity});
         displayed.add(notice);notice.onclose=()=>displayed.delete(notice);
         notice.onclick=()=>{notice.close();if(session!==marker || ctx()?.session!==marker)return;
-          window.focus();if(reminder)void dashboard();else app.openMessage(item.channel_id,item.id,item.parent_id);};
+          window.focus();
+          const message = reminder ? item.message_id : item.id;
+          if (message) app.openMessage(item.channel_id,message,reminder ? item.target_parent : item.parent_id);
+        };
         return;
       } catch { /* Browsers without foreground notification support still show the in-app alert. */ }
     }
     app.notify(label);
   }
   async function poll() {
-    updateButtons();
+    syncSession();
     if(loading || !ctx()?.enabled || !session)return;
     loading=true;const current=cycle;
     try {
@@ -66,105 +60,12 @@
         prefs=data.prefs;cursor=data.cursor;cursorId=data.cursorId;more=data.more;
         const quiet=prefs.dnd_until && new Date(prefs.dnd_until)>new Date(prefs.now);
         if(!quiet){data.reminders.forEach(m=>announce(m,true));data.messages.forEach(m=>announce(m,false));}
-        updateButtons();
       }while(more && current===cycle);
     }catch(e){if(current===cycle)app.authError(e);}finally{if(current===cycle)loading=false;}
   }
   function reset() {
     cycle++;session=null;cursor=cursorId=prefs=null;loading=false;seen.clear();
     displayed.forEach(n=>n.close());displayed.clear();
-  }
-  function plan(kind,form,channel,message) {
-    const c=ctx(form); if(!c?.enabled || !channel || (kind==='schedule'&&!c.canPost))return;
-    const scheduled=kind==='schedule', snapshot={body:scheduled?form.elements.body.value:'',files:scheduled?(c.files||[]):[],
-      channel,parent:message,session:c.session};
-    if(scheduled && !snapshot.body.trim() && !snapshot.files.length){void dashboard();return;}
-    const modal=app.beginDialog(scheduled?'메시지 예약':'나중에 알림');
-    const when=timePicker(Date.now()+3600000);
-    const note=el('textarea');note.maxLength=12000;note.rows=3;note.value=scheduled?snapshot.body:'';
-    modal.body.append(field(scheduled?'예약할 메시지':'알림 메모',note),field('날짜와 시간 · 기기 시간대',when));
-    if(snapshot.files.length)modal.body.append(el('p',snapshot.files.map(f=>f.name).join(', '),'field-note'));
-    const error=el('p','','dialog-error');error.setAttribute('role','alert');
-    const submit=btn(scheduled?'예약하기':'알림 설정',async()=>{
-      const due=new Date(when.value);
-      if(!Number.isFinite(due.getTime())||due.getTime()<=Date.now()){error.textContent='현재보다 늦은 시간을 선택해 주세요.';return;}
-      if(!note.value.trim()&&!snapshot.files.length&&!(kind==='reminder'&&message)){error.textContent='내용을 입력해 주세요.';return;}
-      if(ctx(form)?.session!==snapshot.session || !modal.current())return;
-      const fingerprint=JSON.stringify([note.value,due.getTime()]);
-      if(lastAttempt!==fingerprint){reqKey=crypto.randomUUID();lastAttempt=fingerprint;}
-      submit.disabled=true;error.textContent='';
-      try {
-        const files=snapshot.files.length?await Promise.all(snapshot.files.map(f=>app.encodeFile(f))):undefined;
-        if(!modal.current()||ctx(form)?.session!==snapshot.session)return;
-        await post({action:'plan',kind,channel,message,body:note.value,due_at:due.toISOString(),attachments:files,request_id:reqKey});
-        if(ctx(form)?.session!==snapshot.session)return;
-        if(scheduled)app.onScheduled?.(form,snapshot);
-        if(modal.current()){app.closeDialog();app.notify(scheduled?'메시지를 예약했습니다.':'나중에 알림을 설정했습니다.');}
-      }catch(e){if(modal.current()&&!app.authError(e))error.textContent=errorText(e);}
-      finally{submit.disabled=false;}
-    },'primary');
-    let lastAttempt,reqKey;
-    modal.body.append(error,submit,btn('내 예약과 리마인더',()=>void dashboard()));
-    if(scheduled){
-      submit.disabled=true;
-      get({view:'settings',channel}).then(data=>{
-        if(!modal.current())return;submit.disabled=!data.scheduled;
-        if(!data.scheduled)error.textContent='현재 서버의 예약 발송 작업이 비활성 상태입니다.';
-      }).catch(e=>{if(modal.current()&&!app.authError(e))error.textContent=e.message;});
-    }
-    when.focus();
-  }
-  function remind(channel,message) { plan('reminder',channelForm,channel,message); }
-  function edit(item) {
-    const reminder=item.kind==='reminder', modal=app.beginDialog(reminder?'리마인더 시간 변경':'예약 메시지 수정');
-    const when=timePicker(Math.max(new Date(item.due_at).getTime(),Date.now()+3600000));
-    const note=el('textarea');note.rows=3;note.maxLength=12000;note.value=item.body;
-    const error=el('p','','dialog-error');error.setAttribute('role','alert');
-    const submit=btn('변경 저장',async()=>{
-      const due=new Date(when.value);
-      if(!Number.isFinite(due.getTime())||due.getTime()<=Date.now()){error.textContent='현재보다 늦은 시간을 선택해 주세요.';return;}
-      submit.disabled=true;
-      try{await post({action:'reschedule',id:item.id,revision:item.revision,due_at:due.toISOString(),body:note.value});
-        if(modal.current())await dashboard();}
-      catch(e){if(modal.current()&&!app.authError(e))error.textContent=errorText(e);}finally{submit.disabled=false;}
-    },'primary');
-    modal.body.append(field('내용',note),field('날짜와 시간 · 기기 시간대',when),error,submit);
-  }
-  async function dashboard() {
-    if(!ctx()?.enabled)return;
-    const modal=app.beginDialog('내 예약과 리마인더');
-    const actions=el('div','','composer-controls');
-    if(ctx()?.channel)actions.append(btn('리마인더 만들기',()=>remind(ctx().channel,null)));
-    actions.append(btn('알림 설정',()=>void preferences()));
-    const list=el('div','','picker-list'),status=el('p','','search-status');status.setAttribute('role','status');
-    modal.body.append(actions,status,list);
-    let offset=0;
-    async function load() {
-      more.disabled=true;
-      try {
-        const data=await get({view:'items',offset});if(!modal.current())return;
-        for(const item of data.items){
-          const row=el('div','','field'),schedule=item.kind==='schedule';
-          const state=item.state==='unavailable'?' · 발송 불가':'';
-          row.append(el('strong',(schedule?'예약 발송':'리마인더')+' · '+dateFormat.format(new Date(item.due_at))+state,'result-meta'),
-            el('span',item.body||item.files.join(', ')||'메시지 알림','result-body'));
-          const bar=el('div','','composer-controls');
-          if(!schedule&&item.message_id)bar.append(btn('메시지 열기',()=>{app.closeDialog();app.openMessage(item.channel_id,item.message_id,item.target_parent);}));
-          bar.append(btn(schedule?'수정':'다시 알림',()=>edit(item)));
-          const remove=btn(schedule?'예약 취소':'완료',async()=>{
-            remove.disabled=true;
-            try{await post({action:'cancel',id:item.id,revision:item.revision});
-              if(modal.current()){row.remove();if(!list.children.length)status.textContent='예약한 메시지와 리마인더가 없습니다.';void poll();}}
-            catch(e){if(modal.current()&&!app.authError(e))status.textContent=errorText(e);}finally{remove.disabled=false;}
-          });
-          bar.append(remove);row.append(bar);list.append(row);
-        }
-        offset=data.next;more.hidden=offset==null;
-        status.textContent=list.children.length?'':'예약한 메시지와 리마인더가 없습니다.';
-      }catch(e){if(modal.current()&&!app.authError(e))status.textContent=errorText(e);}finally{more.disabled=false;}
-    }
-    const more=btn('더 보기',()=>void load());more.hidden=true;
-    modal.body.append(more);await load();
   }
   async function preferences() {
     const channel=ctx()?.channel,modal=app.beginDialog('알림 설정');
@@ -200,23 +101,17 @@
         await change({mode:'desktop',desktop:!enabled});
         if(modal.current())await preferences();
       });
-      modal.body.append(desktop,el('p','이 설정은 메신저 탭의 알림을 조절합니다. 예약 메시지는 탭을 닫아도 서버에서 발송합니다.','field-note'));
+      modal.body.append(desktop);
       window.MessengerPush?.addDeviceSettings?.(modal);
     }catch(e){if(modal.current()&&!app.authError(e))status.textContent=e.message;}
   }
   function init(options) {
     app=options;
-    for(const form of [channelForm,replyForm]){
-      const button=btn('예약',()=>{const c=ctx(form);plan('schedule',form,c?.channel,c?.parent||null);});
-      button.setAttribute('aria-label','메시지 예약 발송 및 내 예약 확인');button.title='메시지 예약 발송 및 내 예약 확인';button.hidden=true;
-      form.querySelector('.send-button').before(button);buttons.set(form,button);
-    }
-    const observer=new MutationObserver(()=>{updateButtons();if(session&&!cursor)void poll();});
+    const observer=new MutationObserver(()=>{syncSession();if(session&&!cursor)void poll();});
     observer.observe(document.getElementById('workspace'),{attributes:true,attributeFilter:['hidden']});
     observer.observe(document.getElementById('channel-title'),{childList:true});
-    for(const form of [channelForm,replyForm])observer.observe(form,{attributes:true,attributeFilter:['hidden']});
     window.addEventListener('focus',()=>void poll());window.addEventListener('online',()=>void poll());
-    window.addEventListener('pagehide',reset);setInterval(()=>void poll(),12000);updateButtons();
+    window.addEventListener('pagehide',reset);setInterval(()=>void poll(),12000);syncSession();
   }
-  window.MessengerDelivery={init,reset,refresh:updateButtons,enabled:()=>Boolean(ctx()?.enabled),remind,dashboard,preferences};
+  window.MessengerDelivery={init,reset,refresh:syncSession,preferences};
 })();
