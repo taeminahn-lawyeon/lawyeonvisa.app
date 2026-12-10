@@ -226,6 +226,8 @@
       }
       const article = trigger.closest('article');
       if (canEdit(ctx)) item('메시지 수정', () => editMessage(article), 'E');
+      const follow = !row.deleted_at && window.PersonalWorkspace?.followLabel(row);
+      if (follow) item(follow, () => window.PersonalWorkspace.toggleFollow(row,channel));
       if (!row.deleted_at && window.MessengerSharing?.enabled()) item('메시지 전달', () => window.MessengerSharing.forward(row,channel));
       if (!row.deleted_at && window.MessengerDelivery?.enabled?.()) item('나중에 알림', () => window.MessengerDelivery.remind(channel.id,row.id));
       item('메시지 링크 복사', () => copyLink(row, channel));

@@ -1,4 +1,4 @@
-import { decorateChannels, decorateMessages, handleActivity } from './activity.mjs';
+import { getReactionLibrary, decorateChannels, decorateMessages, handleActivity } from './activity.mjs';
 import { getInbox } from './inbox.mjs';
 import { attachMetadata, downloadFile, fileLimits, parseFiles, storeFiles, verifyFileRetry } from './files.mjs';
 import { actionFields, handleMessageAction, listMarkedMessages } from './message-actions.mjs';
@@ -6,6 +6,11 @@ import { listConversationFiles } from './conversation-files.mjs';
 import { draftRequest, readDraft, writeDraft } from './drafts.mjs';
 import { channelWorkRequest } from './channel-work.mjs';
 
+import { governanceRequest } from './governance.mjs';
+import { pushRequest } from './push-notifications.mjs';
+import { teamDirectoryRequest } from './team-directory.mjs';
+import { advancedSearch } from './advanced-search.mjs';
+import { personalWorkspaceRequest } from './personal-workspace.mjs';
 import { sharingRequest, attachForwarded } from './collaboration-sharing.mjs';
 import { deliveryRequest } from './delivery.mjs';
 import { lifecycleRequest } from './lifecycle.mjs';
@@ -15,6 +20,7 @@ import { workflowRequest } from './workflows.mjs';
 const schema = 'lawyeon_messenger';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const statuses = new Set(['진행 중', '자료 대기', '제출 완료', '종결']);
+const casePhases = new Set(['inquiry', 'active', 'closed']);
 const invalid = (status = 400) => Object.assign(new Error('Invalid request'), {status});
 
 function id(value) {
@@ -44,6 +50,8 @@ async function channelList(client, staff, sessionMarker) {
            coalesce((to_jsonb(c)->>'is_group_dm')::boolean,false) as is_group_dm, to_jsonb(c)->>'archived_at' as archived_at,
            (select p.id from ${schema}.channels p where p.id = (to_jsonb(c)->>'parent_id')::uuid) as parent_id,
            to_jsonb(c)->>'sidebar_group' as sidebar_group, (to_jsonb(c)->>'sidebar_order')::int as sidebar_order,
+           to_jsonb(c)->>'nav_id' as nav_id, to_jsonb(c)->>'nav_parent' as nav_parent,
+           (to_jsonb(c)->>'nav_order')::int as nav_order, to_jsonb(c)->>'case_phase' as case_phase,
            info->>'status' as status, info->>'next_action' as next_action,
            coalesce((info->>'can_manage_members')::boolean, false) as can_add_members,
            ${manageChannels ? schema+'.can_rename_channel(c.id)' : 'false'} as can_rename,
@@ -61,8 +69,10 @@ async function channelList(client, staff, sessionMarker) {
     capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true, conversationFiles: true,
       privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true,
       channelRename: manageChannels, channelDelete: manageChannels,
+      channelNavigation: staff.channel_navigation === true,
       delivery:staff.delivery, sharing:staff.sharing, channelLifecycle:staff.channel_lifecycle,
-      workItems:staff.work_items, workflows:staff.workflows }
+      workItems:staff.work_items, workflows:staff.workflows, governance:staff.governance,
+      teamDirectory:staff.team_directory, pushNotifications:staff.push_notifications, personalWorkspace:staff.personal_workspace, advancedSearch:staff.advanced_search, reactionLibrary:await getReactionLibrary(client) }
   };
 }
 
@@ -81,11 +91,17 @@ async function manageChannel(client, channel, data) {
   return rows[0].result;
 }
 
-async function openChannel(client, data) {
+async function openChannel(client, data, navigation) {
   if (!['case', 'direct'].includes(data?.kind) || !Array.isArray(data.members) || data.members.length > 200) throw invalid();
   const members = [...new Set(data.members.map(id))];
   const name = data.kind === 'case' && typeof data.name === 'string' ? data.name.trim() : '';
   if (data.kind === 'case' && (!name || name.length > 100)) throw invalid();
+  if (data.casePhase !== undefined) {
+    if (data.kind !== 'case' || !casePhases.has(data.casePhase)) throw invalid();
+    if (!navigation) throw invalid(404);
+    const {rows} = await client.query(`select ${schema}.open_case_channel($1,$2::uuid[],$3) as id`, [name,members,data.casePhase]);
+    return rows[0];
+  }
   if (data.kind === 'direct' && members.length !== 1) throw invalid();
   const {rows} = await client.query(`select ${schema}.open_channel($1, $2, $3::uuid[]) as id`, [data.kind, name, members]);
   return rows[0];
@@ -261,6 +277,14 @@ async function search(client, staff, url) {
 }
 
 export async function workspaceRequest(client, staff, {method, route, url, payload, sessionMarker}) {
+  if (route === 'push-notifications' && staff.push_notifications) return pushRequest(client,staff,{method,url,payload});
+  if (route === 'team-directory' && staff.team_directory) return teamDirectoryRequest(client,method,url,payload);
+  if (route === 'personal-workspace' && staff.personal_workspace) return personalWorkspaceRequest(client,method,url,payload);
+  if (route === 'governance' && staff.governance) {
+    const channel = id(url.searchParams.get('channel'));
+    await visibleChannel(client,channel);
+    return governanceRequest(client,channel,method,url.searchParams,payload);
+  }
   if (route === 'delivery' && staff.delivery) return deliveryRequest(client,staff,{method,url,payload});
   if (route === 'sharing' && staff.sharing && method === 'POST') return sharingRequest(client,payload);
   if (route === 'channel-lifecycle' && staff.channel_lifecycle) return lifecycleRequest(client,method,url,payload);
@@ -272,9 +296,12 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   }
   if (route === 'drafts' && staff.private_drafts) return draftRequest(client, method, url, payload);
   if (method === 'GET' && route === 'channels') return channelList(client, staff, sessionMarker);
-  if (method === 'POST' && route === 'channels') return openChannel(client, payload);
+  if (method === 'POST' && route === 'channels') return openChannel(client, payload, staff.channel_navigation);
   if (method === 'POST' && route === 'staff') return approveStaff(client, staff, payload);
-  if (method === 'GET' && route === 'search') return search(client, staff, url);
+  if (method === 'GET' && route === 'search') {
+    if (staff.advanced_search) return advancedSearch(client,staff,url,{messageProjection,displayName,attachMetadata});
+    return search(client,staff,url);
+  }
   if (method === 'GET' && route === 'inbox') {
     const result = await getInbox(client, staff, url.searchParams.get('view'));
     return {...result, messages: await attachMetadata(client, result.messages)};
@@ -290,6 +317,13 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   await visibleChannel(client, channel);
   if (route === 'channel-info' && method === 'POST' && (payload?.action === 'rename' || payload?.action === 'delete')) {
     return manageChannel(client, channel, payload);
+  }
+  if (route === 'channel-info' && method === 'POST' && payload?.action === 'phase') {
+    if (!staff.channel_navigation) throw invalid(404);
+    if (!casePhases.has(payload.phase) || !casePhases.has(payload.expectedPhase)) throw invalid();
+    const {rows} = await client.query(`select ${schema}.set_case_phase($1::uuid,$2,$3) as result`, [channel,payload.phase,payload.expectedPhase]);
+    if (rows[0].result.conflict) throw invalid(409);
+    return rows[0].result;
   }
   if (channelWork) return channelWorkRequest(client, channel, method, url.searchParams, payload);
   if (route === 'conversation-files' && method === 'GET') return listConversationFiles(client, channel, url.searchParams, staff.message_actions);

@@ -1,0 +1,5 @@
+.team-emoji-library.team-social-picker { width: min(21rem, calc(100vw - 1rem)); display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: .35rem; }
+.team-emoji-library input { background: var(--surface); color: var(--ink); border: 1px solid var(--control-line); border-radius: 4px; padding: .36rem .5rem; font: inherit; width: 100%; }
+.team-emoji-count { color: var(--muted); font-size: .77rem; }
+.team-emoji-choices { display: grid; grid-template-columns: repeat(auto-fill,minmax(2.25rem,1fr)); gap: .15rem; min-height: 0; overflow: auto; }
+.team-emoji-choices .team-emoji-option { justify-self:stretch; }

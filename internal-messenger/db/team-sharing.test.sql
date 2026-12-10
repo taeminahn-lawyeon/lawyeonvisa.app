@@ -74,7 +74,13 @@ begin
   exception when sqlstate 'P0002' then null; end;
   reset role;
   delete from lawyeon_messenger.messages where id=msg;
-  assert (select source_id is null from lawyeon_messenger.message_forwards where message_id=forwarded);
+  if to_regprocedure('lawyeon_messenger.matter_governance(uuid)') is null then
+    assert exists(select 1 from lawyeon_messenger.message_forwards where message_id=forwarded and source_id is null);
+  else
+    assert exists(select 1 from lawyeon_messenger.message_forwards where message_id=forwarded and source_id=msg);
+  end if;
+  set local role lawyeon_messenger_runtime;
+  assert (select preview='{"available":false}'::jsonb from lawyeon_messenger.forward_previews(array[forwarded]));
 end;
 $test$;
 rollback;
