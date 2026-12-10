@@ -54,3 +54,6 @@ jobs:
         if: matrix.schema == 23
         working-directory: internal-messenger
         run: node --test db/web-notifications.test.mjs db/team-directory.http.mjs
+      - name: Verify browser session restoration and sign-out on refresh
+        if: matrix.schema == 27
+        run: node --test internal-messenger/db/session-browser.test.mjs
