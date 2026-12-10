@@ -11,12 +11,17 @@
   <title>로연 팀 메신저 · 출입국이민법센터</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/team/app.css?v=20261210-5">
+  <link rel="stylesheet" href="/team/app.css?v=20261210-6">
   <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
+  <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-1">
   <script src="https://accounts.google.com/gsi/client" defer></script>
   <script src="/team/social.js?v=20261210-2" defer></script>
+  <script src="/team/formatting.js?v=20261210-1" defer></script>
   <script src="/team/message-actions.js?v=20261210-5" defer></script>
-  <script src="/team/app.js?v=20261210-5" defer></script>
+  <script src="/team/conversation-tabs.js?v=20261210-1" defer></script>
+  <script src="/team/drafts.js?v=20261210-1" defer></script>
+  <script src="/team/sidebar-width.js?v=1" defer></script>
+  <script src="/team/app.js?v=20261210-6" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -57,7 +62,7 @@
     <header class="workspace-bar">
       <button type="button" id="search-open" class="rail-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>로연 팀 메신저에서 검색</span><kbd class="search-shortcut" aria-hidden="true">Ctrl / ⌘ K</kbd></button>
     </header>
-    <nav class="rail" aria-label="채널 및 개인 메시지">
+    <nav id="team-sidebar" class="rail" aria-label="채널 및 개인 메시지">
       <div class="rail-brand">
         <img class="brand-mark" src="/favicon.png" alt="">
         <div><strong>로연 팀 메신저</strong><span>출입국이민법센터</span></div>
@@ -69,6 +74,7 @@
           <button type="button" id="inbox-threads" class="inbox-link"><svg class="icon" aria-hidden="true"><use href="#i-thread"/></svg><span>스레드</span></button>
           <button type="button" id="inbox-mentions" class="inbox-link"><svg class="icon" aria-hidden="true"><use href="#i-at"/></svg><span>내 멘션</span></button>
           <button type="button" id="saved-open" class="inbox-link" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>저장한 메시지</span></button>
+          <button type="button" id="drafts-open" class="inbox-link" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 15l1-4L19 3l3 3-8 8z"/></svg><span>임시 보관함</span></button>
         </div>
         <section id="announcements-section" class="rail-section" aria-labelledby="announcements-label" hidden>
           <div class="section-header"><h2 id="announcements-label">공지 채널</h2></div>
@@ -119,6 +125,8 @@
         <strong id="staff"></strong>
         <button type="button" id="sign-out" class="icon-button" aria-label="로그아웃" title="로그아웃"><svg class="icon"><use href="#i-exit"/></svg></button>
       </footer>
+      <div id="sidebar-width" role="separator" aria-orientation="vertical" aria-controls="team-sidebar"
+        aria-label="채널 목록 너비" title="드래그하거나 좌우 화살표로 너비 조절 · 두 번 클릭하면 기본 너비" tabindex="0" hidden></div>
     </nav>
     <button type="button" id="nav-shade" class="nav-shade" aria-label="채널 목록 닫기" tabindex="-1"></button>
     <main class="pane" aria-labelledby="channel-title">
@@ -126,10 +134,15 @@
         <button type="button" id="nav-open" class="icon-button mobile-only" aria-label="채널 목록 열기"><svg class="icon"><use href="#i-menu"/></svg></button>
         <span id="channel-symbol" class="channel-symbol" aria-hidden="true">#</span>
         <div class="heading-group"><h1 id="channel-title">대화</h1><p id="channel-subtitle"></p></div>
-        <button type="button" class="detail-button" id="pins-open" aria-label="고정한 메시지" title="고정한 메시지" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 3 6 6-3 1-3 3-.5 3.5-7-7L11 9l3-3zM10 14l-6 6"/></svg><span>고정</span></button>
         <button type="button" id="channel-details" class="detail-button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>채널 정보</span></button>
       </header>
+      <div id="conversation-tabs" class="conversation-tabs" role="tablist" aria-label="대화 보기" hidden>
+        <button type="button" role="tab" id="tab-messages" data-view="messages" aria-controls="conversation-chat" aria-selected="true">메시지</button>
+        <button type="button" role="tab" id="tab-files" data-view="files" aria-controls="conversation-items" aria-selected="false" tabindex="-1">파일</button>
+        <button type="button" role="tab" id="tab-pins" data-view="pins" aria-controls="conversation-items" aria-selected="false" tabindex="-1">고정</button>
+      </div>
       <p id="connection" class="connection" role="status"></p>
+      <div id="conversation-chat" class="conversation-chat" role="tabpanel" aria-labelledby="tab-messages">
       <section id="messages" class="message-list" aria-label="채널 대화" tabindex="0"></section>
       <form id="channel-form" class="composer" hidden>
         <textarea name="body" rows="2" maxlength="12000" aria-label="대화에 메시지 쓰기" placeholder="메시지 쓰기"></textarea>
@@ -138,6 +151,12 @@
         <div class="composer-controls"><button type="button" class="attach-button"><svg class="icon" aria-hidden="true"><use href="#i-attach"/></svg><span>파일 첨부</span></button><span class="key-hint" aria-hidden="true">Shift + Enter로 줄바꿈</span><span class="upload-status" role="status"></span><button type="submit" class="send-button" aria-label="메시지 보내기" title="메시지 보내기"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>보내기</span></button></div>
         <p class="local-error" role="alert"></p>
       </form>
+      </div>
+      <section id="conversation-items" class="conversation-items" role="tabpanel" aria-labelledby="tab-files" tabindex="0" hidden>
+        <ul class="conversation-item-list"></ul>
+        <p class="conversation-item-status" role="status"></p>
+        <button type="button" class="history-button" hidden>더 보기</button>
+      </section>
     </main>
     <aside id="thread" class="thread" aria-labelledby="thread-title" hidden>
       <header class="thread-header">

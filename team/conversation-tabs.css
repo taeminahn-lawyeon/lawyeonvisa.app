@@ -1,0 +1,21 @@
+.conversation-tabs { display: flex; flex: none; gap: .95rem; align-items: stretch; padding: 0 1.45rem; border-bottom: 1px solid var(--line); }
+.conversation-tabs button { border: 0; border-bottom: 2px solid transparent; padding: .48rem .22rem .39rem; color: var(--muted); background: transparent; font-size: .875rem; line-height: 1.4; }
+.conversation-tabs button:hover { color: var(--ink); }
+.conversation-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+.conversation-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.conversation-items { flex: 1; min-height: 0; overflow: auto; padding: .4rem 1.45rem 1.25rem; }
+.conversation-item-list { list-style: none; margin: 0; padding: 0; }
+.conversation-item-status { color: var(--muted); font-size: .9rem; padding: .75rem 0; }
+.conversation-item-status:empty { display: none; }
+.conversation-file { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .15rem .8rem; border-bottom: 1px solid var(--line); padding: .7rem 0; }
+.conversation-filename { justify-self: start; max-width: 100%; overflow-wrap: anywhere; text-align: left; border: 0; padding: 0; background: transparent; color: var(--ink); font-size: .94rem; font-weight: 600; }
+.conversation-filename:hover { text-decoration: underline; }
+.conversation-download-label { display: inline-block; margin-inline-start: .45rem; color: var(--muted); font-size: .77rem; font-weight: 400; }
+.conversation-file-meta { grid-column: 1; color: var(--muted); font-size: .81rem; }
+.conversation-source { grid-column: 2; grid-row: 1 / span 2; font-size: .82rem; }
+.conversation-pin { padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.conversation-pin .picker-item { width: 100%; }
+@media (max-width: 760px) {
+  .conversation-tabs { padding-inline: .8rem; }
+  .conversation-items { padding-inline: .85rem; }
+}
