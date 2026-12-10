@@ -5,6 +5,7 @@
   border: 1px solid var(--control-line); border-radius: .38rem; background: var(--surface);
   color: var(--ink); padding: .28rem .52rem; font: inherit; font-size: .79rem; line-height: 1.4;
 }
+.workspace-management-button { margin: .25rem .95rem .75rem; }
 .workspace-management-button:hover, .case-directory-back:hover, .case-directory-switch:hover { background: var(--hover); }
 .workspace-tree-group { margin: 0; padding: 0; list-style: none; }
 .workspace-tree-group .workspace-tree-group { padding-inline-start: .8rem; }
@@ -37,9 +38,6 @@
 .case-directory-path { margin-inline-end: .7rem; }
 .workspace[data-directory-only] :is(#channel-details,#conversation-chat,#conversation-tabs,#connection) { display: none; }
 .workspace[data-directory-only] #workspace-case-context { max-height: none; flex: 1; }
-.case-phase-form { display: grid; gap: .45rem; margin: .7rem 0 1.05rem; }
-.case-phase-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.case-phase-controls select { flex: 1; min-width: 6rem; }
 @media (max-width: 760px) {
   .workspace-tree-toggle, .workspace-tree-mark { flex-basis: 2rem; min-height: 2.5rem; }
   .workspace-management-button, .case-directory-switch, .case-directory-back { min-height: 2rem; }

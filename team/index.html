@@ -11,21 +11,20 @@
   <title>로연 팀 메신저 · 출입국이민법센터</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/team/app.css?v=20261210-27">
+  <link rel="stylesheet" href="/team/app.css?v=20261210-28">
   <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
   <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-2">
-  <link rel="stylesheet" href="/team/workspace-tree.css?v=20261210-27">
+  <link rel="stylesheet" href="/team/workspace-tree.css?v=20261210-28">
   <link rel="stylesheet" href="/team/team-directory.css?v=1">
   <link rel="stylesheet" href="/team/video-clips.css?v=20261210-27">
   <link rel="stylesheet" href="/team/reaction-library.css?v=1">
   <link rel="stylesheet" href="/team/sharing.css?v=1">
   <link rel="stylesheet" href="/team/work-items.css?v=1">
   <link rel="stylesheet" href="/team/channel-work.css?v=20261210-1">
-  <script src="https://accounts.google.com/gsi/client" defer></script>
   <script src="/team/social.js?v=20261210-3" defer></script>
   <script src="/team/formatting.js?v=20261210-1" defer></script>
-  <script src="/team/workspace-tree.js?v=20261210-27" defer></script>
-  <script src="/team/navigation-admin.js?v=20261210-27" defer></script>
+  <script src="/team/workspace-tree.js?v=20261210-28" defer></script>
+  <script src="/team/navigation-admin.js?v=20261210-28" defer></script>
   <script src="/team/message-actions.js?v=20261210-27" defer></script>
   <script src="/team/channel-work.js?v=20261210-3" defer></script>
   <script src="/team/conversation-tabs.js?v=20261210-3" defer></script>
@@ -40,10 +39,10 @@
   <script src="/team/governance.js?v=1" defer></script>
   <script src="/team/sharing.js?v=20261210-1" defer></script>
   <script src="/team/delivery.js?v=20261210-27" defer></script>
-  <script src="/team/lifecycle.js?v=20261210-1" defer></script>
+  <script src="/team/lifecycle.js?v=20261210-28" defer></script>
   <script src="/team/work-items.js?v=20261210-1" defer></script>
   <script src="/team/workflows.js?v=20261210-1" defer></script>
-  <script src="/team/app.js?v=20261210-27" defer></script>
+  <script src="/team/app.js?v=20261210-28" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -61,7 +60,13 @@
       <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 5H5v14h5m5-11 4 4-4 4m4-4H9"/></symbol>
     </defs>
   </svg>
-  <section id="login" class="sign-in" aria-labelledby="login-title">
+  <section id="boot" class="sign-in" aria-label="메신저 연결">
+    <div class="session-boot"><p id="boot-message" role="status">메신저에 연결하고 있습니다.</p>
+      <button id="boot-retry" class="secondary" type="button" hidden>다시 시도</button>
+      <noscript>메신저를 이용하려면 JavaScript를 허용해 주세요.</noscript>
+    </div>
+  </section>
+  <section id="login" class="sign-in" aria-labelledby="login-title" hidden>
     <div class="login-card">
       <div class="brand-panel">
         <img class="brand-mark" src="/favicon.png" alt="법무법인 로연">
@@ -100,7 +105,7 @@
           <button type="button" id="drafts-open" class="inbox-link" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 15l1-4L19 3l3 3-8 8z"/></svg><span>임시 보관함</span></button>
         </div>
         <section id="workspace-navigation" class="workspace-navigation" aria-labelledby="workspace-navigation-label" hidden>
-          <div class="section-header"><h2 id="workspace-navigation-label">채널</h2><button type="button" class="workspace-management-button" id="workspace-tree-manage" aria-haspopup="dialog" hidden>채널 관리</button></div>
+          <div class="section-header"><h2 id="workspace-navigation-label">채널</h2></div>
           <div id="workspace-tree"></div>
         </section>
         <div id="legacy-room-navigation">
@@ -126,7 +131,6 @@
                 <p id="channel-availability" class="rail-note" hidden></p>
                 <ul class="rail-list" id="channels"></ul>
               </details>
-              <button type="button" id="legacy-channel-manage" class="create-channel" aria-haspopup="dialog">채널 관리</button>
             </section>
             <section aria-labelledby="closed-label" hidden>
               <details class="rail-group" open>
@@ -152,6 +156,7 @@
           <div class="section-header"><h2 id="dm-label">개인 메시지</h2><button type="button" id="new-direct" class="icon-button" title="개인 메시지 시작" aria-label="개인 메시지 시작"><svg class="icon"><use href="#i-plus"/></svg></button></div>
           <ul class="rail-list dm-list" id="direct"></ul>
         </section>
+        <button type="button" class="workspace-management-button" id="workspace-tree-manage" aria-haspopup="dialog" hidden>채널 관리</button>
       </div>
       <button type="button" id="manage-members" hidden>팀원 관리</button>
       <footer class="rail-foot">

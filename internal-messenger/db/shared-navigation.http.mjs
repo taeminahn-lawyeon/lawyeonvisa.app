@@ -92,8 +92,9 @@ export async function verifySharedNavigation({json,login,manager,teammate,outsid
     assert.ok(shared.every(c => c.can_post && sharedIds.every(id => c.members.some(member => member.id === id))));
   }
 
-  // Empty invites exercise server defaults; an unrelated synthetic creator gets no access to other rooms.
-  const {id:newCase} = await json(teammate,'channels',{kind:'case',name:'Default audience fixture',casePhase:'inquiry',members:[]});
+  // Empty invites exercise the shared-channel defaults for both historical and admin-managed layouts.
+  const creator = base.capabilities.editableNavigation ? manager : teammate;
+  const {id:newCase} = await json(creator,'channels',{kind:'case',name:'Default audience fixture',casePhase:'inquiry',members:[]});
   const thread = 'messages?channel=' + newCase;
   const posted = [];
   for (const person of staff) {
