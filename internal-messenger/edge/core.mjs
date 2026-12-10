@@ -9,6 +9,7 @@ import { channelWorkRequestLimit } from './channel-work.mjs';
 
 const COOKIE = '__Host-lawyeon_session';
 const NONCE = '__Host-lawyeon_nonce';
+const SESSION_TYPES = ['session','device-session'];
 const bad = (status) => Object.assign(new Error('Request rejected'), { status });
 const headers = {
   'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
@@ -31,10 +32,11 @@ export function openCookie(key,value,type,now=Date.now()) {
   if(parts.length!==2||!parts.every(x=>/^[A-Za-z0-9_-]+$/.test(x))) return null;
   const [encoded,digest]=parts;
   const actual=Buffer.from(digest,'base64url'), expected=signature(key,encoded);
-  if(actual.length!==expected.length||!timingSafeEqual(actual,expected)) return null;
+  if(actual.length!==expected.length||actual.toString('base64url')!==digest||!timingSafeEqual(actual,expected)) return null;
   try {
     const record=JSON.parse(Buffer.from(encoded,'base64url').toString());
-    return record?.type===type&&Number.isFinite(record.exp)&&record.exp>now ? record : null;
+    const matches=Array.isArray(type) ? type.includes(record?.type) : record?.type===type;
+    return matches&&Number.isFinite(record?.exp)&&record.exp>now ? record : null;
   } catch { return null; }
 }
 export function isGoogleIdentity(claims, nonce) {
@@ -73,6 +75,8 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
       await client.query("select set_config('lawyeon_messenger.google_email',$1,true)",[identity.email]);
       if (bind) await client.query('select lawyeon_messenger.bind_identity($1)', [identity.email]);
       const staff=(await client.query(`select id,display_name,can_manage_staff,
+        to_regclass('lawyeon_messenger.device_sessions') is not null as device_sessions,
+        to_jsonb(staff)->>'device_session_epoch' as device_epoch,
         coalesce(has_function_privilege(current_user,
           to_regprocedure('lawyeon_messenger.post_delegated_relo_reply(uuid,uuid,text,uuid,boolean,text[],bytea[])'), 'EXECUTE'), false) as relo_replies,
         coalesce(has_function_privilege(current_user,
@@ -95,7 +99,7 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.invite_channel_members(uuid,uuid[])'),'EXECUTE'),false) as channel_invites,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.team_directory_profiles()'),'EXECUTE'),false) as team_directory,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.read_notifications(uuid)'),'EXECUTE'),false) as push_notifications
-        from lawyeon_messenger.staff where email=$1`,[identity.email])).rows[0];
+        from lawyeon_messenger.staff where email=$1 and id=lawyeon_messenger.actor()`,[identity.email])).rows[0];
       if(!staff) throw bad(403);
       const result=await fn(client,staff);
       await client.query('commit');
@@ -104,6 +108,10 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
       await client.query('rollback').catch(()=>{});
       throw error;
     } finally {client.release();}
+  }
+  function sessionKey(identity, token) {
+    return identity.type==='device-session' ? 'device:'+identity.sid :
+      'legacy:'+signature(key,'legacy-session-revocation:'+token.split('.',1)[0]).toString('base64url');
   }
   const assets=new Map([['/',['text/html',index]],['/app.js',['application/javascript',appScript]],['/app.css',['text/css',style]]]);
   return async (req,res)=>{
@@ -135,37 +143,68 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
         try {claims=(await google.verifyIdToken({idToken:data.credential,audience:clientId})).getPayload();}
         catch {throw bad(401);}
         if(!isGoogleIdentity(claims,nonce.nonce)) throw bad(403);
+        const verifiedAt=Date.now();
+        if(!Number.isFinite(claims.exp)||claims.exp*1000<=verifiedAt) throw bad(401);
         const identity={type:'session',sub:claims.sub,email:claims.email.toLowerCase()};
         // Google is authoritative for Gmail or a Workspace email with a signed hosted-domain claim.
         // Other Google accounts can be admitted by a manager with a pre-bound Google subject.
         const authoritative = identity.email.endsWith('@gmail.com') || (typeof claims.hd === 'string' && claims.hd.length > 0);
+        let session;
         try {
-          await db(identity,()=>null,{bind:authoritative});
+          session=await db(identity,async(client,staff)=>{
+            // Keep older schemas on their original short session until the ledger is installed.
+            if(!staff.device_sessions) return {...identity,exp:Math.min(verifiedAt+28800000,Math.floor(claims.exp*1000))};
+            const sid=randomBytes(32).toString('base64url');
+            await client.query('delete from lawyeon_messenger.device_sessions where staff_id=$1 and expires_at<=now()',[staff.id]);
+            const {rows}=await client.query(`insert into lawyeon_messenger.device_sessions(session_key,staff_id)
+              values($1,$2) returning expires_at`,['device:'+sid,staff.id]);
+            return {...identity,type:'device-session',sid,epoch:staff.device_epoch,exp:rows[0].expires_at.getTime()};
+          },{bind:authoritative});
         } catch (error) {
           if (!authoritative && error.status === 403) {
             return json(res,403,{error:'이 Google 계정은 관리자의 확인이 필요합니다. 관리자에게 본인의 Google 계정 식별자 ' + identity.sub + '를 알려주세요.'});
           }
           throw error;
         }
-        const lifetime=Math.max(0,Math.min(28800,Math.floor(claims.exp-Date.now()/1000)));
+        const lifetime=Math.ceil((session.exp-Date.now())/1000);
         if(lifetime<=0) throw bad(401);
-        return json(res,200,{ok:true},{'Set-Cookie':[cookie(NONCE,'',0),cookie(COOKIE,seal(key,{...identity,exp:Date.now()+lifetime*1000}),lifetime)]});
+        return json(res,200,{ok:true},{'Set-Cookie':[cookie(NONCE,'',0),cookie(COOKIE,seal(key,session),lifetime)]});
       }
       if(method==='POST'&&u.pathname==='/api/sign-out') {
+        const session=openCookie(key,jar[COOKIE],SESSION_TYPES);
+        if(session) await db(session,async(client,staff)=>{
+          if(!staff.device_sessions) return;
+          const id=sessionKey(session,jar[COOKIE]);
+          if(session.type==='device-session') {
+            await client.query('delete from lawyeon_messenger.device_sessions where session_key=$1 and staff_id=$2',[id,staff.id]);
+          } else {
+            await client.query(`insert into lawyeon_messenger.device_sessions(session_key,staff_id,expires_at)
+              values($1,$2,$3) on conflict do nothing`,[id,staff.id,new Date(session.exp)]);
+          }
+        });
         return json(res,200,{ok:true},{'Set-Cookie':[cookie(COOKIE,'',0),cookie(NONCE,'',0)]});
       }
       if(!u.pathname.startsWith('/api/')) throw bad(404);
-      const identity=openCookie(key,jar[COOKIE],'session');
+      const identity=openCookie(key,jar[COOKIE],SESSION_TYPES);
       if(!identity) throw bad(401);
       const route = u.pathname.slice('/api/'.length);
       const limit = ['messages','delivery'].includes(route) ? messageRequestLimit :
         ['channel-work','work-items'].includes(route) ? channelWorkRequestLimit : 
         route === 'workflows' ? workflowsRequestLimit : undefined;
       const payload = method === 'POST' ? await body(req, limit) : null;
-      const result = await db(identity,(client,staff)=>workspaceRequest(client,staff,{
-        method,route,url:u,payload,
-        sessionMarker:signature(key,'workspace-session:'+jar[COOKIE]).subarray(0,16).toString('base64url')
-      }));
+      const result = await db(identity,async(client,staff)=>{
+        const device=identity.type==='device-session';
+        if(staff.device_sessions) {
+          if((identity.epoch??null)!==staff.device_epoch) throw bad(401);
+          const {rowCount}=await client.query(`select 1 from lawyeon_messenger.device_sessions
+            where session_key=$1 and staff_id=$2 and expires_at>now()`,[sessionKey(identity,jar[COOKIE]),staff.id]);
+          if(Boolean(rowCount)!==device) throw bad(401);
+        } else if(device) throw bad(401);
+        return workspaceRequest(client,staff,{
+          method,route,url:u,payload,
+          sessionMarker:signature(key,'workspace-session:'+jar[COOKIE]).subarray(0,16).toString('base64url')
+        });
+      });
       if (route==='push-notifications' && method==='GET' && u.searchParams.get('view')==='config' && result.ready) {
         result.publicKey=await pushPublicKey(pool);
       }

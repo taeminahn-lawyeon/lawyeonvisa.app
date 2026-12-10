@@ -131,6 +131,105 @@
       else window.sessionStorage.setItem(key, value);
     } catch { /* The active document still works with tab storage disabled. */ }
   }
+  // The static site and the API have different origins. Save only a wrapped
+  // messenger credential; Google credentials are never written to storage.
+  const deviceKey = 'lawyeon.team.device.v2';
+  const tabDeviceKey = 'lawyeon.team.tab-device.v2';
+  let deviceId = '', lastNotice = '', sessionBus;
+  try { sessionBus = new BroadcastChannel(deviceKey); } catch { /* Optional in restricted browsers. */ }
+
+  function deviceNotice() {
+    try { return localStorage.getItem(deviceKey) || ''; } catch { return ''; }
+  }
+  function announceSession(kind, id) {
+    lastNotice = kind + ':' + id;
+    try { localStorage.setItem(deviceKey, lastNotice); } catch { /* IndexedDB remains authoritative. */ }
+    try { sessionBus?.postMessage(lastNotice); } catch { /* Storage events cover other tabs. */ }
+  }
+  async function deviceRecord(update) {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open(deviceKey, 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('session');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+      open.onblocked = () => reject(new Error('기기 저장소를 열 수 없습니다.'));
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('session', update ? 'readwrite' : 'readonly');
+        const store = tx.objectStore('session');
+        let record;
+        const read = store.get('current');
+        read.onsuccess = () => {
+          record = read.result;
+          if (update) {
+            const next = update(record);
+            if (next !== undefined) { store.put(next, 'current'); record = next; }
+          }
+        };
+        tx.oncomplete = () => resolve(record);
+        tx.onabort = tx.onerror = () => reject(tx.error || new Error('기기 저장소를 사용할 수 없습니다.'));
+      });
+    } finally { db.close(); }
+  }
+  async function rememberSession(value, version, migrate = false) {
+    const id = crypto.randomUUID();
+    let durable = false;
+    try {
+      const key = await crypto.subtle.generateKey({name:'AES-GCM', length:256}, false, ['encrypt', 'decrypt']);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ciphertext = await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, new TextEncoder().encode(value));
+      const stored = await deviceRecord(old =>
+        version === loginVersion && !(migrate && old) ? {id, key, iv, ciphertext} : undefined);
+      if (stored?.id !== id) return false;
+      durable = true;
+    } catch { /* Private browsing can disallow CryptoKey persistence. Keep that login in its tab. */ }
+    if (version !== loginVersion) return false;
+    deviceId = id;
+    token = value;
+    writeTab(sessionKey, durable ? null : value);
+    writeTab(tabDeviceKey, durable ? null : id);
+    writeTab(signedOutKey, null);
+    explicitLogout = false;
+    announceSession(durable ? 'active' : 'tab', id);
+    return true;
+  }
+  function forgetSession(kind) {
+    const id = deviceId, notice = deviceNotice();
+    writeTab(sessionKey, null);
+    writeTab(tabDeviceKey, null);
+    writeTab(signedOutKey, '1');
+    explicitLogout = true;
+    if (!notice || notice.endsWith(':' + id)) announceSession(kind, id);
+    // A delayed 401 from another login must never erase the new account.
+    return deviceRecord(old => (!old || old.id === id) ? {id, ended:true} : undefined).catch(() => {});
+  }
+  function removePrivateLink() {
+    const url = new URL(location.href);
+    for (const key of ['channel', 'thread', 'message']) url.searchParams.delete(key);
+    history.replaceState(null, '', url);
+  }
+  function receiveSessionNotice(notice) {
+    if (typeof notice !== 'string' || !notice || notice === lastNotice) return;
+    const current = deviceNotice();
+    if (current && current !== notice) return;
+    lastNotice = notice;
+    if (signingOut) return;
+    const [kind, id] = notice.split(':');
+    if (kind === 'active' && id !== deviceId) { void startSession(); return; }
+    if (kind === 'tab' || ((kind === 'out' || kind === 'invalid') && (!deviceId || deviceId === id))) {
+      if (kind === 'tab' && id === deviceId) return;
+      writeTab(sessionKey, null); writeTab(tabDeviceKey, null); writeTab(signedOutKey, '1');
+      explicitLogout = true;
+      if (kind === 'out') removePrivateLink();
+      void showLogin();
+    }
+  }
+  window.addEventListener('storage', event => {
+    if (event.key === deviceKey) receiveSessionNotice(event.newValue);
+  });
+  sessionBus?.addEventListener('message', event => receiveSessionNotice(event.data));
+
   function loadGoogleSignIn() {
     if (window.google?.accounts?.id) return Promise.resolve(window.google.accounts.id);
     if (googleLoading) return googleLoading;
@@ -159,13 +258,20 @@
     if (error.authVersion !== undefined && error.authVersion !== loginVersion) return true;
     const denied = error.status === 403 && error.rosterDenied === true;
     if (error.status !== 401 && !denied) return false;
-    if (staff && !signingOut) void showLogin(denied ? '이 계정의 메신저 접근 권한을 확인해 주세요.' : '다시 로그인해 주세요.');
+    if (staff && !signingOut) endInvalidSession(denied);
     return true;
   }
-  function showBoot(message, retry = false) {
+  function endInvalidSession(denied) {
+    const notice = deviceNotice();
+    if (notice.startsWith('active:') && !notice.endsWith(':' + deviceId)) { void startSession(); return; }
+    void forgetSession('invalid');
+    void showLogin(denied ? '이 계정의 메신저 접근 권한을 확인해 주세요.' : '로그인이 만료되었습니다. 다시 로그인해 주세요.');
+  }
+  function showBoot(message, retry = false, recoverLogin = false) {
     $('login').hidden = $('workspace').hidden = true;
     $('boot-message').textContent = message;
     $('boot-retry').hidden = !retry;
+    if ($('boot-login')) $('boot-login').hidden = !recoverLogin;
     $('boot').hidden = false;
   }
   async function verifySession() {
@@ -174,6 +280,10 @@
     try {
       const roster = await api('channels');
       if (version !== loginVersion) return;
+      if (!deviceId && !(await rememberSession(token, version, true))) {
+        if (version === loginVersion) void startSession();
+        return;
+      }
       applyRoster(roster);
       $('boot').hidden = $('login').hidden = true;
       $('workspace').hidden = false;
@@ -182,26 +292,52 @@
     } catch (error) {
       if (version !== loginVersion) return;
       if (error.status === 401 || error.status === 403) {
-        void showLogin(error.status === 403 ? '이 계정의 메신저 접근 권한을 확인해 주세요.' : '다시 로그인해 주세요.');
+        endInvalidSession(error.status === 403);
       } else {
         showBoot('메신저에 연결할 수 없습니다. 연결 상태를 확인한 후 다시 시도해 주세요.', true);
       }
     }
   }
-  function startSession() {
-    const remembered = readTab(sessionKey, token);
-    if (readTab(signedOutKey, explicitLogout ? '1' : null) === '1' || !remembered) {
-      void showLogin();
-      return;
+  async function startSession() {
+    if (signingOut) return;
+    const version = ++loginVersion;
+    showBoot('로그인 상태를 확인하고 있습니다.');
+    const notice = deviceNotice(), [kind, id] = notice.split(':');
+    const tab = readTab(sessionKey), tabId = readTab(tabDeviceKey);
+    try {
+      let value = '', storedId = '', record;
+      if (kind !== 'out' && kind !== 'invalid') {
+        if (kind !== 'tab') {
+          try { record = await deviceRecord(); }
+          catch (error) { if (kind === 'active' && !(token && deviceId === id)) throw error; }
+        }
+        if (record?.ciphertext && (!notice || (kind === 'active' && id === record.id))) {
+          const bytes = await crypto.subtle.decrypt({name:'AES-GCM', iv:record.iv}, record.key, record.ciphertext);
+          value = new TextDecoder().decode(bytes);
+          storedId = record.id;
+        } else if (token && (!notice || deviceId === id) && !record?.ended) {
+          value = token; storedId = deviceId;
+        } else if (tab && !record?.ended && readTab(signedOutKey) !== '1' && (!notice || (kind === 'tab' && id === tabId))) {
+          value = tab; storedId = tabId || '';
+        }
+      }
+      if (version !== loginVersion) return;
+      if (!value) {
+        explicitLogout = Boolean(notice || record?.ended || readTab(signedOutKey) === '1');
+        void showLogin();
+        return;
+      }
+      if (token && token !== value) clearPrivateState();
+      token = value; deviceId = storedId; explicitLogout = false;
+      void verifySession();
+    } catch {
+      if (version === loginVersion) showBoot('저장한 로그인 정보를 열 수 없습니다. 다시 시도하거나 Google 계정으로 로그인해 주세요.', true, true);
     }
-    if (token && token !== remembered) clearPrivateState();
-    token = remembered;
-    void verifySession();
   }
   async function showLogin(message = '') {
     const version = ++loginVersion;
-    token = '';
-    writeTab(sessionKey, null);
+    token = ''; deviceId = '';
+    writeTab(sessionKey, null); writeTab(tabDeviceKey, null);
     clearPrivateState();
     $('workspace').hidden = $('boot').hidden = true;
     $('login').hidden = false;
@@ -226,12 +362,9 @@
           try {
             const auth = await request('sign-in', { credential }, { 'x-messenger-challenge': challenge });
             if (version !== loginVersion) return;
-            token = auth.headers.get('x-messenger-session') || '';
-            if (!token) throw new Error('로그인 세션을 확인할 수 없습니다.');
-            writeTab(sessionKey, token);
-            writeTab(signedOutKey, null);
-            explicitLogout = false;
-            void verifySession();
+            const issued = auth.headers.get('x-messenger-session');
+            if (!issued) throw new Error('로그인 세션을 확인할 수 없습니다.');
+            if (await rememberSession(issued, version)) void verifySession();
           } catch (e) { if (version === loginVersion) void showLogin(e.message); }
         }
       });
@@ -1423,19 +1556,23 @@
     if (signingOut || !staff) return;
     signingOut = explicitLogout = true;
     ++loginVersion;
-    writeTab(signedOutKey, '1');
-    writeTab(sessionKey, null);
+    const forgotten = forgetSession('out');
     showBoot('로그아웃하고 있습니다.');
     window.MessengerVoice?.closePlayer();
     window.google?.accounts?.id?.disableAutoSelect();
-    const signedOutUrl = new URL(location.href);
-    signedOutUrl.searchParams.delete('channel'); signedOutUrl.searchParams.delete('thread'); signedOutUrl.searchParams.delete('message');
-    history.replaceState(null, '', signedOutUrl);
+    removePrivateLink();
     try {
       const [drafts] = await Promise.allSettled([window.MessengerDrafts?.flushAll(), window.MessengerPush?.signOut()]);
-      void request('sign-out', {}).catch(() => {});
+      const [, revoked] = await Promise.allSettled([forgotten, request('sign-out', {})]);
+      const notice = deviceNotice();
+      if (notice.startsWith('active:') && !notice.endsWith(':' + deviceId)) {
+        signingOut = false; void startSession(); return;
+      }
       const saved = drafts.status === 'fulfilled' && drafts.value !== false;
-      void showLogin(saved ? '' : '로그아웃했습니다. 동기화가 끝나지 않은 초안은 이 기기에서 지웠습니다.');
+      const message = revoked.status === 'rejected'
+        ? '이 기기에서 로그아웃했습니다. 서버에서 세션 종료를 확인하지 못했습니다.'
+        : saved ? '' : '로그아웃했습니다. 동기화가 끝나지 않은 초안은 이 기기에서 지웠습니다.';
+      void showLogin(message);
     } finally { signingOut = false; }
   });
   dialog.addEventListener('cancel', event => { event.preventDefault(); closeDialog(); });
@@ -1459,10 +1596,14 @@
   setInterval(sync, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void sync(); });
   function reconnect() {
-    if (!$('boot').hidden && !$('boot-retry').hidden && token && !signingOut) void verifySession();
+    if (!$('boot').hidden && !$('boot-retry').hidden && !signingOut) void startSession();
     else void sync();
   }
   $('boot-retry').addEventListener('click', reconnect);
+  $('boot-login')?.addEventListener('click', () => {
+    explicitLogout = true;
+    void showLogin();
+  });
   window.addEventListener('online', reconnect);
   window.addEventListener('pagehide', event => {
     if (event.persisted) showBoot('로그인 상태를 확인하고 있습니다.');
