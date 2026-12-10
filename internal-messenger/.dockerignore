@@ -6,3 +6,5 @@
 !index.html
 !app.css
 !app.js
+
+!email-auth.mjs
