@@ -16,6 +16,7 @@ import { deliveryRequest } from './delivery.mjs';
 import { lifecycleRequest } from './lifecycle.mjs';
 import { handleWorkItems } from './work-items.mjs';
 import { workflowRequest } from './workflows.mjs';
+import { navigationRequest } from './navigation-admin.mjs';
 
 const schema = 'lawyeon_messenger';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,7 +51,8 @@ async function channelList(client, staff, sessionMarker) {
            coalesce((to_jsonb(c)->>'is_group_dm')::boolean,false) as is_group_dm, to_jsonb(c)->>'archived_at' as archived_at,
            (select p.id from ${schema}.channels p where p.id = (to_jsonb(c)->>'parent_id')::uuid) as parent_id,
            to_jsonb(c)->>'sidebar_group' as sidebar_group, (to_jsonb(c)->>'sidebar_order')::int as sidebar_order,
-           to_jsonb(c)->>'nav_id' as nav_id, to_jsonb(c)->>'nav_parent' as nav_parent,
+           to_jsonb(c)->>'nav_id' as nav_id,
+           ${staff.editable_navigation ? `(select p.nav_id from ${schema}.channels p where p.nav_id = c.nav_parent)` : "to_jsonb(c)->>'nav_parent'"} as nav_parent,
            (to_jsonb(c)->>'nav_visible')::boolean as nav_visible,
            (to_jsonb(c)->>'nav_order')::int as nav_order, to_jsonb(c)->>'case_phase' as case_phase,
            info->>'status' as status, info->>'next_action' as next_action,
@@ -74,6 +76,7 @@ async function channelList(client, staff, sessionMarker) {
       privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true,
       channelRename: manageChannels, channelDelete: manageChannels,
       channelNavigation: staff.channel_navigation === true, defaultChannelMembers: automaticMembers,
+      editableNavigation: staff.editable_navigation === true,
       delivery:staff.delivery, sharing:staff.sharing, channelLifecycle:staff.channel_lifecycle,
       workItems:staff.work_items, workflows:staff.workflows, governance:staff.governance,
       teamDirectory:staff.team_directory, pushNotifications:staff.push_notifications, personalWorkspace:staff.personal_workspace, advancedSearch:staff.advanced_search, reactionLibrary:await getReactionLibrary(client) }
@@ -281,6 +284,7 @@ async function search(client, staff, url) {
 }
 
 export async function workspaceRequest(client, staff, {method, route, url, payload, sessionMarker}) {
+  if (route === 'navigation' && staff.editable_navigation) return navigationRequest(client,staff,method,payload);
   if (route === 'push-notifications' && staff.push_notifications) return pushRequest(client,staff,{method,url,payload});
   if (route === 'team-directory' && staff.team_directory) return teamDirectoryRequest(client,method,url,payload);
   if (route === 'personal-workspace' && staff.personal_workspace) return personalWorkspaceRequest(client,method,url,payload);

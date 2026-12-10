@@ -209,9 +209,13 @@
     return 'case';
   }
   function caseParentChannel() { return channels.find(c => sidebarGroup(c) === 'case_root'); }
+  function canManageNavigation() {
+    return features.editableNavigation===true && staff?.canManageStaff===true && Boolean(window.MessengerNavigationAdmin);
+  }
   function renderSidebar() {
     const tree = window.WorkspaceTree?.render({enabled:features.channelNavigation===true && Boolean(staff),
-      channels,active,staff,select,create:createChannel,beginDialog});
+      channels,active,staff,select,create:createChannel,beginDialog,dynamic:features.editableNavigation===true,
+      canManage:canManageNavigation(),manage:room=>window.MessengerNavigationAdmin?.open(room)});
     const caseParent = caseParentChannel();
     const parentButton = $('case-parent-open');
     const parentName = caseParent?.name || '사건 관리';
@@ -294,8 +298,12 @@
     channelWorkEnabled = roster.capabilities?.channelWork === true;
     window.MessengerActions?.setEnabled(messageActionsEnabled);
     const changed = switched || Boolean(features.channelNavigation)!==Boolean(roster.capabilities?.channelNavigation) ||
+      Boolean(features.editableNavigation)!==Boolean(roster.capabilities?.editableNavigation) ||
+      Boolean(staff?.canManageStaff)!==Boolean(roster.staff.canManageStaff) ||
       JSON.stringify([channels, directory]) !== JSON.stringify([roster.channels, roster.directory || []]);
-    if (switched) {
+    const lostNavigationAdmin = canManageNavigation() &&
+      (roster.staff.canManageStaff!==true || roster.capabilities?.editableNavigation!==true || staff?.id!==roster.staff.id);
+    if (switched || lostNavigationAdmin) {
       closeDialog();
       window.MessengerSocial?.dismiss();
     }
@@ -1129,6 +1137,9 @@
     const properties = el('div','channel-properties');
     if (channel.kind !== 'direct') modal.body.append(channelNameControls(modal,channel,properties));
     modal.body.append(properties);
+    if(canManageNavigation() && channel.nav_visible===true && channel.nav_id && !channel.archived_at) {
+      properties.append(button('채널 위치·이름 관리','secondary',()=>window.MessengerNavigationAdmin.open(channel)));
+    }
     if (features.channelLifecycle && window.MessengerLifecycle) {
       void window.MessengerLifecycle.mount(properties,{
         channel,staffId:staff.id,isCurrent:modal.current,
@@ -1485,6 +1496,11 @@
     const destination = channels.find(c => c.id === channelId);
     if (destination) select(destination,{root,target});
   }
+  window.MessengerNavigationAdmin?.init({api,path,beginDialog,closeDialog,notify,authError,
+    getSession:()=>staff?.sessionMarker,getChannels:()=>channels,canManage:canManageNavigation,
+    refresh:async()=>{const session=staff?.sessionMarker,roster=await api('channels');if(session&&session===staff?.sessionMarker)applyRoster(roster);},
+    openChannel:room=>{const current=channels.find(c=>c.id===room?.id);if(current)select(current);}
+  });
   window.MessengerPush?.init({api,path,beginDialog,closeDialog,notify,authError,
     getContext:() => ({session:staff?.sessionMarker,enabled:features.pushNotifications === true}),
     openMessage:(channelId,messageId,parentId) => openOriginal(channelId,parentId || messageId,messageId)
