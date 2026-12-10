@@ -180,7 +180,7 @@ h1, h2, p, ul { margin: 0; }
 .send-button .icon { width: 1.02rem; height: 1.02rem; }
 .composer .local-error { padding-top: .36rem; }
 .thread .composer { margin-inline: .86rem; }
-@media (min-width: 761px) {
+@media (min-width: 761px) and (not ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px))) {
   .workspace:has(#thread:not([hidden])) #channel-form {
     display: flex; flex-direction: column; height: var(--reply-composer-height, auto);
     overflow-y: auto;
@@ -215,7 +215,7 @@ h1, h2, p, ul { margin: 0; }
 .file-download { padding: .44rem .6rem; text-align: left; background: var(--canvas); color: var(--ink); }
 .file-download:hover { border-color: var(--control-strong); background: var(--hover); }
 .download-label { flex: none; font-size: .76rem; color: var(--accent); }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
   .attach-button, .create-channel { min-height: 2.45rem; }
   .file-remove { width: 2rem; height: 2rem; }
   .file-download { min-height: 2.6rem; }
@@ -243,16 +243,20 @@ h1, h2, p, ul { margin: 0; }
 .picker-item:hover, .picker-item:focus-within { background: var(--hover); }
 .picker-item small { color: var(--muted); }
 .toast { position: fixed; z-index: 20; left: 50%; bottom: max(1rem, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: .55rem 1rem; border-radius: .45rem; background: var(--accent); color: var(--on-accent); box-shadow: 0 3px 14px var(--shadow-soft); font-size: .88rem; max-width: calc(100% - 2rem); text-align: center; }
-@media (min-width: 761px) and (max-width: 1050px) {
+@media (min-width: 761px) and (not ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px))) and (max-width: 1050px) {
   .workspace:has(.thread:not([hidden])) { grid-template-columns: 13rem minmax(0,1fr) minmax(17.5rem, 34%); }
   .pane-header, .message { padding-inline: .9rem; }
   .detail-button span { display: none; }
   .detail-button { width: 2rem; height: 2rem; padding: .38rem; }
   .thread .key-hint { display: none; }
 }
-@media (max-width: 760px) {
-  .workspace, .workspace:has(.thread:not([hidden])) { display: flex; }
-  .workspace, .workspace:has(.thread:not([hidden])) { flex-direction: column; }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
+  .workspace, .workspace:has(.thread:not([hidden])) { display: flex; flex-direction: column; }
+  .workspace, .thread, .rail {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+  .workspace, .thread { padding-right: env(safe-area-inset-right, 0px); }
   .workspace-bar { justify-content: flex-start; min-height: 2.5rem; padding-inline: .65rem; }
   .workspace-bar .rail-search { width: 100%; }
   .pane { flex: 1; width: 100%; min-height: 0; }
@@ -338,7 +342,7 @@ h1, h2, p, ul { margin: 0; }
 .result-meta { color: var(--secondary-ink); font-size: .79rem; font-weight: 550; }
 .result-body { white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .message.search-target { background: var(--surface-subtle); box-shadow: inset 3px 0 var(--control-strong); }
-@media (max-width: 760px) { .search-shortcut { display: none; } }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) { .search-shortcut { display: none; } }
 
 .unread-divider { display: flex; align-items: center; gap: .55rem; margin: .38rem 0; padding-inline: .9rem; color: var(--accent); font-size: .76rem; font-weight: 600; }
 .unread-divider::before, .unread-divider::after { content: ""; flex: 1; height: 1px; background: var(--control-line); }
@@ -361,7 +365,7 @@ h1, h2, p, ul { margin: 0; }
 .inbox-link { display: flex; align-items: center; gap: .66rem; width: 100%; padding: .4rem .62rem; border: 0; border-radius: .3rem; text-align: left; color: var(--rail-text); background: transparent; font-size: .92rem; }
 .inbox-link .icon { width: 1.18rem; height: 1.18rem; color: var(--muted); }
 .inbox-link:hover { background: var(--hover); }
-@media (max-width: 760px) { .inbox-link { min-height: 2.5rem; } }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) { .inbox-link { min-height: 2.5rem; } }
 
 @media (prefers-color-scheme: dark) {
   :root {
@@ -413,7 +417,7 @@ h1, h2, p, ul { margin: 0; }
 .rail-case-group { position: relative; }
 .rail-case-group > .create-channel { position: absolute; top: 0; right: 0; min-height: 2rem; }
 .rail-case-group > .create-channel .icon { width: 1rem; height: 1rem; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
   .rail-group > summary, .rail-case-group > .create-channel, .case-parent-heading .icon-button { min-height: 2.45rem; }
   .case-parent-heading .icon-button { min-width: 2rem; }
 }
@@ -439,12 +443,12 @@ h1, h2, p, ul { margin: 0; }
 .format-italic { font-style: italic; }
 .format-strike { text-decoration: line-through; }
 .format-code, .format-fence { font-family: ui-monospace, Consolas, monospace; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
   .format-toggle, .format-option { min-height: 2.45rem; min-width: 2.2rem; }
 }
 
 #sidebar-width { display: none; }
-@media (min-width: 761px) {
+@media (min-width: 761px) and (not ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px))) {
   .workspace[data-sidebar-width] { grid-template-columns: var(--sidebar-width) minmax(0,1fr); }
   .workspace[data-sidebar-width]:has(.thread:not([hidden])) {
     grid-template-columns: var(--sidebar-width) minmax(0,1fr) clamp(20rem,31vw,31rem);
@@ -456,7 +460,7 @@ h1, h2, p, ul { margin: 0; }
   #sidebar-width:focus-visible { outline: none; }
   .workspace:has(#sidebar-width[data-dragging]) { user-select: none; cursor: col-resize; }
 }
-@media (min-width: 761px) and (max-width: 1050px) {
+@media (min-width: 761px) and (not ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px))) and (max-width: 1050px) {
   .workspace[data-sidebar-width]:has(.thread:not([hidden])) {
     grid-template-columns: var(--sidebar-width) minmax(0,1fr) minmax(17.5rem,34%);
   }

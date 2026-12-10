@@ -15,7 +15,7 @@
 .conversation-source { grid-column: 2; grid-row: 1 / span 2; font-size: .82rem; }
 .conversation-pin { padding: .3rem 0; border-bottom: 1px solid var(--line); }
 .conversation-pin .picker-item { width: 100%; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
   .conversation-tabs { padding-inline: .8rem; }
   .conversation-items { padding-inline: .85rem; }
 }

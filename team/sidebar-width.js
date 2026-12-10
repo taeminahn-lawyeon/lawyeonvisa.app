@@ -4,7 +4,7 @@
   const rail = document.getElementById('team-sidebar');
   const divider = document.getElementById('sidebar-width');
   const thread = document.getElementById('thread');
-  const desktop = matchMedia('(min-width: 761px)');
+  const compact = matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px)');
   const storageKey = 'lawyeon.team.sidebarWidth';
   let preferred, drag;
   try {
@@ -20,7 +20,7 @@
     return [minimum, Math.max(minimum, maximum)];
   }
   function update() {
-    if (!desktop.matches || !workspace.clientWidth) return;
+    if (compact.matches || !workspace.clientWidth) return;
     const [min, max] = bounds();
     if (preferred === undefined) {
       workspace.removeAttribute('data-sidebar-width');
@@ -81,7 +81,7 @@
   const sizeObserver = new ResizeObserver(update);
   sizeObserver.observe(workspace);
   sizeObserver.observe(thread);
-  desktop.addEventListener('change', update);
+  compact.addEventListener('change', update);
   divider.hidden = false;
   update();
 })();
