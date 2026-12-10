@@ -295,6 +295,7 @@
   function paint(s) {
     if(!current(s)) return;
     panel.replaceChildren();
+    window.MessengerWorkItems?.launchers(panel,channel,s.name);
     const draft=writable(s)?drafts.get(s.key):null;
     if(s.error) {
       const warning=node('p','work-error',s.error); warning.setAttribute('role','alert'); panel.append(warning);

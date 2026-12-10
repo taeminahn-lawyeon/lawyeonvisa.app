@@ -8,9 +8,9 @@ const projection = `
          lawyeon_messenger.visible_author(m.channel_id,m.id) as author_name,
          coalesce(
            case when c.kind='direct' then (
-             select member->>'name'
+             select string_agg(member->>'name', ', ' order by member->>'name',member->>'id')
                from jsonb_array_elements(lawyeon_messenger.channel_info(c.id)->'members') member
-              where member->>'id' <> $1::uuid::text limit 1
+              where member->>'id' <> $1::uuid::text
            ) end, c.name
          ) as channel_name,
          i.last_activity_at, i.replies

@@ -3,6 +3,8 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { workspaceRequest } from './workspace.mjs';
 import { fileDisposition, messageRequestLimit } from './files.mjs';
+import { workflowsRequestLimit } from './workflows.mjs';
+import { huddleRequestLimit } from './huddles.mjs';
 import { channelWorkRequestLimit } from './channel-work.mjs';
 
 const COOKIE = '__Host-lawyeon_session';
@@ -76,7 +78,13 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
         coalesce(has_function_privilege(current_user,
           to_regprocedure('lawyeon_messenger.save_draft(uuid,uuid,text,bigint)'), 'EXECUTE'), false) as private_drafts,
         coalesce(has_function_privilege(current_user,
-          to_regprocedure('lawyeon_messenger.delete_channel_task(uuid,uuid,bigint)'), 'EXECUTE'), false) as channel_work
+          to_regprocedure('lawyeon_messenger.delete_channel_task(uuid,uuid,bigint)'), 'EXECUTE'), false) as channel_work,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.delivery_settings(uuid,text,timestamptz,boolean)'),'EXECUTE'),false) as delivery,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.forward_message(uuid,uuid,uuid,text,uuid)'),'EXECUTE'),false) as sharing,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.huddle_exchange(uuid,text,uuid,uuid,uuid,jsonb,uuid[],boolean,boolean,boolean)'),'EXECUTE'),false) as huddles,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.change_channel_lifecycle(uuid,text,uuid,bigint)'),'EXECUTE'),false) as channel_lifecycle,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.mutate_work_entry(uuid,text,uuid,bigint,jsonb)'),'EXECUTE'),false) as work_items,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.workflow_action(uuid,jsonb)'),'EXECUTE'),false) as workflows
         from lawyeon_messenger.staff where email=$1`,[identity.email])).rows[0];
       if(!staff) throw bad(403);
       const result=await fn(client,staff);
@@ -135,7 +143,9 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
       const identity=openCookie(key,jar[COOKIE],'session');
       if(!identity) throw bad(401);
       const route = u.pathname.slice('/api/'.length);
-      const limit = route === 'messages' ? messageRequestLimit : route === 'channel-work' ? channelWorkRequestLimit : undefined;
+      const limit = ['messages','delivery'].includes(route) ? messageRequestLimit :
+        ['channel-work','work-items'].includes(route) ? channelWorkRequestLimit : route === 'huddles' ? huddleRequestLimit :
+        route === 'workflows' ? workflowsRequestLimit : undefined;
       const payload = method === 'POST' ? await body(req, limit) : null;
       const result = await db(identity,(client,staff)=>workspaceRequest(client,staff,{
         method,route,url:u,payload,
