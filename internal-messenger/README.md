@@ -1,13 +1,13 @@
 # 로연 사내 메신저
-독립 Node 웹 서비스. 공개 웹사이트의 빌드에 포함하거나 공개 홈에서 링크하지 않는다. Supabase는 기존 프로젝트의 분리된 스키마를 사용하고 AI API는 사용하지 않는다.
+독립 Node 웹 서비스. 공개 웹사이트 및 기존 관리자 대시보드와 별개다. 기존 Supabase의 격리 스키마를 쓰며 AI API는 사용하지 않는다.
 
 ## 개발
-Node 22 이상. 이 디렉터리에서 `npm ci` 및 `npm test`. 테스트는 합성 계정과 격리 DB에서 수행한다. HTTP 통합 테스트의 Google 발급자만 대체되므로 실제 Workspace 로그인 검증을 대신하지 않는다.
+Node 22 이상. 이 디렉터리에서 `npm ci`와 `npm test`. 격리 DB와 합성 Google 계정으로 검증하며, 실제 Google 로그인을 대신하지 않는다.
 
-## 배포 게이트
-- 운영 주소: https://team.lawyeon-immigration.com (DNS·HTTPS는 아직 설정하지 않았다). 공개 웹사이트와 기존 관리자 로그인은 변경하지 않는다.
-- 로그인은 승인된 @lawyeon.com 계정의 Supabase 이메일 OTP로 처리한다. Google OAuth 연동, 비밀번호, GPT/Gemini 연동을 사용하지 않는다.
-- 메신저 전용 서버 환경 변수: `MESSENGER_ORIGIN`, `MESSENGER_SESSION_SECRET` (32-byte 이상 base64url), `MESSENGER_DATABASE_URL`, `MESSENGER_SUPABASE_URL`, `MESSENGER_SUPABASE_PUBLISHABLE_KEY`. 관리자 계정, 서비스 역할 키 및 운영 비밀은 클라이언트와 저장소에 넣지 않는다.
-- 격리 환경에서 db/001~003을 검증한다. 제한 DB 역할로 기존 public 데이터에 접근할 수 없는지 확인한다. 승인 직원은 Supabase Auth에 사전 생성하고, 메신저 staff의 email 및 google_subject(레거시 열 이름, 이메일 방식에선 일치하는 Supabase Auth UUID)에 따로 등록한다. 일반 사용자는 공개 가입할 수 없다. 채널과 멤버 배정은 메신저 전용 데이터다.
-- 실제 로연 이메일 수신 테스트 전 현 프로젝트의 메일 전송 및 템플릿 설정을 읽기 확인한다. Supabase 기본 SMTP는 조직 팀 외 주소에 보낼 수 없으며, 프로젝트 템플릿은 메신저용으로 독립적으로 적용되는 설정이 아니다. 기존 사이트·관리자 흐름에 영향이 생길 수 있는 공용 템플릿, SMTP, 링크 리디렉션 변경은 승인 없이 하지 않는다. 메신저 템플릿에는 수신자가 입력할 수 있는 OTP가 표시돼야 한다. 격리 전송 경로가 필요한 경우 먼저 합성 데이터로 시험한다.
-- 배포 전 미로그인, 미승인, 미배정, 권한 회수, 스레드 답글, Relo 표시와 감사 기록을 별도 HTTPS 주소에서 검증한다. 합성 테스트의 메일 전송 대체 구현은 실제 발송 검증을 대신하지 않는다.
+## 배포 확인
+- 운영 Origin: https://team.lawyeon-immigration.com (DNS·HTTPS 미설정). 기존 홈페이지 및 관리자 로그인을 변경하지 않는다.
+- 메신저용 Google Auth Platform OAuth Web client를 만든다. 조직 밖 승인 계정도 쓸 수 있도록 External을 고르고 Authorized JavaScript origins에 운영 Origin을 등록한다. Google 데이터 접근 scope는 추가하지 않는다. 서버에 Client ID만 입력한다.
+- 이미 동의한 Google 계정은 가능한 Chrome에서 One Tap/FedCM을 이용한다. 첫 동의, 계정 선택 또는 자동 선택 비지원 때는 Google 로그인 버튼만 표시한다. 이메일 코드·링크·별도 비밀번호는 사용하지 않는다. 사용자가 로그아웃한 경우 자동 재로그인을 하지 않는다.
+- PREVIEW 및 배포 서버의 환경 변수는 `MESSENGER_ORIGIN`, `GOOGLE_CLIENT_ID`, `MESSENGER_SESSION_SECRET`(32-byte 이상 base64url), `MESSENGER_DATABASE_URL`. 관리자 계정·service role 키를 서버나 브라우저에 넘기지 않는다.
+- 첫 두 DB migration만 분리된 검증 환경에서 먼저 적용한다. 메신저 DB 역할의 기존 public 데이터 접근이 없어야 한다. 승인 명단에 확인된 Google subject와 검증된 이메일을 미리 등록한다. 개인 Gmail도 명단에 있으면 허용한다. Google이 현재 이메일 통제를 보증하지 않는 주소는 이메일 문자열만으로 자동 등록하지 않는다.
+- 미로그인, 미승인, 개인 Gmail 승인, 사건 미배정·권한 회수, 자동 로그인 재방문/로그아웃, 실제 댓글과 Relo 표시·감사 기록을 별도 HTTPS에서 확인한 뒤 운영 배포한다.
