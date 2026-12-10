@@ -67,6 +67,7 @@
     return payload;
   }
   function clearPrivateState() {
+    window.MessengerDrafts?.reset();
     window.MessengerSocial?.dismiss();
     window.MessengerActions?.clear();
     window.ConversationTabs?.setContext(null, null, false, false);
@@ -259,6 +260,7 @@
     }
     staff = roster.staff;
     channels = roster.channels;
+    window.MessengerDrafts?.configure(roster.capabilities?.privateDrafts ? staff.sessionMarker : null, new Set(channels.map(c => c.id)));
     directory = fullWorkspace ? roster.directory : [];
     $('staff').textContent = staff.name;
     if ($('staff-avatar')) $('staff-avatar').textContent = initial(staff.name);
@@ -480,9 +482,11 @@
   function restoreDraft(form) {
     const key = draftKey(form);
     form.classList.remove('is-file-drop');
+    form.querySelector('.draft-sync-note')?.remove();
     form.elements.body.value = drafts.get(key) || '';
     form.querySelector('[role=alert]').textContent = '';
     renderFiles(form);
+    window.MessengerDrafts?.restore(key, drafts.get(key));
   }
   function setNav(open) {
     $('workspace').dataset.nav = open ? 'open' : 'closed';
@@ -560,11 +564,17 @@
     const stamp = el('time', '', timeFormat.format(date));
     stamp.dateTime = row.created_at; stamp.title = dayFormat.format(date) + ' ' + timeFormat.format(date);
     meta.append(el('strong', '', name), stamp);
-    const body = el('p', 'message-body');
+    const body = el('div', 'message-body');
     if (row.deleted_at) body.textContent = '삭제한 메시지입니다.';
     else {
-      linkText(body, row.body || '');
-      window.MessengerSocial?.highlight(body, active?.members || []);
+      const appendText = (parent, text) => {
+        if (text.includes('@') && window.MessengerSocial) {
+          const run = el('span');
+          linkText(run, text); window.MessengerSocial.highlight(run, active?.members || []); parent.append(run);
+        } else linkText(parent, text);
+      };
+      if (window.MessengerFormatting) window.MessengerFormatting.render(body, row.body || '', appendText);
+      else appendText(body, row.body || '');
     }
     content.append(meta, body);
     const channel = active.id, session = staff.sessionMarker, version = loginVersion;
@@ -1082,11 +1092,14 @@
     picker.addEventListener('change', () => chooseFiles(form));
     bindFileTransfer(form);
     window.MessengerSocial?.bindMentions(editor, () => fullWorkspace ? active?.members || [] : []);
+    window.MessengerFormatting?.bind(form);
     editor.addEventListener('input', () => {
       const key = draftKey(form); if (!key) return;
       if (editor.value) drafts.set(key, editor.value); else drafts.delete(key);
+      window.MessengerDrafts?.typed(key, editor.value);
       updateSubmit(form);
     });
+    editor.addEventListener('blur', () => { void window.MessengerDrafts?.flushAll(); });
     editor.addEventListener('keydown', event => {
       if (event.isComposing || event.keyCode === 229 || event.defaultPrevented || window.MessengerSocial?.isSelecting(editor)) return;
       if (event.key === 'ArrowUp' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !editor.value) {
@@ -1101,13 +1114,17 @@
       const key = draftKey(form), body = editor.value.trim(), channel = active?.id;
       const parent = form === replyForm ? threadId : null, version = loginVersion;
       if (!key || (!body && !(fileLimits && fileDrafts.get(key)?.length)) || active?.can_post === false || deliveries.get(key)?.sending) return;
-      const files = fileDrafts.get(key), session = staff.sessionMarker;
+      const files = fileDrafts.get(key), session = staff.sessionMarker, rawText = editor.value;
       const previous = deliveries.get(key);
       const delivery = { body, files, id: previous?.body === body && previous.files === files ? previous.id : crypto.randomUUID(), sending: true };
       deliveries.set(key, delivery); renderFiles(form);
       form.querySelector('[role=alert]').textContent = '';
+      let draftToken, draftAcknowledged = false, acknowledgedDraft;
       try {
         const payload = { body, author: 'staff' };
+        draftToken = await window.MessengerDrafts?.prepare(key, rawText);
+        if (version !== loginVersion || staff?.sessionMarker !== session) return;
+        if (draftToken?.version !== undefined) payload.draft_version = draftToken.version;
         if (fullWorkspace) payload.request_id = delivery.id;
         if (files?.length) {
           payload.attachments = await Promise.all(files.map(encodeFile));
@@ -1117,6 +1134,7 @@
         const sent = await api(path('messages', { channel, parent }), payload);
         if (!sent.id) throw new Error('메시지 전송을 확인할 수 없습니다. 다시 시도해 주세요.');
         if (!staff || version !== loginVersion || staff.sessionMarker !== session) return;
+        draftAcknowledged = true; acknowledgedDraft = sent.draft;
         if (drafts.get(key)?.trim() === body) drafts.delete(key);
         if (fileDrafts.get(key) === files) fileDrafts.delete(key);
         deliveries.delete(key);
@@ -1131,6 +1149,7 @@
         if (key === draftKey(form)) form.querySelector('[role=alert]').textContent = e.message;
         if (e.status === 403 || e.status === 404) void sync();
       } finally {
+        window.MessengerDrafts?.finish(draftToken,draftAcknowledged,acknowledgedDraft);
         if (key === draftKey(form)) renderFiles(form);
       }
     });
@@ -1160,6 +1179,7 @@
     catch { notify('주소창에서 스레드 링크를 복사해 주세요.'); }
   });
   $('sign-out').addEventListener('click', async () => {
+    await window.MessengerDrafts?.flushAll();
     try { sessionStorage.setItem('lawyeon-signed-out', '1'); } catch {}
     window.google?.accounts?.id?.disableAutoSelect();
     const signOut = request('sign-out', {}).catch(() => {});
@@ -1191,6 +1211,20 @@
   window.addEventListener('online', sync);
   window.addEventListener('offline', () => setConnection(false));
   window.MessengerActions?.init({api, path, beginDialog, closeDialog, resultButton, notify, sync, refreshView, messageChanged, getChannel: () => active, getSession: () => staff?.sessionMarker, authError});
+  function formForDraft(key) { return [channelForm, replyForm].find(form => draftKey(form) === key); }
+  window.MessengerDrafts?.init({api,path,beginDialog,closeDialog,authError,formFor:formForDraft,
+    channelName: id => channels.find(c => c.id === id)?.name,
+    display(key,text) {
+      if (text) drafts.set(key,text); else drafts.delete(key);
+      const form = formForDraft(key);
+      if (form && form.elements.body.value !== text) { form.elements.body.value = text; updateSubmit(form); }
+    },
+    openKey(key) {
+      const [id, root] = key.split('/'), channel = channels.find(c => c.id === id);
+      if (!channel) return;
+      select(channel,{root}); formForDraft(key)?.elements.body.focus();
+    }
+  });
   window.ConversationTabs?.init({api, path, saveFile, fileSize, resultButton, authError, openThread});
   void showLogin();
 })();

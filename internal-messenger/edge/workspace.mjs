@@ -2,6 +2,8 @@ import { decorateChannels, decorateMessages, handleActivity } from './activity.m
 import { getInbox } from './inbox.mjs';
 import { attachMetadata, downloadFile, fileLimits, parseFiles, storeFiles, verifyFileRetry } from './files.mjs';
 import { actionFields, handleMessageAction, listMarkedMessages } from './message-actions.mjs';
+import { listConversationFiles } from './conversation-files.mjs';
+import { draftRequest, readDraft, writeDraft } from './drafts.mjs';
 
 const schema = 'lawyeon_messenger';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,6 +23,7 @@ function displayName(row, ownId) {
 async function channelList(client, staff, sessionMarker) {
   const result = await client.query(`
     select c.id, c.kind, c.name, info->'members' as members,
+           (select p.id from ${schema}.channels p where p.id = (to_jsonb(c)->>'parent_id')::uuid) as parent_id,
            info->>'status' as status, info->>'next_action' as next_action,
            coalesce((info->>'can_manage_members')::boolean, false) as can_add_members,
            ${schema}.is_member(c.id, true) as can_post
@@ -33,7 +36,7 @@ async function channelList(client, staff, sessionMarker) {
     staff: {id: staff.id, name: staff.display_name, canPostAsRelo: false, canManageStaff: staff.can_manage_staff, sessionMarker},
     channels: await decorateChannels(client, channels, staff.message_actions),
     directory: directory.rows,
-    capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true }
+    capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true, conversationFiles: true, privateDrafts: staff.private_drafts === true }
   };
 }
 
@@ -124,6 +127,10 @@ async function sendMessage(client, staff, channel, parent, data) {
       const prior = rows[0];
       if (prior.channel_id !== channel || prior.parent_id !== parent || prior.body !== body || prior.attachment_only !== attachmentOnly) throw invalid(409);
       await verifyFileRetry(client, prior.id, files);
+      if (staff.private_drafts && data.draft_version !== undefined) {
+        // The first transaction already consumed the draft. A retry must preserve subsequent edits.
+        return {id: prior.id, draft: await readDraft(client,channel,parent)};
+      }
       return {id: prior.id};
     }
   }
@@ -132,21 +139,77 @@ async function sendMessage(client, staff, channel, parent, data) {
     (channel_id, parent_id, actor_id, display_author, body, request_id, attachment_only)
     values ($1, $2, $3, 'staff', $4, $5, $6) returning id`, [channel, parent, staff.id, body, requestId, attachmentOnly]);
   await storeFiles(client, channel, rows[0].id, files);
+  if (staff.private_drafts && data.draft_version !== undefined) {
+    rows[0].draft = await writeDraft(client, channel, parent, '', data.draft_version);
+  }
   return rows[0];
 }
 
 async function search(client, staff, url) {
   const term = (url.searchParams.get('q') || '').trim();
   if (!term || term.length > 200) throw invalid();
-  const channel = url.searchParams.has('channel') ? id(url.searchParams.get('channel')) : null;
+  const filters = {in: [], from: [], has: new Set(), before: [], after: []};
+  const modifier = /(^|\s)(in|from|has|before|after):(?:"([^"]+)"|([^\s"]+))(?=\s|$)/gi;
+  const freeText = term.replace(modifier, (original, space, modifierName, quoted, single) => {
+    const key = modifierName.toLowerCase();
+    const value = (quoted ?? single).trim();
+    if (key === 'in' || key === 'from') {
+      const name = value.replace(key === 'in' ? /^#/ : /^@/, '').trim();
+      if (!name) return original;
+      filters[key].push(name);
+    } else if (key === 'has') {
+      const kind = value.toLowerCase();
+      if (kind !== 'link' && kind !== 'file') return original;
+      filters.has.add(kind);
+    } else {
+      const instant = new Date(value + 'T00:00:00Z');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000') ||
+          Number.isNaN(instant.getTime()) || instant.toISOString().slice(0, 10) !== value) throw invalid();
+      filters[key].push(value);
+    }
+    return '';
+  }).trim();
+  const conditions = [];
+  const values = [];
+  function bind(value) {
+    values.push(value);
+    return '$' + values.length;
+  }
+  if (url.searchParams.has('channel')) conditions.push('m.channel_id = ' + bind(id(url.searchParams.get('channel'))) + '::uuid');
+  if (staff.message_actions) conditions.push('m.deleted_at is null');
+  if (freeText) {
+    const needle = bind(freeText);
+    conditions.push(`(strpos(lower(m.body), lower(${needle})) > 0 or exists (
+      select 1 from ${schema}.message_files f where f.message_id = m.id and strpos(lower(f.name), lower(${needle})) > 0))`);
+  }
+  if (filters.in.length) {
+    const names = bind(filters.in);
+    const ownId = bind(staff.id);
+    conditions.push(`exists (select 1 from unnest(${names}::text[]) as requested(name)
+      where (c.kind <> 'direct' and lower(c.name) = lower(requested.name)) or
+        (c.kind = 'direct' and exists (select 1 from jsonb_array_elements(${schema}.channel_info(c.id)->'members') as member
+          where member->>'id' <> ${ownId}::text and lower(member->>'name') = lower(requested.name))))`);
+  }
+  if (filters.from.length) {
+    const authors = bind(filters.from);
+    conditions.push(`exists (select 1 from unnest(${authors}::text[]) as requested(name)
+      where lower(${schema}.visible_author(m.channel_id, m.id)) = lower(requested.name))`);
+  }
+  if (filters.has.has('file')) conditions.push(`exists (select 1 from ${schema}.message_files f where f.message_id = m.id)`);
+  if (filters.has.has('link')) conditions.push(`m.body ~* 'https?://[^[:space:]<>"'']+'`);
+  if (filters.after.length) {
+    const earliest = filters.after.sort().at(-1);
+    conditions.push(`m.created_at >= (${bind(earliest)}::date::timestamp at time zone 'Asia/Seoul')`);
+  }
+  if (filters.before.length) {
+    const latest = filters.before.sort()[0];
+    conditions.push(`m.created_at < (${bind(latest)}::date::timestamp at time zone 'Asia/Seoul')`);
+  }
   const {rows} = await client.query(`select ${messageProjection(staff)}, c.kind, c.name,
     case when c.kind = 'direct' then ${schema}.channel_info(c.id)->'members' end as members
     from ${schema}.messages m join ${schema}.channels c on c.id = m.channel_id
-    where ($1::uuid is null or m.channel_id = $1) ${staff.message_actions ? 'and m.deleted_at is null' : ''}
-      and (strpos(lower(m.body), lower($2)) > 0 or exists (
-        select 1 from ${schema}.message_files f where f.message_id = m.id and strpos(lower(f.name), lower($2)) > 0
-      ))
-    order by m.created_at desc, m.id desc limit 50`, [channel, term]);
+    where ${conditions.join(' and ')}
+    order by m.created_at desc, m.id desc limit 50`, values);
   const withFiles = await attachMetadata(client, rows);
   return {messages: withFiles.map(row => {
     const {kind, name, members, ...message} = row;
@@ -155,6 +218,7 @@ async function search(client, staff, url) {
 }
 
 export async function workspaceRequest(client, staff, {method, route, url, payload, sessionMarker}) {
+  if (route === 'drafts' && staff.private_drafts) return draftRequest(client, method, url, payload);
   if (method === 'GET' && route === 'channels') return channelList(client, staff, sessionMarker);
   if (method === 'POST' && route === 'channels') return openChannel(client, payload);
   if (method === 'POST' && route === 'staff') return approveStaff(client, staff, payload);
@@ -168,9 +232,10 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
     return {...result, messages: await attachMetadata(client, result.messages)};
   }
   if (staff.message_actions && method === 'POST' && route === 'message-action') return handleMessageAction(client, staff, url, payload);
-  if (!['channel-info', 'messages', 'reaction', 'read', 'file'].includes(route)) throw invalid(404);
+  if (!['channel-info', 'messages', 'reaction', 'read', 'file', 'conversation-files'].includes(route)) throw invalid(404);
   const channel = id(url.searchParams.get('channel'));
   await visibleChannel(client, channel);
+  if (route === 'conversation-files' && method === 'GET') return listConversationFiles(client, channel, url.searchParams, staff.message_actions);
   if (route === 'file' && method === 'GET') return downloadFile(client, channel, id(url.searchParams.get('id')), staff.message_actions);
   if (route === 'channel-info' && method === 'POST') return updateCase(client, channel, payload);
   if (route === 'reaction' || route === 'read') return handleActivity(client, {method, route, channel, payload, messageActions: staff.message_actions});

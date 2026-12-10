@@ -43,10 +43,21 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok([6,7].includes(schemaVersion), 'Choose schema 6 or 7');
+  assert.ok([6,7,8,9].includes(schemaVersion), 'Choose schema 6, 7, 8 or 9');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
+  await t.test('private draft RLS, versions, thread scope and tombstones', {skip:schemaVersion < 9}, async () => {
+    const client = await admin.connect();
+    try {
+      await client.query(await readFile(new URL('./private-message-drafts.test.sql',import.meta.url),'utf8'));
+    } catch (error) {
+      await client.query('rollback');
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
   const pool = new pg.Pool({ ...localDb, user: 'lawyeon_messenger_edge', password: 'local-runtime-only' });
   t.after(() => pool.end());
   const tokens = new Map();
@@ -120,6 +131,32 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.ok((await json(outsider,'channels')).channels.every(c => c.id !== privateCase && c.id !== direct));
   });
 
+  await t.test('the case hierarchy preserves room-specific membership', {skip:schemaVersion < 8}, async () => {
+    const openCase = (session, name, members) => json(session, 'channels', {kind:'case', name, members});
+    const parentId = async room => (await admin.query(
+      'select parent_id from lawyeon_messenger.channels where id=$1', [room])).rows[0].parent_id;
+    assert.equal(await parentId(privateCase), null, 'a workspace may start without a case group');
+    await json(teammate,'channels',{kind:'case',name:'사건 관리',members:[]},403);
+    const root = (await openCase(manager,'사건 관리',[observer.id])).id;
+    const child = (await openCase(manager,'Synthetic following case',[colleague.id])).id;
+    const operations = (await openCase(manager,'문의·수임',[])).id;
+    const qa = (await openCase(manager,'메신저 기능 확인',[])).id;
+    assert.equal(await parentId(privateCase),root);
+    assert.equal(await parentId(child),root);
+    for (const room of [operations,qa,direct,root]) assert.equal(await parentId(room),null);
+    const rooms = async session => (await json(session,'channels')).channels;
+    const parentView = await rooms(manager), memberView = await rooms(teammate), outsideView = await rooms(outsider);
+    assert.equal(parentView.find(c => c.id === child).parent_id,root);
+    assert.equal(memberView.find(c => c.id === child).parent_id,null);
+    assert.ok(!memberView.some(c => c.id === root));
+    assert.ok(outsideView.some(c => c.id === root));
+    assert.ok(!outsideView.some(c => c.id === child || c.id === privateCase));
+    // Reapply the migration to the now populated installation, as on a legacy upgrade.
+    await admin.query('update lawyeon_messenger.channels set parent_id=null where id=$1',[child]);
+    await admin.query(await readFile(new URL('./008-case-channel-parent.sql',import.meta.url),'utf8'));
+    assert.equal(await parentId(child),root);
+  });
+
   await t.test('file-only send, concurrent retry and byte-identical private download', async () => {
     const post = {body:'',request_id:randomUUID(),attachments:[file,another]};
     const [a,b] = await Promise.all([json(manager,messages(privateCase),post),json(manager,messages(privateCase),post)]);
@@ -179,6 +216,27 @@ test('private workspace requests on PostgreSQL', async t => {
       const response = await request(manager,'message-list?view=saved');
       assert.ok([403,404,405,501].includes(response.status),'Optional list availability was reported incorrectly');
     }
+  });
+
+  await t.test('search combines channel, displayed author, links, files and Seoul calendar dates', async () => {
+    const search = async (session, q) => (await json(session, 'search?q=' + encodeURIComponent(q))).messages;
+    const threadLink = await json(teammate, messages(privateCase, first), {
+      body: 'Shared review https://example.invalid/reference', request_id: randomUUID(), attachments: [another]
+    });
+    const earlier = await json(teammate, messages(privateCase, first), {
+      body: 'Shared review https://example.invalid/earlier', request_id: randomUUID(), attachments: [another]
+    });
+    await admin.query(`update ${schema}.messages set created_at = '2026-01-31T15:00:00Z' where id = $1`, [threadLink.id]);
+    await admin.query(`update ${schema}.messages set created_at = '2026-01-31T14:59:59Z' where id = $1`, [earlier.id]);
+    const base = 'Shared review in:"Case documents" from:@Colleague has:link has:file';
+    const hits = await search(manager, base + ' after:2026-02-01 before:2026-02-02');
+    assert.deepEqual(hits.map(m => [m.id, m.parent_id]), [[threadLink.id, first]]);
+    assert.deepEqual((await search(manager, base + ' before:2026-02-01')).map(m => m.id), [earlier.id]);
+    assert.equal((await search(outsider, base)).length, 0);
+    assert.ok((await search(manager, 'in:Colleague from:Colleague has:file')).every(m => m.channel_id === direct));
+    assert.ok((await search(manager, 'in:Colleague has:file')).some(m => m.channel_id === direct));
+    assert.equal((await search(manager, base + ' after:2026-02-02')).length, 0);
+    await json(manager, 'search?q=before:2026-02-30', undefined, 400);
   });
 
   await t.test('invalid batches are atomic and read-only participants cannot upload', async () => {

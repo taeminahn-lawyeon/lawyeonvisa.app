@@ -71,7 +71,9 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
       if (bind) await client.query('select lawyeon_messenger.bind_identity($1)', [identity.email]);
       const staff=(await client.query(`select id,display_name,can_manage_staff,
         coalesce(has_function_privilege(current_user,
-          to_regprocedure('lawyeon_messenger.change_message(uuid,uuid,text,text,integer,boolean)'), 'EXECUTE'), false) as message_actions
+          to_regprocedure('lawyeon_messenger.change_message(uuid,uuid,text,text,integer,boolean)'), 'EXECUTE'), false) as message_actions,
+        coalesce(has_function_privilege(current_user,
+          to_regprocedure('lawyeon_messenger.save_draft(uuid,uuid,text,bigint)'), 'EXECUTE'), false) as private_drafts
         from lawyeon_messenger.staff where email=$1`,[identity.email])).rows[0];
       if(!staff) throw bad(403);
       const result=await fn(client,staff);

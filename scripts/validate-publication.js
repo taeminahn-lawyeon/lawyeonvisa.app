@@ -13,6 +13,8 @@ const files = [
   'team/index.html', 'team/app.js', 'team/social.js', 'team/app.css',
   'team/message-actions.js', 'team/message-actions.css',
   'team/fonts/PretendardVariable.woff2', 'team/fonts/OFL.txt',
+  'team/conversation-tabs.css', 'team/conversation-tabs.js', 'team/formatting.js',
+  'team/drafts.js', 'team/sidebar-width.js',
   'favicon.ico', 'favicon.png', 'apple-touch-icon.png'
 ];
 function walk(directory) {
