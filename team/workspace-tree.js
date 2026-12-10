@@ -16,7 +16,7 @@
     inquiries:['cases','문의 사건',1],active_cases:['cases','진행 사건',2],closed_cases:['cases','종결 사건',3],
     center_meeting:['assembly','센터 회의',1],messenger_qa:['infrastructure','메신저 기능 확인',1]
   };
-  let staffKey, selectedKey, signature, scope, listKey, query = '', collapsed = false;
+  let staffKey, selectedKey, signature, scope, listKey, virtualKey, query = '', collapsed = false;
   let structural = new Map(), clients = [], expanded = new Set(), focusKey, selection;
   function node(tag,cls,text) {
     const item = document.createElement(tag);
@@ -159,7 +159,7 @@
       } else panel.querySelector('.case-directory-search')?.focus({preventScroll:true});
     });
     collapse.setAttribute('aria-expanded',String(!collapsed));collapse.setAttribute('aria-controls','case-directory-results');
-    head.append(add,collapse);panel.append(head);
+    head.append(add);if(room.id)head.append(collapse);panel.append(head);
     if(collapsed)return;
     const list=node('ul','case-directory-list');list.id='case-directory-results';
     const search=node('input','case-directory-search');search.type='search';search.placeholder='사건명으로 찾기';search.setAttribute('aria-label','참여 중인 사건 찾기');search.value=query;
@@ -186,12 +186,10 @@
     if(room.id) {selectCurrent(room.id);return;}
     const phase=phaseOf(room.nav_id);
     if(!phase){toggleOpen(room.nav_id);return;}
-    const modal=scope.beginDialog(room.name+' 목록'),list=node('ul','case-directory-list');
-    for(const c of byPhase(phase)) {
-      const li=node('li');
-      li.append(button(c.name,'case-directory-channel',()=>selectCurrent(c.id)));list.append(li);
-    }
-    modal.body.append(list,button('사건 채널 만들기','secondary',()=>scope.create(phase)));
+    // Keep an inaccessible bucket's conversation off-screen; only its directory is navigable.
+    scope.select(null);
+    virtualKey=room.nav_id;render(scope);
+    panel.focus({preventScroll:true});
   }
   function drawPanel(room) {
     const phase=phaseOf(room?.nav_id), clientPhase=room?.case_phase;
@@ -216,14 +214,15 @@
     }
   }
   function clear() {
-    staffKey=scope=selection=selectedKey=focusKey=signature=listKey=null;
+    staffKey=scope=selection=selectedKey=focusKey=signature=listKey=virtualKey=null;
     query='';panelSignature='';collapsed=false;clients=[];structural.clear();expanded.clear();
+    delete document.getElementById('workspace').dataset.directoryOnly;
     navigation.hidden=panel.hidden=true;tree.replaceChildren();panel.replaceChildren();legacy.hidden=false;
   }
   function render(options) {
     if(!options.enabled) {if(scope)clear();return false;}
     scope=options;
-    if(options.staff.id!==staffKey){staffKey=options.staff.id;expanded=readOpen(staffKey);selectedKey=signature=focusKey=null;panelSignature='';}
+    if(options.staff.id!==staffKey){staffKey=options.staff.id;expanded=readOpen(staffKey);selectedKey=signature=focusKey=virtualKey=null;panelSignature='';}
     navigation.hidden=false;legacy.hidden=true;
     const visible=options.channels.filter(c=>!c.archived_at&&c.kind!=='direct');
     structural=new Map(visible.filter(c=>c.nav_id).map(c=>[c.nav_id,c]));
@@ -237,10 +236,19 @@
     }
     for(const room of [...structural.values()])ensureAncestor(room.nav_parent);
     for(const c of clients)ensureAncestor(phaseKeys[c.case_phase]);
-    const active=options.active;
+    if(options.active || !structural.has(virtualKey))virtualKey=null;
+    const active=options.active || structural.get(virtualKey);
+    const workspace=document.getElementById('workspace');
+    if(virtualKey) {
+      workspace.dataset.directoryOnly='true';
+      document.getElementById('channel-title').textContent=active.name;
+      document.getElementById('channel-subtitle').textContent='참여 중인 사건';
+      document.title=active.name+' · 로연 팀 메신저';
+    }else delete workspace.dataset.directoryOnly;
     const key=active?.nav_id || phaseKeys[active?.case_phase] || null;
     if(key!==selectedKey || active?.id!==selection){openParents(key);selectedKey=key;selection=active?.id;focusKey=key;}
-    if(listKey!==active?.id){listKey=active?.id;query='';collapsed=false;panelSignature='';}
+    const pageId=active?.id||virtualKey;
+    if(listKey!==pageId){listKey=pageId;query='';collapsed=false;panelSignature='';}
     const next=JSON.stringify([key,[...structural.values()].map(c=>[c.id,c.nav_id,c.nav_parent,c.nav_order,c.name,c.unread]),
       clients.map(c=>[c.case_phase,c.unread]),[...expanded]]);
     if(signature!==next){signature=next;drawTree();}
@@ -283,7 +291,7 @@
     return form;
   }
   document.getElementById('workspace-case-create').addEventListener('click',()=>{
-    if(scope)scope.create(phaseOf(scope.active?.nav_id)||scope.active?.case_phase||'active');
+    if(scope)scope.create(phaseOf(scope.active?.nav_id||virtualKey)||scope.active?.case_phase||'active');
   });
   window.WorkspaceTree={render,clear,phaseSelect,phaseForm,phaseOf};
 })();

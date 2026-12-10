@@ -34,6 +34,8 @@
 .case-directory-name { min-width: 0; overflow-wrap: anywhere; flex: 1; font-size: .91rem; }
 .case-directory-empty { margin: .45rem 0 .1rem; }
 .case-directory-path { margin-inline-end: .7rem; }
+.workspace[data-directory-only] :is(#channel-details,#conversation-chat,#conversation-tabs,#connection) { display: none; }
+.workspace[data-directory-only] #workspace-case-context { max-height: none; flex: 1; }
 .case-phase-form { display: grid; gap: .45rem; margin: .7rem 0 1.05rem; }
 .case-phase-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .case-phase-controls select { flex: 1; min-width: 6rem; }
