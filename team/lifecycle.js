@@ -20,7 +20,7 @@
   }
 
   // request() reads the latest state; request(payload) performs a mutation.
-  async function mount(container, {channel,staffId,request,onChanged,isCurrent = () => true}) {
+  async function mount(container, {channel,staffId,request,onChanged,selfOnly=false,isCurrent = () => true}) {
     if (!channel || channel.kind !== 'case' || channel.sidebar_group === 'case_root') return;
     const section = el('section','dialog-fields channel-lifecycle');
     const options = el('div','dialog-actions');
@@ -42,10 +42,10 @@
       reset();
       options.replaceChildren();
       const controls = [];
-      if (state.can_archive) controls.push('archive');
-      if (state.can_unarchive) controls.push('unarchive');
-      if (state.can_remove_members && (channel.members || []).some(m => m.id !== staffId)) controls.push('remove');
-      if (state.can_leave) controls.push('leave');
+      if (!selfOnly && state.can_archive) controls.push('archive');
+      if (!selfOnly && state.can_unarchive) controls.push('unarchive');
+      if (!selfOnly && state.can_remove_members && (channel.members || []).some(m => m.id !== staffId)) controls.push('remove');
+      if (selfOnly && state.can_leave) controls.push('leave');
       title.textContent = controls.every(action => action === 'leave') ? '채널 참여' : '채널 관리';
       for (const action of controls) options.append(button(labels[action][0],'secondary',() => confirm(action)));
       section.hidden = !controls.length;

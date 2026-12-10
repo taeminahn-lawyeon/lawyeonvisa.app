@@ -62,6 +62,8 @@ h1, h2, p, ul { margin: 0; }
 
 /* The sign-in card carries the firm's identity while the Google control remains native. */
 .sign-in { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 2rem; background: var(--canvas); }
+.session-boot { text-align: center; color: var(--secondary-ink); }
+.session-boot button { margin-top: .75rem; }
 .login-card { display: grid; grid-template-columns: .84fr 1fr; width: min(53rem, 100%); min-height: 24rem; overflow: hidden; border: 1px solid var(--line); border-radius: 1.1rem; background: var(--surface); box-shadow: 0 14px 54px -34px var(--shadow-soft); }
 .brand-panel { position: relative; isolation: isolate; display: flex; flex-direction: column; justify-content: space-between; gap: 4rem; overflow: hidden; padding: 2.2rem; color: var(--ink); background: var(--surface-subtle); }
 .brand-panel > .brand-mark { width: 3.25rem; height: 3.25rem; }

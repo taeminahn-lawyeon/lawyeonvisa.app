@@ -304,41 +304,10 @@
     for(const [key,name] of Object.entries(phaseNames)) field.append(new Option(name,key));
     field.value=Object.hasOwn(phaseKeys,value)?value:'active';return field;
   }
-  function phaseForm(room,actions) {
-    const form=node('form','case-phase-form'),label=node('label','field'),pick=phaseSelect(room.case_phase);
-    const controls=node('div','case-phase-controls'),feedback=node('p','dialog-error');
-    const save=node('button','secondary','사건 목록 이동');save.type='submit';feedback.setAttribute('role','status');
-    let expected=room.case_phase,busy=false,writable=room.can_post!==false;
-    const refresh=()=>{pick.disabled=!writable||busy;save.disabled=!writable||busy||pick.value===expected;};
-    label.append(node('span','field-label','사건 목록'),pick);controls.append(label,save);form.append(controls,feedback);
-    pick.addEventListener('change',refresh);refresh();
-    form.addEventListener('submit',async event=>{
-      event.preventDefault();if(busy||!writable||pick.value===expected)return;
-      const desired=pick.value;busy=true;refresh();feedback.textContent='';
-      try {
-        await actions.change(desired,expected);
-        if(!actions.current())return;
-        const latest=await actions.reload();
-        if(!actions.current() || !latest)return;
-        expected=latest.case_phase;writable=latest.can_post!==false;pick.value=expected;
-        feedback.textContent='현재 목록 · '+phaseNames[expected];actions.notify(phaseNames[expected]+' 목록으로 이동했습니다.');
-      }catch(e){
-        if (!actions.current()||actions.authError(e))return;
-        if(e.status===409||e.status===403||e.status===404){
-          try {
-            const latest=await actions.reload();if(!actions.current()||!latest)return;
-            expected=latest.case_phase;writable=latest.can_post!==false;
-            feedback.textContent='현재 목록은 '+phaseNames[expected]+'입니다. 변경할 목록을 확인해 주세요.';
-          } catch(err){if(actions.current()&&!actions.authError(err))feedback.textContent=err.message;}
-        }else feedback.textContent=e.message;
-      }finally{busy=false;refresh();}
-    });
-    return form;
-  }
   manageButton?.addEventListener('click', () => {
     if (!scope?.canOpenManagement) return;
     const phase = phaseOf(scope.active?.nav_id || virtualKey) || scope.active?.case_phase || 'active';
     scope.manage(null, phase);
   });
-  window.WorkspaceTree={render,clear,phaseSelect,phaseForm,phaseOf};
+  window.WorkspaceTree={render,clear,phaseSelect,phaseOf};
 })();

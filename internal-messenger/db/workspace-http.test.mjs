@@ -242,7 +242,9 @@ test('private workspace requests on PostgreSQL', async t => {
       assert.ok(!(await rooms(outsider)).some(c => c.id === root));
       // Give the observer access to the structural room alone to verify it confers no child access.
       await admin.query('insert into lawyeon_messenger.channel_members(channel_id,staff_id) values($1,$2)',[root,observer.id]);
-      const ordinary = await openCase(teammate,'문의·수임',[]);
+      const ordinary = schemaVersion >= 26
+        ? await openCase(manager,'문의·수임',[colleague.id])
+        : await openCase(teammate,'문의·수임',[]);
       const independent = await rosterRoom(teammate,ordinary.id);
       assert.equal(independent.nav_id,null);
       assert.equal(independent.case_phase,'active');
@@ -275,7 +277,10 @@ test('private workspace requests on PostgreSQL', async t => {
   await t.test('only the designated administrator can rename a joined room and manage its members', {skip:schemaVersion < 11}, async () => {
     const workspace = await json(manager,'channels');
     const roomName = 'Administration fixture';
-    const {id:room} = await json(teammate,'channels',{kind:'case',name:roomName,members:[workspace.staff.id]});
+    const createFixture = (name, legacyMembers) => schemaVersion >= 26
+      ? json(manager,'channels',{kind:'case',name,members:[colleague.id]})
+      : json(teammate,'channels',{kind:'case',name,members:legacyMembers});
+    const {id:room} = await createFixture(roomName,[workspace.staff.id]);
     const originRoom = await rosterRoom(manager,room);
     const senderView = await rosterRoom(teammate,room);
     assert.equal(originRoom.can_rename,true);
@@ -294,7 +299,7 @@ test('private workspace requests on PostgreSQL', async t => {
     await json(teammate,'channel-info?channel=' + room,addMember,403);
     await json(teammate,'staff',{email:'unapproved@example.invalid',name:'Unapproved'},403);
     const hiddenName = 'Private isolated room';
-    const {id:hiddenRoom} = await json(teammate,'channels',{kind:'case',name:hiddenName,members:[]});
+    const {id:hiddenRoom} = await createFixture(hiddenName,[]);
     if (schemaVersion >= 25) {
       // The administrator joins new cases by default, then may deliberately leave an ordinary unheld case.
       const lifecycle = 'channel-lifecycle?channel=' + hiddenRoom;

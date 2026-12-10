@@ -98,14 +98,15 @@ async function manageChannel(client, channel, data) {
   return rows[0].result;
 }
 
-async function openChannel(client, data, navigation) {
+async function openChannel(client, data, staff) {
   if (!['case', 'direct'].includes(data?.kind) || !Array.isArray(data.members) || data.members.length > 200) throw invalid();
+  if (data.kind === 'case' && staff.editable_navigation && !staff.can_manage_staff) throw invalid(403);
   const members = [...new Set(data.members.map(id))];
   const name = data.kind === 'case' && typeof data.name === 'string' ? data.name.trim() : '';
   if (data.kind === 'case' && (!name || name.length > 100)) throw invalid();
   if (data.casePhase !== undefined) {
     if (data.kind !== 'case' || !casePhases.has(data.casePhase)) throw invalid();
-    if (!navigation) throw invalid(404);
+    if (!staff.channel_navigation) throw invalid(404);
     const {rows} = await client.query(`select ${schema}.open_case_channel($1,$2::uuid[],$3) as id`, [name,members,data.casePhase]);
     return rows[0];
   }
@@ -114,8 +115,22 @@ async function openChannel(client, data, navigation) {
   return rows[0];
 }
 
-async function updateCase(client, channel, data) {
+// Updating case_status may also move the room between the active and closed lists.
+// Serialize the ordinary status form and the administrator's phase form before checking that transition.
+async function lockCaseTransition(client, channel) {
+  await client.query('select pg_advisory_xact_lock(hashtextextended($1, 3028))', [channel]);
+}
+
+async function updateCase(client, staff, channel, data) {
   if (!statuses.has(data?.status) || typeof data.next_action !== 'string' || data.next_action.length > 500) throw invalid();
+  if (staff.editable_navigation) {
+    await lockCaseTransition(client, channel);
+    if (!staff.can_manage_staff) {
+      const {rows} = await client.query(`select case_phase from ${schema}.channels where id=$1`, [channel]);
+      const phase = rows[0]?.case_phase;
+      if (phase && (phase === 'closed') !== (data.status === '종결')) throw invalid(403);
+    }
+  }
   if (data.add_members !== undefined) {
     if (!Array.isArray(data.add_members) || data.add_members.length > 200) throw invalid();
     const members = [...new Set(data.add_members.map(id))];
@@ -304,7 +319,7 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   }
   if (route === 'drafts' && staff.private_drafts) return draftRequest(client, method, url, payload);
   if (method === 'GET' && route === 'channels') return channelList(client, staff, sessionMarker);
-  if (method === 'POST' && route === 'channels') return openChannel(client, payload, staff.channel_navigation);
+  if (method === 'POST' && route === 'channels') return openChannel(client, payload, staff);
   if (method === 'POST' && route === 'staff') return approveStaff(client, staff, payload);
   if (method === 'GET' && route === 'search') {
     if (staff.advanced_search) return advancedSearch(client,staff,url,{messageProjection,displayName,attachMetadata});
@@ -335,7 +350,9 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   }
   if (route === 'channel-info' && method === 'POST' && payload?.action === 'phase') {
     if (!staff.channel_navigation) throw invalid(404);
+    if (staff.editable_navigation && !staff.can_manage_staff) throw invalid(403);
     if (!casePhases.has(payload.phase) || !casePhases.has(payload.expectedPhase)) throw invalid();
+    if (staff.editable_navigation) await lockCaseTransition(client, channel);
     const {rows} = await client.query(`select ${schema}.set_case_phase($1::uuid,$2,$3) as result`, [channel,payload.phase,payload.expectedPhase]);
     if (rows[0].result.conflict) throw invalid(409);
     return rows[0].result;
@@ -343,7 +360,7 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   if (channelWork) return channelWorkRequest(client, channel, method, url.searchParams, payload);
   if (route === 'conversation-files' && method === 'GET') return listConversationFiles(client, channel, url.searchParams, staff.message_actions);
   if (route === 'file' && method === 'GET') return downloadFile(client, channel, id(url.searchParams.get('id')), staff.message_actions);
-  if (route === 'channel-info' && method === 'POST') return updateCase(client, channel, payload);
+  if (route === 'channel-info' && method === 'POST') return updateCase(client, staff, channel, payload);
   if (route === 'reaction' || route === 'read') return handleActivity(client, {method, route, channel, payload, messageActions: staff.message_actions});
   if (route !== 'messages') throw invalid(405);
   const parent = url.searchParams.has('parent') ? id(url.searchParams.get('parent')) : null;

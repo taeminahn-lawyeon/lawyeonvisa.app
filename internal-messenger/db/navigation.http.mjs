@@ -46,6 +46,14 @@ export async function verifyChannelNavigation({json, manager, teammate, outsider
   await create('Invalid phase', 'pending', 400);
   await json(manager, 'channels', {kind:'direct',members:[colleague.id],casePhase:'active'}, 400);
 
+  const managed = schemaVersion >= 26;
+  if (managed) {
+    for (const extra of [{}, {casePhase:'inquiry'}]) {
+      await json(teammate,'channels',{kind:'case',name:'Restricted new case',members:[],...extra},403);
+    }
+    assert.ok(!(await roster(manager)).channels.some(c => c.name === 'Restricted new case'));
+  }
+  const phaseEditor = managed ? manager : teammate;
   const {id} = await create('Navigation phase test', 'inquiry');
   const first = await room(manager,id);
   assert.deepEqual(metadata(first), [null,null,null,'inquiry']);
@@ -59,18 +67,32 @@ export async function verifyChannelNavigation({json, manager, teammate, outsider
   await change(manager, root.id, 'inquiry', 'active', 400);
   await change(manager, id, 'later', 'inquiry', 400);
   await change(manager, id, 'active', 'unknown', 400);
-  const changed = await change(teammate, id, 'active', 'inquiry');
+  if (managed) {
+    await change(teammate,id,'active','inquiry',403);
+    await change(teammate,id,'inquiry','inquiry',403);
+    await json(teammate,'channel-info?channel='+id,{status:'종결',next_action:'Blocked indirect transition'},403);
+    assert.equal((await room(teammate,id)).case_phase,'inquiry');
+    await json(teammate,'channel-info?channel='+id,{status:'자료 대기',next_action:'Allowed within the inquiry list'},200);
+    assert.equal((await room(teammate,id)).case_phase,'inquiry');
+  }
+  const changed = await change(phaseEditor, id, 'active', 'inquiry');
   assert.deepEqual([changed.id,changed.case_phase,changed.conflict], [id,'active',false]);
-  assert.equal((await change(teammate,id,'active','inquiry')).conflict,false);
-  await change(teammate, id, 'closed', 'inquiry', 409);
+  assert.equal((await change(phaseEditor,id,'active','inquiry')).conflict,false);
+  await change(phaseEditor, id, 'closed', 'inquiry', 409);
   assert.equal((await room(manager,id)).case_phase,'active');
   const status = async (value, next) => json(manager,'channel-info?channel=' + id,{status:value,next_action:next},200);
   await status('자료 대기','Waiting on documents');
   await change(manager,id,'inquiry','active');
   assert.equal((await room(manager,id)).status,'자료 대기');
-  await change(teammate,id,'closed','inquiry');
+  await change(phaseEditor,id,'closed','inquiry');
   const closed = await room(manager,id);
   assert.deepEqual([closed.case_phase,closed.status,closed.next_action],['closed','종결','Waiting on documents']);
+  if (managed) {
+    await json(teammate,'channel-info?channel='+id,{status:'진행 중',next_action:'Blocked reopen'},403);
+    assert.equal((await room(teammate,id)).next_action,'Waiting on documents');
+    await json(teammate,'channel-info?channel='+id,{status:'종결',next_action:'Allowed note on closed case'},200);
+    assert.equal((await room(teammate,id)).case_phase,'closed');
+  }
   await status('제출 완료','Receipt on file');
   assert.equal((await room(manager,id)).case_phase,'active');
   await status('종결','Finished');
