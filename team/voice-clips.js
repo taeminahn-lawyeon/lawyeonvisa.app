@@ -168,6 +168,12 @@
       form.querySelector('.attach-button').after(mic);
       controls.set(form, {panel, record:mic}); update(form);
     }
+    const visibility = new MutationObserver(() => {
+      if (clip?.form.closest('[hidden]')) cancel();
+    });
+    for (const node of [...options.forms, document.getElementById('conversation-chat'), document.getElementById('thread')]) {
+      if (node) visibility.observe(node, {attributes:true, attributeFilter:['hidden']});
+    }
   }
   window.addEventListener('pagehide', () => { cancel(); closePlayer(); });
   window.MessengerVoice = {init, update, cancel, addPlayer, closePlayer};

@@ -31,7 +31,7 @@
   }
   function show(name) {
     if (!panel) return;
-    if (!enabled || !name) { state = null; panel.replaceChildren(); panel.hidden = true; return; }
+    if (!enabled || !name) { state = null; panel.replaceChildren(); panel.hidden = true; panel.removeAttribute('aria-busy'); return; }
     const s = {name, channel:channel.id, key:channel.id+'/'+name, marker:session,
       data:null,next:null,pages:0,readId:0,reading:false,action:false,error:''};
     state = s;
@@ -65,7 +65,7 @@
       const hadError = Boolean(s.error);
       s.data = content; s.next = data.next || null; s.pages = append ? s.pages+1 : 1;
       s.error = '';
-      if (first || changed || hadError) paint(s);
+      if (first || hadError || (changed && (!quiet || !drafts.has(s.key)))) paint(s);
     } catch (err) { if (s.readId === readId) setError(s,err); }
     finally { if (current(s) && s.readId === readId) { s.reading = false; panel.removeAttribute('aria-busy'); } }
   }
@@ -238,7 +238,7 @@
     } catch(err) { if (current(s) && !app.authError(err)) s.error=err.message; }
     finally {
       if(current(s)) {
-        s.action=false; paint(s);
+        s.action=false; panel.removeAttribute('aria-busy'); paint(s);
         const control=[...panel.querySelectorAll('input[data-task-id]')].find(el=>el.dataset.taskId===row.id);
         (control||panel.querySelector('.work-heading button'))?.focus({preventScroll:true});
       }
