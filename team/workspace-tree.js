@@ -5,6 +5,11 @@
   const panel = document.querySelector('#workspace-case-context');
   const navigation = document.querySelector('#workspace-navigation');
   if (!tree || !legacy || !panel) return;
+  const retiredSection=legacy.querySelector('[aria-labelledby="other-label"]');
+  if(retiredSection) {
+    const hiddenGroup=document.createElement('div');hiddenGroup.hidden=true;
+    retiredSection.before(hiddenGroup);hiddenGroup.append(retiredSection);
+  }
   const phaseKeys = {inquiry:'inquiries',active:'active_cases',closed:'closed_cases'};
   const phaseNames = {inquiry:'문의 사건',active:'진행 사건',closed:'종결 사건'};
   const collator = new Intl.Collator('ko', {numeric:true});
@@ -13,9 +18,9 @@
     operations:[null,'운영관리',1],business:[null,'사업관리',2],assembly:[null,'총회·공지',3],
     finance:['operations','재무',1],hr:['operations','HR',2],infrastructure:['operations','인프라',3],general_affairs:['operations','총무',4],
     cases:['business','사건',1],sales:['business','영업',2],new_business:['business','신사업',3],
-    inquiries:['cases','문의 사건',1],active_cases:['cases','진행 사건',2],closed_cases:['cases','종결 사건',3],
-    center_meeting:['assembly','센터 회의',1],messenger_qa:['infrastructure','메신저 기능 확인',1]
+    inquiries:['cases','문의 사건',1],active_cases:['cases','진행 사건',2],closed_cases:['cases','종결 사건',3]
   };
+  const historicalParents={center_meeting:'assembly',messenger_qa:'infrastructure'};
   let staffKey, selectedKey, signature, scope, listKey, virtualKey, query = '', collapsed = false;
   let structural = new Map(), clients = [], expanded = new Set(), focusKey, selection;
   function node(tag,cls,text) {
@@ -225,7 +230,10 @@
     if(options.staff.id!==staffKey){staffKey=options.staff.id;expanded=readOpen(staffKey);selectedKey=signature=focusKey=virtualKey=null;panelSignature='';}
     navigation.hidden=false;legacy.hidden=true;
     const visible=options.channels.filter(c=>!c.archived_at&&c.kind!=='direct');
-    structural=new Map(visible.filter(c=>c.nav_id).map(c=>[c.nav_id,c]));
+    structural=new Map(visible.filter(c=>Object.hasOwn(ancestry,c.nav_id)).map(c=>{
+      const [parent,,order]=ancestry[c.nav_id];
+      return [c.nav_id,{...c,nav_parent:parent,nav_order:order}];
+    }));
     clients=visible.filter(c=>!c.nav_id && Object.hasOwn(phaseKeys,c.case_phase));
     // A member may see a client or structural room without seeing its ancestors' conversations.
     function ensureAncestor(key) {
@@ -245,7 +253,13 @@
       document.getElementById('channel-subtitle').textContent='참여 중인 사건';
       document.title=active.name+' · 로연 팀 메신저';
     }else delete workspace.dataset.directoryOnly;
-    const key=active?.nav_id || phaseKeys[active?.case_phase] || null;
+    const canonical=active?.nav_id;
+    let key=structural.has(canonical)?canonical:phaseKeys[active?.case_phase]||null;
+    if (!key && Object.hasOwn(historicalParents,canonical)) {
+      for (let parent=historicalParents[canonical];parent;parent=ancestry[parent][0]) {
+        if (structural.has(parent)) {key=parent;break;}
+      }
+    }
     if(key!==selectedKey || active?.id!==selection){openParents(key);selectedKey=key;selection=active?.id;focusKey=key;}
     const pageId=active?.id||virtualKey;
     if(listKey!==pageId){listKey=pageId;query='';collapsed=false;panelSignature='';}
