@@ -4,6 +4,7 @@
   const endpoint = 'https://gqistzsergddnpcvuzba.supabase.co/functions/v1/lawyeon-messenger/';
   const channelForm = $('channel-form');
   const replyForm = $('reply-form');
+  const replyAuthor = $('reply-author');
   const dialog = $('workspace-dialog');
   const dayFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
   const timeFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' });
@@ -432,6 +433,7 @@
     $('channel-details').disabled = !active;
     channelForm.hidden = !active || active.can_post === false;
     replyForm.hidden = !active || active.can_post === false;
+    updateReplyAuthor();
     channelForm.elements.body.placeholder = active ? (active.kind === 'direct' ? active.name + '님에게 메시지 보내기' : '# ' + active.name + '에 메시지 보내기') : '메시지 쓰기';
     if (active?.can_post === false) $('channel-subtitle').textContent += '  ·  읽기 전용';
   }
@@ -483,6 +485,22 @@
     observer.observe(channelForm);
     observer.observe(replyForm);
   }
+  function canReplyAsRelo() {
+    return Boolean(threadId && staff?.canPostAsRelo === true && active?.can_reply_as_relo === true && active.can_post !== false);
+  }
+  function updateReplyAuthor() {
+    const allowed = canReplyAsRelo();
+    $('reply-author-control').hidden = !allowed;
+    if (!allowed) replyAuthor.value = 'staff';
+    replyAuthor.disabled = !allowed || Boolean(deliveries.get(draftKey(replyForm))?.sending);
+    const send = replyForm.querySelector('[type=submit]');
+    const asRelo = replyAuthor.value === 'relo';
+    const name = asRelo ? 'Relo로 답글 보내기' : '답글 보내기';
+    send.setAttribute('aria-label', name);
+    send.title = name;
+    send.querySelector('span').textContent = asRelo ? 'Relo로 보내기' : '보내기';
+  }
+  replyAuthor.addEventListener('change', updateReplyAuthor);
   function updateSubmit(form) {
     fitComposer(form.elements.body);
     const key = draftKey(form);
@@ -495,6 +513,7 @@
       count ? (deliveries.get(key)?.sending ? '파일 전송 중…' : '파일 ' + count + '개 첨부') : '';
   }
   function renderFiles(form) {
+    if (form === replyForm) updateReplyAuthor();
     const key = draftKey(form), files = fileDrafts.get(key) || [];
     const pending = Boolean(deliveries.get(key)?.sending);
     const picker = form.querySelector('.attach-button'), list = form.querySelector('.attachment-drafts');
@@ -642,6 +661,7 @@
     finally { control.disabled = false; control.removeAttribute('aria-busy'); }
   }
   function restoreDraft(form) {
+    if (form === replyForm) replyAuthor.value = 'staff';
     const key = draftKey(form);
     form.classList.remove('is-file-drop');
     form.querySelector('.draft-sync-note')?.remove();
@@ -1327,13 +1347,19 @@
       const parent = form === replyForm ? threadId : null, version = loginVersion;
       if (!key || (!body && !(fileLimits && fileDrafts.get(key)?.length)) || active?.can_post === false || deliveries.get(key)?.sending) return;
       const files = fileDrafts.get(key), session = staff.sessionMarker, rawText = editor.value;
+      const author = form === replyForm && replyAuthor.value === 'relo' ? 'relo' : 'staff';
+      if (author === 'relo' && !canReplyAsRelo()) {
+        form.querySelector('[role=alert]').textContent = '이 스레드에는 Relo로 답글을 보낼 수 없습니다.';
+        return;
+      }
       const previous = deliveries.get(key);
-      const delivery = { body, files, id: previous?.body === body && previous.files === files ? previous.id : crypto.randomUUID(), sending: true };
+      const sameRequest = previous?.body === body && previous.files === files && previous.author === author;
+      const delivery = { body, files, author, id: sameRequest ? previous.id : crypto.randomUUID(), sending: true };
       deliveries.set(key, delivery); renderFiles(form);
       form.querySelector('[role=alert]').textContent = '';
       let draftToken, draftAcknowledged = false, acknowledgedDraft;
       try {
-        const payload = { body, author: 'staff' };
+        const payload = { body, author };
         draftToken = await window.MessengerDrafts?.prepare(key, rawText);
         if (version !== loginVersion || staff?.sessionMarker !== session) return;
         if (draftToken?.version !== undefined) payload.draft_version = draftToken.version;
@@ -1350,7 +1376,10 @@
         if (drafts.get(key)?.trim() === body) drafts.delete(key);
         if (fileDrafts.get(key) === files) fileDrafts.delete(key);
         deliveries.delete(key);
-        if (key === draftKey(form) && editor.value.trim() === body) editor.value = '';
+        if (key === draftKey(form)) {
+          if (editor.value.trim() === body) editor.value = '';
+          if (form === replyForm) replyAuthor.value = 'staff';
+        }
         if (active?.id === channel) {
           if (parent && threadId === parent) void loadPage(discussion);
           void loadPage(timeline);

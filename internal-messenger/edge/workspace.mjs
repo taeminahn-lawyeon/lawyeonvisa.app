@@ -59,6 +59,7 @@ async function channelList(client, staff, sessionMarker) {
            ${staff.channel_invites ? schema+'.can_rename_channel(c.id) and '+schema+'.is_member(c.id,true)' : "coalesce((info->>'can_manage_members')::boolean, false)"} as can_add_members,
            ${manageChannels ? schema+'.can_rename_channel(c.id)' : 'false'} as can_rename,
            ${manageChannels ? schema+'.can_delete_channel(c.id)' : 'false'} as can_delete,
+           ${staff.relo_replies && staff.can_manage_staff ? schema+'.can_reply_as_relo(c.id)' : 'false'} as can_reply_as_relo,
            ${schema}.is_member(c.id, true) as can_post
     from ${schema}.channels c
     cross join lateral ${schema}.channel_info(c.id) as details(info)
@@ -69,7 +70,7 @@ async function channelList(client, staff, sessionMarker) {
     ? (await client.query(`select ${schema}.default_channel_members() as ids`)).rows[0].ids
     : [];
   return {
-    staff: {id: staff.id, name: staff.display_name, canPostAsRelo: false, canManageStaff: staff.can_manage_staff, sessionMarker},
+    staff: {id: staff.id, name: staff.display_name, canPostAsRelo: channels.some(room => room.can_reply_as_relo), canManageStaff: staff.can_manage_staff, sessionMarker},
     channels: await decorateChannels(client, channels, staff.message_actions),
     directory: directory.rows,
     capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true, conversationFiles: true,
@@ -192,20 +193,34 @@ async function messagePage(client, staff, url, channel, parent) {
 
 async function sendMessage(client, staff, channel, parent, data) {
   if (typeof data?.body !== 'string' || data.body.length > 12000) throw invalid();
-  if (data.author !== undefined && data.author !== 'staff') throw invalid(403);
+  const delegated = data.author === 'relo';
+  if (delegated ? !staff.relo_replies || !staff.can_manage_staff || !parent :
+      data.author !== undefined && data.author !== 'staff') throw invalid(403);
   const requestId = data.request_id === undefined ? null : id(data.request_id);
+  if (delegated && !requestId) throw invalid();
   const files = parseFiles(data.attachments);
   const caption = data.body.trim();
   if ((!caption && !files.length) || (files.length && !requestId)) throw invalid();
   const attachmentOnly = !caption;
   const body = caption || '첨부파일';
+  if (delegated) {
+    const {rows} = await client.query(`select ${schema}.post_delegated_relo_reply($1,$2,$3,$4,$5,$6::text[],$7::bytea[]) as reply`,
+      [channel,parent,body,requestId,attachmentOnly,files.map(f=>f.name),files.map(f=>f.bytes)]);
+    const {id: messageId, replayed} = rows[0].reply;
+    const result = {id: messageId};
+    if (staff.private_drafts && data.draft_version !== undefined) {
+      result.draft = replayed ? await readDraft(client,channel,parent) : await writeDraft(client,channel,parent,'',data.draft_version);
+    }
+    return result;
+  }
   if (requestId) {
     await client.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [staff.id + ':' + requestId]);
-    const {rows} = await client.query(`select id, channel_id, parent_id, body, attachment_only from ${schema}.messages
-      where actor_id = $1 and request_id = $2`, [staff.id, requestId]);
+    const submitter = staff.relo_replies && staff.can_manage_staff ? 'coalesce(delegated_by, actor_id)' : 'actor_id';
+    const {rows} = await client.query(`select id, channel_id, parent_id, body, attachment_only, display_author from ${schema}.messages
+      where ${submitter} = $1 and request_id = $2`, [staff.id, requestId]);
     if (rows.length) {
       const prior = rows[0];
-      if (prior.channel_id !== channel || prior.parent_id !== parent || prior.body !== body || prior.attachment_only !== attachmentOnly) throw invalid(409);
+      if (prior.display_author !== 'staff' || prior.channel_id !== channel || prior.parent_id !== parent || prior.body !== body || prior.attachment_only !== attachmentOnly) throw invalid(409);
       if (staff.sharing && (await attachForwarded(client,[prior]))[0].forwarded) throw invalid(409);
       await verifyFileRetry(client, prior.id, files);
       if (staff.private_drafts && data.draft_version !== undefined) {
