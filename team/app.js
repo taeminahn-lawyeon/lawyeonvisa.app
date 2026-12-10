@@ -18,6 +18,7 @@
   let fileLimits = null;
   let messageActionsEnabled = false;
   let conversationFilesEnabled = false;
+  let channelWorkEnabled = false;
   let timeline = null, discussion = null, polling = false, dialogVersion = 0;
   let openTarget = null, navigationTicket = 0;
 
@@ -67,6 +68,7 @@
     return payload;
   }
   function clearPrivateState() {
+    window.MessengerVoice?.cancel();
     window.MessengerDrafts?.reset();
     window.MessengerSocial?.dismiss();
     window.MessengerActions?.clear();
@@ -75,6 +77,7 @@
     fileLimits = null;
     messageActionsEnabled = false;
     conversationFilesEnabled = false;
+    channelWorkEnabled = false;
     staff = active = threadId = timeline = discussion = null;
     channels = []; directory = []; drafts.clear(); fileDrafts.clear(); deliveries.clear(); readMessages.clear();
     for (const id of ['announcements', 'center-channels', 'channels', 'closed-channels', 'other-channels', 'direct', 'messages', 'replies', 'staff', 'staff-avatar', 'channel-title', 'channel-subtitle', 'toast']) {
@@ -153,6 +156,7 @@
     }
   }
   function closeDialog() {
+    window.MessengerVoice?.closePlayer();
     dialogVersion++;
     if (dialog.open) dialog.close();
     dialog.replaceChildren();
@@ -252,6 +256,7 @@
     const actionsChanged = messageActionsEnabled !== nextMessageActions;
     messageActionsEnabled = nextMessageActions;
     conversationFilesEnabled = roster.capabilities?.conversationFiles === true;
+    channelWorkEnabled = roster.capabilities?.channelWork === true;
     window.MessengerActions?.setEnabled(messageActionsEnabled);
     const changed = switched || JSON.stringify([channels, directory]) !== JSON.stringify([roster.channels, roster.directory || []]);
     if (switched) {
@@ -291,7 +296,7 @@
   }
   function updateHeader() {
     window.MessengerActions?.setEnabled(messageActionsEnabled);
-    window.ConversationTabs?.setContext(active, staff?.sessionMarker, conversationFilesEnabled, messageActionsEnabled);
+    window.ConversationTabs?.setContext(active, staff?.sessionMarker, conversationFilesEnabled, messageActionsEnabled, channelWorkEnabled);
     $('channel-title').textContent = active?.name || '업무 대화';
     $('channel-symbol').textContent = active?.kind === 'direct' ? initial(active.name) : '#';
     const count = active?.members?.length;
@@ -344,6 +349,7 @@
     const pending = Boolean(deliveries.get(key)?.sending);
     const picker = form.querySelector('.attach-button'), list = form.querySelector('.attachment-drafts');
     picker.disabled = !fileLimits || !key || pending || active?.can_post === false;
+    window.MessengerVoice?.update(form);
     if (picker.disabled) form.classList.remove('is-file-drop');
     picker.title = fileLimits ? '파일 선택, 끌어 놓기 또는 붙여넣기 · 최대 ' + fileLimits.max_files + '개, 합계 ' + fileSize(fileLimits.max_total_bytes) : '운영 서버 적용 후 파일을 첨부할 수 있습니다.';
     updateFileStatus(form);
@@ -386,7 +392,7 @@
     })) error.textContent = '파일 이름을 확인해 주세요. 이름은 240자 이내여야 합니다.';
     else if (files.reduce((sum, f) => sum + f.size, 0) > fileLimits.max_total_bytes) error.textContent = '한 메시지에 첨부하는 파일의 합계는 ' + fileSize(fileLimits.max_total_bytes) + ' 이하여야 합니다.';
     else {
-      fileDrafts.set(key, files); error.textContent = ''; renderFiles(form);
+      fileDrafts.set(key, files); error.textContent = ''; renderFiles(form); return true;
     }
   }
   function transferredFiles(data) {
@@ -462,6 +468,14 @@
       reader.readAsDataURL(file);
     });
   }
+  async function readFile(file, channel) {
+    if (!staff || !fileLimits || active?.id !== channel) return null;
+    const version = loginVersion, session = staff.sessionMarker;
+    const { payload } = await request(path('file', { channel, id: file.id }), undefined, {}, true);
+    if (version !== loginVersion || session !== staff?.sessionMarker || active?.id !== channel) return null;
+    if (payload.size !== file.size) throw new Error('파일 크기를 확인할 수 없습니다. 다시 시도해 주세요.');
+    return payload;
+  }
   async function saveFile(file, channel, control) {
     if (control.disabled || !staff || !fileLimits) return;
     const version = loginVersion, session = staff.sessionMarker;
@@ -469,9 +483,8 @@
     control.disabled = true;
     control.setAttribute('aria-busy', 'true');
     try {
-      const { payload } = await request(path('file', { channel, id: file.id }), undefined, {}, true);
-      if (!current()) return;
-      if (payload.size !== file.size) throw new Error('파일 크기를 확인할 수 없습니다. 다시 시도해 주세요.');
+      const payload = await readFile(file, channel);
+      if (!payload || !current()) return;
       const href = URL.createObjectURL(payload), link = el('a');
       link.href = href; link.download = file.name;
       document.body.append(link); link.click(); link.remove();
@@ -494,6 +507,7 @@
     if (open) $('nav-close').focus();
   }
   function select(c, options = {}) {
+    window.MessengerVoice?.cancel();
     navigationTicket++;
     window.ConversationTabs?.messages();
     window.MessengerSocial?.dismiss();
@@ -517,6 +531,7 @@
   }
   function openThread(id, target = null) {
     if (!active) return;
+    window.MessengerVoice?.cancel();
     navigationTicket++;
     window.MessengerSocial?.dismiss();
     threadId = id; openTarget = target;
@@ -527,6 +542,7 @@
     writeUrl('push'); void loadPage(discussion);
   }
   function closeThread() {
+    window.MessengerVoice?.cancel();
     window.MessengerSocial?.dismiss();
     threadId = discussion = openTarget = null;
     $('thread').hidden = true; $('replies').replaceChildren(); restoreDraft(replyForm);
@@ -585,7 +601,9 @@
         const download = button('', 'file-download', () => saveFile(file, channel, download));
         download.setAttribute('aria-label', file.name + ' 다운로드');
         download.append(el('span', 'file-name', file.name), el('span', 'file-size', fileSize(file.size)), el('span', 'download-label', '다운로드'));
-        item.append(download); list.append(item);
+        item.append(download);
+        window.MessengerVoice?.addPlayer(item, file, () => readFile(file, channel));
+        list.append(item);
       }
       content.append(list);
     }
@@ -783,6 +801,7 @@
   }
 
   function beginDialog(title) {
+    window.MessengerVoice?.cancel();
     navigationTicket++;
     closeDialog();
     const version = dialogVersion;
@@ -1179,6 +1198,8 @@
     catch { notify('주소창에서 스레드 링크를 복사해 주세요.'); }
   });
   $('sign-out').addEventListener('click', async () => {
+    window.MessengerVoice?.cancel();
+    window.MessengerVoice?.closePlayer();
     const draftsSaved = await window.MessengerDrafts?.flushAll();
     try { sessionStorage.setItem('lawyeon-signed-out', '1'); } catch {}
     window.google?.accounts?.id?.disableAutoSelect();
@@ -1225,6 +1246,15 @@
       select(channel,{root}); formForDraft(key)?.elements.body.focus();
     }
   });
-  window.ConversationTabs?.init({api, path, saveFile, fileSize, resultButton, authError, openThread});
+  window.ConversationTabs?.init({api, path, saveFile, fileSize, resultButton, authError, openThread, linkText, notify, beginDialog, closeDialog});
+  window.MessengerVoice?.init({forms:[channelForm, replyForm], beginDialog, authError, stage:stageFiles,
+    context(form) {
+      const key = draftKey(form);
+      if (!key || !fileLimits || !staff) return null;
+      const files = fileDrafts.get(key) || [];
+      return {key:staff.sessionMarker + '/' + key, active:active?.can_post !== false && !deliveries.get(key)?.sending,
+        remaining:fileLimits.max_total_bytes - files.reduce((size, file) => size + file.size, 0), hasSlot:files.length < fileLimits.max_files};
+    }
+  });
   void showLogin();
 })();

@@ -15,6 +15,7 @@ const files = [
   'team/fonts/PretendardVariable.woff2', 'team/fonts/OFL.txt',
   'team/conversation-tabs.css', 'team/conversation-tabs.js', 'team/formatting.js',
   'team/drafts.js', 'team/sidebar-width.js',
+  'team/channel-work.css', 'team/channel-work.js', 'team/voice-clips.js',
   'favicon.ico', 'favicon.png', 'apple-touch-icon.png'
 ];
 function walk(directory) {

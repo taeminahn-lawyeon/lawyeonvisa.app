@@ -3,6 +3,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { workspaceRequest } from './workspace.mjs';
 import { fileDisposition, messageRequestLimit } from './files.mjs';
+import { channelWorkRequestLimit } from './channel-work.mjs';
 
 const COOKIE = '__Host-lawyeon_session';
 const NONCE = '__Host-lawyeon_nonce';
@@ -73,7 +74,9 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
         coalesce(has_function_privilege(current_user,
           to_regprocedure('lawyeon_messenger.change_message(uuid,uuid,text,text,integer,boolean)'), 'EXECUTE'), false) as message_actions,
         coalesce(has_function_privilege(current_user,
-          to_regprocedure('lawyeon_messenger.save_draft(uuid,uuid,text,bigint)'), 'EXECUTE'), false) as private_drafts
+          to_regprocedure('lawyeon_messenger.save_draft(uuid,uuid,text,bigint)'), 'EXECUTE'), false) as private_drafts,
+        coalesce(has_function_privilege(current_user,
+          to_regprocedure('lawyeon_messenger.delete_channel_task(uuid,uuid,bigint)'), 'EXECUTE'), false) as channel_work
         from lawyeon_messenger.staff where email=$1`,[identity.email])).rows[0];
       if(!staff) throw bad(403);
       const result=await fn(client,staff);
@@ -132,7 +135,8 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
       const identity=openCookie(key,jar[COOKIE],'session');
       if(!identity) throw bad(401);
       const route = u.pathname.slice('/api/'.length);
-      const payload = method === 'POST' ? await body(req, route === 'messages' ? messageRequestLimit : undefined) : null;
+      const limit = route === 'messages' ? messageRequestLimit : route === 'channel-work' ? channelWorkRequestLimit : undefined;
+      const payload = method === 'POST' ? await body(req, limit) : null;
       const result = await db(identity,(client,staff)=>workspaceRequest(client,staff,{
         method,route,url:u,payload,
         sessionMarker:signature(key,'workspace-session:'+jar[COOKIE]).subarray(0,16).toString('base64url')

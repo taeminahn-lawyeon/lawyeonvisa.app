@@ -4,6 +4,7 @@ import { attachMetadata, downloadFile, fileLimits, parseFiles, storeFiles, verif
 import { actionFields, handleMessageAction, listMarkedMessages } from './message-actions.mjs';
 import { listConversationFiles } from './conversation-files.mjs';
 import { draftRequest, readDraft, writeDraft } from './drafts.mjs';
+import { channelWorkRequest } from './channel-work.mjs';
 
 const schema = 'lawyeon_messenger';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,7 +37,8 @@ async function channelList(client, staff, sessionMarker) {
     staff: {id: staff.id, name: staff.display_name, canPostAsRelo: false, canManageStaff: staff.can_manage_staff, sessionMarker},
     channels: await decorateChannels(client, channels, staff.message_actions),
     directory: directory.rows,
-    capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true, conversationFiles: true, privateDrafts: staff.private_drafts === true }
+    capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true, conversationFiles: true,
+      privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true }
   };
 }
 
@@ -232,9 +234,11 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
     return {...result, messages: await attachMetadata(client, result.messages)};
   }
   if (staff.message_actions && method === 'POST' && route === 'message-action') return handleMessageAction(client, staff, url, payload);
-  if (!['channel-info', 'messages', 'reaction', 'read', 'file', 'conversation-files'].includes(route)) throw invalid(404);
+  const channelWork = route === 'channel-work' && staff.channel_work;
+  if (!channelWork && !['channel-info', 'messages', 'reaction', 'read', 'file', 'conversation-files'].includes(route)) throw invalid(404);
   const channel = id(url.searchParams.get('channel'));
   await visibleChannel(client, channel);
+  if (channelWork) return channelWorkRequest(client, channel, method, url.searchParams, payload);
   if (route === 'conversation-files' && method === 'GET') return listConversationFiles(client, channel, url.searchParams, staff.message_actions);
   if (route === 'file' && method === 'GET') return downloadFile(client, channel, id(url.searchParams.get('id')), staff.message_actions);
   if (route === 'channel-info' && method === 'POST') return updateCase(client, channel, payload);
