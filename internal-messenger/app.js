@@ -9,8 +9,9 @@ async function api(route,data) {
   return payload;
 }
 function showLogin(message='') {
-  staff=null;channels=[];active=null;parent=null;selection++;
-  list.replaceChildren();replies.replaceChildren();byId('channels').replaceChildren();byId('direct').replaceChildren();
+  staff=null;channels=[];clearConversation();
+  byId('channels').replaceChildren();byId('direct').replaceChildren();byId('staff').textContent='';
+  document.querySelectorAll('.relo-option').forEach(n=>{n.hidden=true;});
   byId('workspace').hidden=true;byId('login').hidden=false;byId('login-error').textContent=message;
 }
 async function loginForm(message='') {
@@ -67,10 +68,27 @@ function paint(holder, rows, options) {
 }
 const route=(channel,p)=>'messages?channel='+encodeURIComponent(channel)+(p?'&parent='+encodeURIComponent(p):'');
 async function refresh({link=null}={}) {
-  if(!staff||!active||pending)return;
+  if(!staff||pending)return;
   pending=true;
-  const current=selection,c=active.id,p=parent;
+  const current=selection;
   try{
+    const roster=await api('channels');
+    if(current!==selection)return;
+    const previouslyActive=active;
+    if(staff.sessionMarker!==roster.staff.sessionMarker){
+      await loadWorkspace(roster);
+      return;
+    }
+    applyRoster(roster);
+    const authorized=channels.find(item=>item.id===previouslyActive?.id);
+    if(!authorized){
+      if(channels[0])select(channels[0]);
+      else emptyWorkspace();
+      return;
+    }
+    active=authorized;
+    byId('channel-title').textContent=active.name;
+    const c=active.id,p=parent;
     const data=await api(route(c));
     if(current!==selection)return;
     paint(list,data.messages,{withReplies:true});
@@ -79,7 +97,7 @@ async function refresh({link=null}={}) {
   } catch(error) {
     if(current!==selection)return;
     if(error.status===401||error.status===403){await loginForm(error.message);return;}
-    if(error.status===404){ active=null;parent=null;thread.hidden=true;resetList();await loadWorkspace();return; }
+    if(error.status===404){ clearConversation();await loadWorkspace();return; }
     list.prepend(textNode('p',error.message,'local-error'));
   } finally {
     pending=false;
@@ -87,6 +105,25 @@ async function refresh({link=null}={}) {
   }
 }
 function resetList(){delete list.dataset.signature;delete replies.dataset.signature;list.replaceChildren();replies.replaceChildren();}
+function clearConversation(){
+  active=null;parent=null;selection++;
+  thread.hidden=true;byId('channel-form').hidden=true;
+  byId('channel-title').textContent='대화';byId('thread-link').textContent='링크 복사';
+  resetList();
+  for(const form of forms){form.reset();form.querySelector('[role="alert"]').textContent='';}
+}
+function emptyWorkspace(){
+  clearConversation();labels();url();
+  list.append(textNode('p','배정된 채널이 없습니다.','info'));
+}
+function applyRoster(data){
+  const changed=JSON.stringify(channels)!==JSON.stringify(data.channels);
+  staff=data.staff;channels=data.channels;
+  byId('staff').textContent=staff.name;
+  document.querySelectorAll('.relo-option').forEach(n=>{n.hidden=!staff.canPostAsRelo;});
+  if(!staff.canPostAsRelo)for(const form of forms){form.elements.relo.checked=false;}
+  if(changed)labels();
+}
 function select(channel,{link=null}={}) {
   active=channel;parent=null;selection++;thread.hidden=true;resetList();
   for(const form of forms){form.reset();form.querySelector('[role="alert"]').textContent='';}
@@ -97,26 +134,27 @@ function openThread(message){
   if(!active)return;
   parent=message;selection++;thread.hidden=false;byId('reply-form').reset();url();void refresh();
 }
-async function loadWorkspace() {
-  const data=await api('channels');
-  staff=data.staff;channels=data.channels;
-  byId('staff').textContent=staff.name;byId('login').hidden=true;byId('workspace').hidden=false;
-  document.querySelectorAll('.relo-option').forEach(n=>{n.hidden=!staff.canPostAsRelo;});
+async function loadWorkspace(initial=null) {
+  const data=initial??await api('channels');
+  clearConversation();
+  applyRoster(data);
+  byId('login').hidden=true;byId('workspace').hidden=false;
   const query=new URL(location.href).searchParams;
   const desired=channels.find(x=>x.id===query.get('channel'))??channels[0];
   if(desired)select(desired,{link:query.get('thread')});
-  else {resetList();labels();byId('channel-title').textContent='대화';byId('channel-form').hidden=true;list.append(textNode('p','배정된 채널이 없습니다.','info'));}
+  else emptyWorkspace();
 }
 for(const form of forms)form.addEventListener('submit',async(e)=>{
   e.preventDefault(); const c=active?.id; const p=form===forms[1]?parent?.id:null;
   if(!c||(form===forms[1]&&!p))return;
+  const submittedUnder=selection;
   const errorEl=form.querySelector('[role="alert"]'),button=form.querySelector('button[type="submit"]');
   errorEl.textContent='';button.disabled=true;
   try{
     await api(route(c,p),{body:form.elements.body.value,author:form.elements.relo.checked?'relo':'staff'});
-    if(active?.id===c && (!p||parent?.id===p))form.reset();
+    if(selection===submittedUnder)form.reset();
     void refresh();
-  }catch(error){errorEl.textContent=error.message;}
+  }catch(error){if(selection===submittedUnder)errorEl.textContent=error.message;}
   finally{button.disabled=false;}
 });
 byId('thread-close').addEventListener('click',()=>{parent=null;selection++;thread.hidden=true;url();});
