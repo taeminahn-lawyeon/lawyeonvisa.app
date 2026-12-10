@@ -93,6 +93,20 @@ begin
   perform set_config(key,sb,true);
   insert into lawyeon_messenger.messages(channel_id,actor_id,display_author,body) values(room,b,'staff','ready after owner revocation');
   assert jsonb_array_length(lawyeon_messenger.list_workflows(room,0)->'runs')=3;
+  if to_regprocedure('lawyeon_messenger.deliver_due_messages()') is not null then
+    reset role;
+    update lawyeon_messenger.channel_members set can_post=true where channel_id=room and staff_id=a;
+    set local role lawyeon_messenger_runtime;
+    perform lawyeon_messenger.plan_delivery(request_key,'schedule',room,null,'ready scheduled',now()+interval '1 hour','[]'::jsonb);
+    reset role;
+    update lawyeon_messenger.delivery_queue set due_at=now()-interval '1 second' where channel_id=room and request_id=request_key;
+    perform set_config(key,'',true);
+    perform lawyeon_messenger.deliver_due_messages();
+    assert coalesce(current_setting(key,true),'')='','Scheduled dispatch must restore the worker identity';
+    perform set_config(key,sb,true);
+    set local role lawyeon_messenger_runtime;
+    assert jsonb_array_length(lawyeon_messenger.list_workflows(room,0)->'runs')=4,'A due, authorized staff post must trigger its message workflow';
+  end if;
   perform set_config(key,sc,true);
   begin
     perform lawyeon_messenger.list_workflows(room,0);

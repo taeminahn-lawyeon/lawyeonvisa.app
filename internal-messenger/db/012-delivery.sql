@@ -145,14 +145,20 @@ $$;
 create function lawyeon_messenger.deliver_due_messages() returns integer
 language plpgsql security definer set search_path='' as $$
 declare job lawyeon_messenger.delivery_queue%rowtype; sent uuid; delivered integer:=0;
+  bound_subject text; bound_email text;
+  prior_subject text:=coalesce(current_setting('lawyeon_messenger.google_subject',true),'');
+  prior_email text:=coalesce(current_setting('lawyeon_messenger.google_email',true),'');
 begin
+  if not pg_try_advisory_xact_lock(27412,1) then return 0;end if;
   for job in select q.* from lawyeon_messenger.delivery_queue q where q.kind='schedule'
      and q.state='pending' and q.due_at<=clock_timestamp() order by q.due_at,q.id limit 120 for update skip locked loop
-    perform 1 from lawyeon_messenger.staff s join lawyeon_messenger.channel_members cm on cm.staff_id=s.id
+    select s.google_subject,s.email into bound_subject,bound_email
+      from lawyeon_messenger.staff s join lawyeon_messenger.channel_members cm on cm.staff_id=s.id
       join lawyeon_messenger.channels c on c.id=cm.channel_id
-      where s.id=job.staff_id and s.enabled and s.id<>'626f7400-0000-4000-8000-000000000001'::uuid
+      where s.id=job.staff_id and s.enabled and nullif(s.google_subject,'') is not null
+        and s.id<>'626f7400-0000-4000-8000-000000000001'::uuid
         and cm.channel_id=job.channel_id and cm.can_post and (to_jsonb(c)->>'archived_at') is null
-      for share of s,cm,c;
+      for share of s,cm for no key update of c;
     if not found then
       update lawyeon_messenger.delivery_queue set state='unavailable',revision=revision+1 where id=job.id; continue;
     end if;
@@ -163,11 +169,22 @@ begin
         update lawyeon_messenger.delivery_queue set state='unavailable',revision=revision+1 where id=job.id; continue;
       end if;
     end if;
-    insert into lawyeon_messenger.messages(channel_id,parent_id,actor_id,display_author,body,request_id,attachment_only)
-      values(job.channel_id,job.message_id,job.staff_id,'staff',coalesce(nullif(btrim(job.body),''),'첨부파일'),job.id,btrim(job.body)='')
-      returning id into sent;
-    insert into lawyeon_messenger.message_files(channel_id,message_id,position,name,bytes)
-      select job.channel_id,sent,f.position,f.name,f.bytes from lawyeon_messenger.delivery_files f where f.job_id=job.id;
+    begin
+      perform set_config('lawyeon_messenger.google_subject',bound_subject,true);
+      perform set_config('lawyeon_messenger.google_email',bound_email,true);
+      if lawyeon_messenger.actor() is distinct from job.staff_id or not lawyeon_messenger.is_member(job.channel_id,true) then
+        raise exception using errcode='42501',message='Current posting authority required';end if;
+      insert into lawyeon_messenger.messages(channel_id,parent_id,actor_id,display_author,body,request_id,attachment_only)
+        values(job.channel_id,job.message_id,job.staff_id,'staff',coalesce(nullif(btrim(job.body),''),'첨부파일'),job.id,btrim(job.body)='')
+        returning id into sent;
+      insert into lawyeon_messenger.message_files(channel_id,message_id,position,name,bytes)
+        select job.channel_id,sent,f.position,f.name,f.bytes from lawyeon_messenger.delivery_files f where f.job_id=job.id;
+      perform set_config('lawyeon_messenger.google_subject',prior_subject,true);
+      perform set_config('lawyeon_messenger.google_email',prior_email,true);
+    exception when insufficient_privilege or foreign_key_violation or check_violation then
+      -- The exception block rolls back the scoped actor and any partial message/file/trigger writes.
+      update lawyeon_messenger.delivery_queue set state='unavailable',revision=revision+1 where id=job.id;continue;
+    end;
     delete from lawyeon_messenger.delivery_queue where id=job.id;
     delivered:=delivered+1;
   end loop;

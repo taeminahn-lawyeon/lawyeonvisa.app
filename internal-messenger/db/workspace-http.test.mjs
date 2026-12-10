@@ -191,6 +191,12 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.ok((await json(outsider,'channels')).channels.every(c => c.id !== privateCase && c.id !== direct));
   });
 
+  await t.test('work item HTTP permissions and multi-page results',{skip:schemaVersion < 16},async () => {
+    const {verifyWorkItemsHttp} = await import('./work-items.http.mjs');
+    const room = (await json(manager,'channels',{kind:'case',name:'Work items HTTP fixture',members:[colleague.id]})).id;
+    await verifyWorkItemsHttp({json,manager,teammate,outsider,room,otherRoom:direct});
+  });
+
   await t.test('the case hierarchy preserves room-specific membership', {skip:schemaVersion < 8}, async () => {
     const openCase = (session, name, members) => json(session, 'channels', {kind:'case', name, members});
     const parentId = async room => (await admin.query(

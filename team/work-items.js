@@ -91,6 +91,10 @@
     if(kind==='field')form.append(field('형식',type));
     if(kind==='view')form.append(field('상태',status),field('담당자',assignee),field('정렬',sort));
     const id=item?.id||crypto.randomUUID();let version=item?.version||0,pending=false;
+    function lock(value) {
+      pending=value;
+      for(const control of form.elements) control.disabled=value || (control===type && Boolean(item));
+    }
     const submit=el('button','primary','저장');submit.type='submit';
     const bar=tools(button('취소',()=>{if(!pending)void back();}),submit);
     if(item)bar.prepend(button('삭제',()=>confirmRemoval(),'channel-remove'));
@@ -100,7 +104,7 @@
       if(!isComment&&(!title.value.trim()||[...title.value.trim()].length>120)){err.textContent='이름은 1~120자로 입력해 주세요.';return;}
       if(hasContent&&([...content.value].length>(isComment?4000:20000)||isComment&&!content.value.trim())){err.textContent=isComment?'댓글은 1~4,000자로 입력해 주세요.':'문서 내용은 20,000자까지 입력할 수 있습니다.';return;}
       const settings=kind==='field'?{type:type.value}:kind==='view'?{status:status.value,sort:sort.value,assignee:assignee.value}:{};
-      pending=submit.disabled=true;err.textContent='';
+      lock(true);err.textContent='';
       try{
         const saved=await write(s,{action:'save',kind,id,version,title:isComment?'':title.value.trim(),body:hasContent?content.value:'',settings,
           list_id:item?.list_id||binding.list_id||null,task_id:item?.task_id||binding.task_id||null});
@@ -110,18 +114,18 @@
           submit.textContent='내 편집본 저장';return;}
         if(kind==='document')void documentView(s,id);else void back();
       }catch(e){error(s,v,err,e);}
-      finally{pending=submit.disabled=false;}
+      finally{lock(false);}
     });
     function confirmRemoval(){
       if(pending)return;
       const confirm=el('section','work-item-confirm'),action=button('삭제 확인',async()=>{
-        if(pending)return;pending=action.disabled=true;
+        if(pending)return;lock(true);
         try{
           const result=await write(s,{action:'remove',kind,id,version});if(!valid(s,v))return;
           if(result.conflict){version=result.version;err.textContent='항목이 변경됐습니다. 최신 내용을 확인한 후 삭제해 주세요.';
             comparison.replaceChildren(el('p','',result.title||''),formatted(result.body||''));confirm.remove();return;}
           void removed();
-        }catch(e){error(s,v,err,e);}finally{pending=action.disabled=false;}
+        }catch(e){error(s,v,err,e);}finally{lock(false);}
       },'message-delete-confirm');
       const note=kind==='list'?'목록과 이 목록의 보기·필드 값을 삭제합니다. 업무 원본은 유지됩니다.':kind==='field'?'필드와 입력된 값을 삭제합니다.':labels[kind]+'을(를) 삭제합니다.';
       confirm.append(el('p','',note),tools(button('계속 편집',()=>confirm.remove()),action));

@@ -6,7 +6,7 @@ declare
   sub_a text:='9711'||regexp_replace(gen_random_uuid()::text,'[^0-9]','','g');
   sub_b text:='9712'||regexp_replace(gen_random_uuid()::text,'[^0-9]','','g');
   setting text:='lawyeon_messenger.google_subject';
-  a uuid; b uuid; room uuid; root uuid; scheduled uuid; revoked uuid; reminder uuid; sent uuid;
+  a uuid; b uuid; room uuid; root uuid; scheduled uuid; revoked uuid; unbound uuid; reminder uuid; sent uuid;
   retry uuid:=gen_random_uuid(); due timestamptz:=clock_timestamp()+interval '1 day';
   file jsonb:='[{"name":"fixture.bin","data":"AH8AgA=="}]';
 begin
@@ -49,8 +49,10 @@ begin
   reset role;
   update lawyeon_messenger.channel_members set can_post=false where channel_id=room and staff_id=b;
   update lawyeon_messenger.delivery_queue set due_at=clock_timestamp()-interval '3 minutes' where id in(scheduled,revoked,reminder);
+  perform set_config(setting,'',true);perform set_config('lawyeon_messenger.google_email','worker-before-fixture@example.invalid',true);
   perform lawyeon_messenger.deliver_due_messages();
   perform lawyeon_messenger.deliver_due_messages();
+  assert current_setting(setting,true)='' and current_setting('lawyeon_messenger.google_email',true)='worker-before-fixture@example.invalid';
   select id into strict sent from lawyeon_messenger.messages where request_id=scheduled
      and actor_id=a and display_author='staff' and parent_id=root and attachment_only;
   assert exists(select 1 from lawyeon_messenger.message_files where message_id=sent and bytes=decode('AH8AgA==','base64'));
@@ -58,6 +60,14 @@ begin
   assert not exists(select 1 from lawyeon_messenger.messages where request_id=revoked);
   assert exists(select 1 from lawyeon_messenger.delivery_queue where id=revoked and state='unavailable');
   assert exists(select 1 from lawyeon_messenger.delivery_queue where id=reminder and kind='reminder');
+  update lawyeon_messenger.channel_members set can_post=true where channel_id=room and staff_id=b;
+  perform set_config(setting,sub_b,true);
+  unbound:=lawyeon_messenger.plan_delivery(gen_random_uuid(),'schedule',room,null,'Former identity',due,'[]');
+  update lawyeon_messenger.staff set google_subject=null where id=b;
+  update lawyeon_messenger.delivery_queue set due_at=clock_timestamp()-interval '1 minute' where id=unbound;
+  perform set_config(setting,'',true);perform lawyeon_messenger.deliver_due_messages();
+  assert exists(select 1 from lawyeon_messenger.delivery_queue where id=unbound and state='unavailable');
+  assert not exists(select 1 from lawyeon_messenger.messages where request_id=unbound);
   set local role lawyeon_messenger_runtime;
   perform set_config(setting,sub_a,true);
   perform lawyeon_messenger.change_delivery(reminder,2,'cancel',null,null);

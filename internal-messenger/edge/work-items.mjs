@@ -2,15 +2,16 @@ const schema = 'lawyeon_messenger';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const kinds = new Set(['document','list','view','field','comment']);
 const fail = (status=400) => Object.assign(new Error('Invalid work item request'),{status});
-function id(value) { if (typeof value!=='string' || !uuid.test(value)) throw fail(); return value; }
+function id(value) { if (typeof value!=='string' || !uuid.test(value)) throw fail(); return value.toLowerCase(); }
 function optionalId(value) { return value == null || value === '' ? null : id(value); }
 function revision(value) { if (!Number.isSafeInteger(value) || value<0) throw fail(); return value; }
 function bounded(value,max) { if (typeof value!=='string' || [...value].length>max) throw fail(); return value; }
 function page(params, isText=false) {
   const after=params.get('after'), afterId=params.get('after_id');
   if (after === null && afterId===null) return [null,null];
-  if (after===null || [...after].length>(isText?250:40) || !uuid.test(afterId||'')) throw fail();
-  if (!isText && (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(after) || !Number.isFinite(Date.parse(after)))) throw fail();
+  if (after===null || [...after].length>(isText?1000:40) || !uuid.test(afterId||'')) throw fail();
+  if (!isText && (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(after) ||
+    !Number.isFinite(Date.parse(after)) || new Date(after).toISOString().slice(0,23)!==after.slice(0,23))) throw fail();
   return [after, afterId];
 }
 function slicePage(rows,key) {
@@ -22,7 +23,7 @@ const stamp = col => `to_char(${col} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS
 async function definition(client,channel,kind,entryId) {
   const {rows}=await client.query(`select * from ${schema}.work_entries where channel_id=$1 and kind=$2 and id=$3`,[channel,kind,id(entryId)]);
   if (!rows.length) throw fail(404);
-  return rows[0];
+  return {...rows[0],version:Number(rows[0].version)};
 }
 async function taskTable(client,staff,channel,params) {
   const list=optionalId(params.get('list')),view=optionalId(params.get('saved'));
