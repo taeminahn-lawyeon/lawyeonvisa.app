@@ -1,7 +1,8 @@
 (() => {
   'use strict';
   const byId = id => document.getElementById(id);
-  let app, enabled = false, openMenu = null;
+  let app, enabled = false, openMenu = null, editor = null;
+  const messages = new WeakMap();
   function node(tag, className, text) {
     const result = document.createElement(tag);
     if (className) result.className = className;
@@ -23,13 +24,20 @@
   }
   function setEnabled(value) {
     enabled = value === true;
-    if (!enabled) dismiss();
+    if (!enabled) {
+      dismiss();
+      if (editor) endEdit(false);
+    }
     if (byId('saved-open')) byId('saved-open').hidden = !enabled;
     if (byId('pins-open')) byId('pins-open').hidden = !enabled || !app?.getChannel();
   }
   function clear() { dismiss(); setEnabled(false); }
   function current(ctx) {
     return enabled && app.getSession() === ctx.session && app.getChannel()?.id === ctx.channel.id;
+  }
+  function canEdit(ctx) {
+    return ctx && current(ctx) && ctx.row.is_own && !ctx.row.deleted_at &&
+      Number.isInteger(ctx.row.revision) && app.getChannel().can_post !== false;
   }
   function feedback(err) {
     return err.status === 409 ? '다른 곳에서 메시지가 변경되었습니다. 최신 내용을 확인한 뒤 다시 시도해 주세요.' : err.message;
@@ -58,49 +66,123 @@
       messageId: ctx.row.id, action, ...payload
     });
   }
-  function editOrDelete(ctx, action) {
-    const edit = action === 'edit';
-    const modal = app.beginDialog(edit ? '메시지 수정' : '메시지를 삭제하시겠습니까?');
-    const form = node('form', 'message-change-form');
-    let input;
-    if (edit) {
-      input = node('textarea', 'message-edit-input');
-      input.maxLength = 12000; input.rows = 5;
-      input.value = ctx.row.attachment_only ? '' : ctx.row.body;
-      input.setAttribute('aria-label', '수정할 메시지');
-      form.append(input);
-    } else {
-      form.append(node('p', 'delete-message-note', '본문과 첨부파일은 대화에서 사라지고 기존 스레드 답글은 보존됩니다.'));
+  function editingId(holder) {
+    return editor && holder.contains(editor.form) ? editor.ctx.row.id : null;
+  }
+  function endEdit(restoreFocus = true) {
+    if (!editor) return;
+    const { ctx, holder, article, form } = editor;
+    editor = null;
+    article.classList.remove('is-editing');
+    form.remove();
+    if (!current(ctx) || !article.isConnected) return;
+    app.refreshView?.(holder.id);
+    if (restoreFocus) {
+      const restored = [...holder.querySelectorAll('article')].find(el => el.dataset.messageId === ctx.row.id);
+      (restored?.querySelector('.message-more') || restored || holder).focus({preventScroll:true});
     }
+  }
+  function editMessage(article) {
+    const ctx = article && messages.get(article.querySelector('.message-meta'));
+    if (!canEdit(ctx)) return false;
+    dismiss();
+    if (editor?.form.isConnected) {
+      editor.input.focus();
+      if (editor.article !== article) app.notify('먼저 수정 중인 메시지를 저장하거나 취소해 주세요.');
+      return true;
+    }
+    const holder = article.closest('.message-list');
+    const body = article.querySelector('.message-body');
+    if (!holder || !body) return false;
+    const form = node('form', 'message-inline-editor');
+    const input = node('textarea', 'message-edit-input');
+    input.maxLength = 12000;
+    input.value = ctx.row.attachment_only ? '' : ctx.row.body;
+    input.rows = Math.min(8, Math.max(2, input.value.split('\n').length));
+    input.setAttribute('aria-label', '수정할 메시지');
     const error = node('p', 'dialog-error');
     error.setAttribute('role', 'alert');
     const footer = node('div', 'message-action-footer');
-    const submit = node('button', edit ? 'primary' : 'message-delete-confirm', edit ? '저장' : '삭제');
+    const cancel = control('취소', () => endEdit(), 'secondary');
+    const submit = node('button', 'primary', '저장');
     submit.type = 'submit';
-    footer.append(control('취소', () => app.closeDialog(), 'secondary'), submit);
-    form.append(error, footer); modal.body.append(form);
-    if (edit) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
-    else footer.firstElementChild.focus();
+    footer.append(cancel, submit);
+    form.append(input, error, footer); body.after(form);
+    article.classList.add('is-editing');
+    editor = { ctx, input, article, form, holder };
+    input.focus(); input.setSelectionRange(input.value.length, input.value.length);
+    let composing = false;
+    input.addEventListener('compositionstart', () => { composing = true; });
+    input.addEventListener('compositionend', () => { composing = false; });
+    form.addEventListener('keydown', event => {
+      if (composing || event.isComposing || event.keyCode === 229) {
+        if (event.key === 'Escape') event.stopPropagation();
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!submit.disabled) endEdit();
+      } else if (event.target === input && event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        if (!submit.disabled) form.requestSubmit(submit);
+      }
+    });
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (submit.disabled) return;
-      error.textContent = '';
-      const data = {revision: ctx.row.revision};
-      if (edit) {
-        data.body = input.value.trim();
-        if (!data.body && !ctx.row.attachments?.length && !ctx.row.files?.length && !ctx.row.attachment_only) {
-          error.textContent = '메시지를 입력해 주세요.'; input.focus(); return;
-        }
+      if (submit.disabled || !canEdit(ctx) || editor?.form !== form) return;
+      const text = input.value.trim();
+      if (!text && !ctx.row.attachments?.length && !ctx.row.attachment_only) {
+        error.textContent = '메시지를 입력해 주세요.'; input.focus(); return;
       }
-      submit.disabled = true;
+      if (text === (ctx.row.attachment_only ? '' : ctx.row.body)) { endEdit(); return; }
+      error.textContent = '';
+      submit.disabled = cancel.disabled = input.readOnly = true;
       try {
-        await change(ctx, action, data);
-        if (!modal.current() || !current(ctx)) return;
-        app.closeDialog(); app.notify(edit ? '메시지를 수정했습니다.' : '메시지를 삭제했습니다.');
-        void app.sync();
+        await change(ctx, 'edit', {body: text, revision: ctx.row.revision});
+        if (!current(ctx)) return;
+        app.messageChanged?.(ctx.row.id, ctx.row.revision, {body:text, attachment_only:!text});
+        if (editor?.form === form) endEdit();
+        app.notify('메시지를 수정했습니다.'); void app.sync();
+      } catch (err) {
+        if (editor?.form === form && current(ctx) && !app.authError(err)) error.textContent = feedback(err);
+      } finally { submit.disabled = cancel.disabled = input.readOnly = false; }
+    });
+    return true;
+  }
+  function confirmDelete(ctx) {
+    if (!canEdit(ctx)) return;
+    ctx.trigger.focus({preventScroll:true});
+    const modal = app.beginDialog('메시지를 삭제하시겠습니까?');
+    const form = node('form', 'message-change-form');
+    const preview = node('blockquote', 'delete-message-preview');
+    preview.setAttribute('aria-label', '삭제할 메시지');
+    if (!ctx.row.attachment_only && ctx.row.body) preview.append(node('p', '', ctx.row.body));
+    for (const file of ctx.row.attachments || []) preview.append(node('p', 'delete-file-name', file.name));
+    const note = node('p', 'delete-message-note', '삭제하면 본문과 첨부파일을 볼 수 없습니다. 기존 스레드 답글은 유지됩니다.');
+    const error = node('p', 'dialog-error');
+    error.setAttribute('role', 'alert');
+    const footer = node('div', 'message-action-footer');
+    const cancel = control('취소', () => app.closeDialog(), 'secondary');
+    const submit = node('button', 'message-delete-confirm', '삭제');
+    submit.type = 'submit'; footer.append(cancel, submit);
+    form.append(preview, note, error, footer); modal.body.append(form);
+    cancel.focus();
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled || !canEdit(ctx)) return;
+      submit.disabled = cancel.disabled = true;
+      error.textContent = '';
+      try {
+        await change(ctx, 'delete', {revision: ctx.row.revision});
+        if (!current(ctx)) return;
+        if (modal.current()) app.closeDialog();
+        app.messageChanged?.(ctx.row.id, ctx.row.revision, {deleted_at: new Date().toISOString()});
+        app.notify('메시지를 삭제했습니다.'); void app.sync();
       } catch (err) {
         if (modal.current() && current(ctx) && !app.authError(err)) error.textContent = feedback(err);
-      } finally { submit.disabled = false; }
+      } finally {
+        submit.disabled = cancel.disabled = false;
+      }
     });
   }
   async function toggle(ctx, action, active) {
@@ -118,41 +200,49 @@
     if (row.pinned) meta.append(node('span', 'message-marker', '고정됨'));
     if (row.saved) meta.append(node('span', 'message-marker', '저장됨'));
     const bar = node('span', 'message-actions');
-    const trigger = control('···', open, 'message-more');
-    trigger.title = '메시지 작업'; trigger.setAttribute('aria-label', '메시지 작업');
+    const trigger = control('⋯', open, 'message-more');
+    const ctx = {row, channel, session: app.getSession(), trigger, open};
+    messages.set(meta, ctx);
+    if (canEdit(ctx)) bar.classList.add('is-own');
+    trigger.title = canEdit(ctx) ? '메시지 수정·삭제 및 추가 작업' : '메시지 작업';
+    trigger.setAttribute('aria-label', '메시지 작업');
     trigger.setAttribute('aria-haspopup', 'menu'); trigger.setAttribute('aria-expanded', 'false');
     bar.append(trigger); meta.append(bar);
-    function open() {
-      if (openMenu?.trigger === trigger) { dismiss(); return; }
+    function open(event) {
+      if (openMenu?.trigger === trigger && event?.type !== 'contextmenu') { dismiss(true); return; }
       dismiss();
-      const ctx = {row, channel, session: app.getSession()};
       const menu = node('span', 'message-menu');
       menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', '메시지 작업');
-      function item(label, callback, danger = false) {
-        const btn = control(label, () => { dismiss(); callback(); });
+      function item(label, callback, key, danger = false) {
+        const btn = control(label, () => { dismiss(true); callback(); });
         btn.setAttribute('role', 'menuitem');
+        if (key) {
+          const shortcut = node('kbd', '', key);
+          shortcut.setAttribute('aria-hidden', 'true'); btn.append(shortcut);
+          btn.setAttribute('aria-keyshortcuts', key);
+        }
         if (danger) btn.classList.add('is-danger');
         menu.append(btn);
       }
+      const article = trigger.closest('article');
+      if (canEdit(ctx)) item('메시지 수정', () => editMessage(article), 'E');
       item('메시지 링크 복사', () => copyLink(row, channel));
       if (enabled && Number.isInteger(row.revision)) {
         item(row.saved ? '저장 취소' : '나중을 위해 저장', () => toggle(ctx, 'save', !row.saved));
         if (channel.can_post !== false) {
           item(row.pinned ? '고정 해제' : '대화에 고정', () => toggle(ctx, 'pin', !row.pinned));
-          if (row.is_own) {
-            item('메시지 수정', () => editOrDelete(ctx, 'edit'));
-            item('메시지 삭제', () => editOrDelete(ctx, 'delete'), true);
-          }
+          if (canEdit(ctx)) item('메시지 삭제', () => confirmDelete(ctx), 'Delete', true);
         }
       }
-      bar.append(menu); trigger.setAttribute('aria-expanded', 'true');
-      const scrollArea = bar.closest('.message-list')?.getBoundingClientRect();
-      const visibleBottom = Math.min(innerHeight, scrollArea?.bottom ?? innerHeight);
-      const spaceAbove = bar.getBoundingClientRect().top - (scrollArea?.top ?? 0);
-      if (menu.getBoundingClientRect().bottom > visibleBottom - 8 && spaceAbove > menu.offsetHeight) {
-        menu.classList.add('opens-up');
-      }
-      openMenu = { trigger, menu };
+      document.body.append(menu); trigger.setAttribute('aria-expanded', 'true');
+      const rect = trigger.getBoundingClientRect();
+      const pointer = event?.type === 'contextmenu' && (event.clientX !== 0 || event.clientY !== 0);
+      const x = pointer ? event.clientX : rect.right - menu.offsetWidth;
+      const below = pointer ? event.clientY : rect.bottom + 4;
+      const above = (pointer ? event.clientY : rect.top - 4) - menu.offsetHeight;
+      menu.style.left = Math.max(6, Math.min(x, document.documentElement.clientWidth - menu.offsetWidth - 6)) + 'px';
+      menu.style.top = Math.max(6, below + menu.offsetHeight <= innerHeight - 6 ? below : above) + 'px';
+      openMenu = { trigger, menu, ctx, article };
       menu.firstElementChild.focus({preventScroll:true});
     }
   }
@@ -193,11 +283,36 @@
     byId('pins-open')?.addEventListener('click', () => list('pins'));
     byId('saved-open')?.addEventListener('click', () => list('saved'));
     document.addEventListener('click', e => {
-      if (openMenu && !openMenu.trigger.parentElement?.contains(e.target)) dismiss();
+      if (openMenu && !openMenu.menu.contains(e.target) && !openMenu.trigger.contains(e.target)) dismiss();
     });
+    document.addEventListener('contextmenu', e => {
+      if (e.defaultPrevented || e.shiftKey || e.target.closest?.('a, button, input, textarea, select, [contenteditable="true"]') ||
+          window.getSelection()?.isCollapsed === false) return;
+      const article = e.target.closest?.('article.message');
+      const ctx = article && messages.get(article.querySelector('.message-meta'));
+      if (ctx) { e.preventDefault(); ctx.open(e); }
+    });
+    document.addEventListener('scroll', e => {
+      if (openMenu && !openMenu.menu.contains(e.target)) dismiss();
+    }, true);
+    window.addEventListener('resize', () => dismiss());
     document.addEventListener('keydown', e => {
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+      if (openMenu && !openMenu.trigger.isConnected) { dismiss(); return; }
+      const article = openMenu?.menu.contains(e.target) ? openMenu.article : e.target.closest?.('article.message');
+      if (article && (e.target === article || openMenu?.menu.contains(e.target)) &&
+          !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.repeat) {
+        const ctx = messages.get(article.querySelector('.message-meta'));
+        if (canEdit(ctx) && (e.key.toLowerCase() === 'e' || e.key === 'Delete' || e.key === 'Backspace')) {
+          e.preventDefault(); dismiss();
+          if (e.key.toLowerCase() === 'e') editMessage(article);
+          else confirmDelete(ctx);
+          return;
+        }
+      }
       if (!openMenu) return;
       if (e.key === 'Escape') { e.preventDefault(); dismiss(true); return; }
+      if (e.key === 'Tab') { dismiss(true); return; }
       if (!openMenu.menu.contains(e.target) || !['ArrowUp','ArrowDown','Home','End'].includes(e.key)) return;
       const options = Array.from(openMenu.menu.children);
       const index = options.indexOf(e.target);
@@ -206,5 +321,5 @@
       e.preventDefault(); options[next].focus();
     }, true);
   }
-  window.MessengerActions = { init, attach, setEnabled, clear };
+  window.MessengerActions = { init, attach, setEnabled, clear, editMessage, editingId };
 })();

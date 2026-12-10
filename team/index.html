@@ -7,15 +7,16 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; connect-src https://gqistzsergddnpcvuzba.supabase.co https://accounts.google.com; img-src 'self' data:; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' https://accounts.google.com/gsi/client; font-src 'self'; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; connect-src https://gqistzsergddnpcvuzba.supabase.co https://accounts.google.com; img-src 'self' data:; form-action 'none';">
   <title>로연 팀 메신저 · 출입국이민법센터</title>
   <link rel="icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/team/app.css?v=20261210-4">
-  <link rel="stylesheet" href="/team/message-actions.css?v=20261210-4">
+  <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/team/app.css?v=20261210-5">
+  <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
   <script src="https://accounts.google.com/gsi/client" defer></script>
   <script src="/team/social.js?v=20261210-2" defer></script>
-  <script src="/team/message-actions.js?v=20261210-3" defer></script>
-  <script src="/team/app.js?v=20261210-3" defer></script>
+  <script src="/team/message-actions.js?v=20261210-5" defer></script>
+  <script src="/team/app.js?v=20261210-5" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -36,7 +37,7 @@
   <section id="login" class="sign-in" aria-labelledby="login-title">
     <div class="login-card">
       <div class="brand-panel">
-        <div class="login-wordmark"><span class="brand-mark" aria-hidden="true"></span><span>LAWYEON</span></div>
+        <img class="brand-mark" src="/favicon.png" alt="법무법인 로연">
         <div class="brand-art" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         <div class="brand-caption">법무법인 로연<br><strong>출입국이민법센터</strong></div>
       </div>
@@ -58,7 +59,7 @@
     </header>
     <nav class="rail" aria-label="채널 및 개인 메시지">
       <div class="rail-brand">
-        <span class="brand-mark" aria-hidden="true"></span>
+        <img class="brand-mark" src="/favicon.png" alt="">
         <div><strong>로연 팀 메신저</strong><span>출입국이민법센터</span></div>
         <button type="button" class="icon-button mobile-only" id="nav-close" aria-label="채널 목록 닫기"><svg class="icon"><use href="#i-close"/></svg></button>
       </div>
@@ -73,10 +74,39 @@
           <div class="section-header"><h2 id="announcements-label">공지 채널</h2></div>
           <ul class="rail-list" id="announcements"></ul>
         </section>
-        <section class="rail-section" aria-labelledby="channels-label">
-          <div class="section-header"><h2 id="channels-label">사건 채널</h2><button type="button" id="new-channel" class="create-channel" aria-label="채널 만들기"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>채널 만들기</span></button></div>
-          <p id="channel-availability" class="rail-note" hidden></p>
-          <ul class="rail-list" id="channels"></ul>
+        <section class="rail-section" aria-labelledby="center-label" hidden>
+          <details class="rail-group" open>
+            <summary><h2 id="center-label">센터 업무</h2></summary>
+            <ul class="rail-list" id="center-channels"></ul>
+          </details>
+        </section>
+        <section class="rail-section case-tree" aria-labelledby="case-parent-label">
+          <div class="case-parent-heading">
+            <button type="button" id="case-tree-toggle" class="icon-button" aria-label="사건 관리 하위 채널" aria-controls="case-children" aria-expanded="true"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+            <h2 id="case-parent-label"><button type="button" id="case-parent-open" class="nav-item" disabled><span class="nav-name">사건 관리</span><span id="case-parent-unread" class="unread-count" hidden></span></button></h2>
+          </div>
+          <div id="case-children" class="case-children">
+            <section class="rail-case-group" aria-labelledby="channels-label">
+              <details class="rail-group" open>
+                <summary><h3 id="channels-label">진행 사건</h3></summary>
+                <p id="channel-availability" class="rail-note" hidden></p>
+                <ul class="rail-list" id="channels"></ul>
+              </details>
+              <button type="button" id="new-channel" class="create-channel" aria-label="채널 만들기"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>채널 만들기</span></button>
+            </section>
+            <section aria-labelledby="closed-label" hidden>
+              <details class="rail-group" open>
+                <summary><h3 id="closed-label">종결 사건</h3></summary>
+                <ul class="rail-list" id="closed-channels"></ul>
+              </details>
+            </section>
+          </div>
+        </section>
+        <section class="rail-section" aria-labelledby="other-label" hidden>
+          <details class="rail-group" open>
+            <summary><h2 id="other-label">기타 채널</h2></summary>
+            <ul class="rail-list" id="other-channels"></ul>
+          </details>
         </section>
         <section class="rail-section" aria-labelledby="dm-label">
           <div class="section-header"><h2 id="dm-label">개인 메시지</h2><button type="button" id="new-direct" class="icon-button" title="개인 메시지 시작" aria-label="개인 메시지 시작"><svg class="icon"><use href="#i-plus"/></svg></button></div>

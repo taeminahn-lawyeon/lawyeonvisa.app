@@ -17,6 +17,7 @@
   let fullWorkspace = false;
   let fileLimits = null;
   let messageActionsEnabled = false;
+  let conversationFilesEnabled = false;
   let timeline = null, discussion = null, polling = false, dialogVersion = 0;
   let openTarget = null, navigationTicket = 0;
 
@@ -68,12 +69,14 @@
   function clearPrivateState() {
     window.MessengerSocial?.dismiss();
     window.MessengerActions?.clear();
+    window.ConversationTabs?.setContext(null, null, false, false);
     fullWorkspace = false;
     fileLimits = null;
     messageActionsEnabled = false;
+    conversationFilesEnabled = false;
     staff = active = threadId = timeline = discussion = null;
     channels = []; directory = []; drafts.clear(); fileDrafts.clear(); deliveries.clear(); readMessages.clear();
-    for (const id of ['announcements', 'channels', 'direct', 'messages', 'replies', 'staff', 'staff-avatar', 'channel-title', 'channel-subtitle', 'toast']) {
+    for (const id of ['announcements', 'center-channels', 'channels', 'closed-channels', 'other-channels', 'direct', 'messages', 'replies', 'staff', 'staff-avatar', 'channel-title', 'channel-subtitle', 'toast']) {
       $(id)?.replaceChildren();
     }
     closeDialog();
@@ -169,14 +172,41 @@
     node.dataset.tone = isRelo ? 'relo' : String(Array.from(name || '').reduce((n, c) => n + c.codePointAt(0), 0) % 6);
     return node;
   }
+  function caseParentChannel() {
+    return channels.find(channel => channel.kind === 'case' && channel.name === '사건 관리' && !channel.parent_id);
+  }
   function renderSidebar() {
-    for (const [id, kind] of [['announcements', 'announcement'], ['channels', 'case'], ['direct', 'direct']]) {
-      const rows = channels.filter(c => c.kind === kind);
-      const direct = kind === 'direct';
-      if (kind === 'announcement') $('announcements-section').hidden = !rows.length;
+    const centerNames = ['문의·수임', '센터 회의', '웹사이트·마케팅', '회계·정산'];
+    const caseParent = caseParentChannel();
+    const parentButton = $('case-parent-open');
+    parentButton.disabled = !caseParent;
+    parentButton.setAttribute('aria-current', String(Boolean(caseParent && active?.id === caseParent.id)));
+    const parentUnread = $('case-parent-unread');
+    const unread = caseParent?.unread || 0;
+    parentUnread.hidden = !unread;
+    parentUnread.textContent = unread > 99 ? '99+' : String(unread);
+    parentUnread.setAttribute('aria-label', '읽지 않은 메시지 ' + unread + '개');
+    const groups = { announcements: [], 'center-channels': [], channels: [], 'closed-channels': [], 'other-channels': [], direct: [] };
+    for (const channel of channels) {
+      if (channel.id === caseParent?.id) continue;
+      if (channel.kind === 'direct') groups.direct.push(channel);
+      else if (channel.kind === 'announcement') groups.announcements.push(channel);
+      else if (channel.kind === 'case') {
+        if (!channel.parent_id && centerNames.includes(channel.name)) groups['center-channels'].push(channel);
+        else if (!channel.parent_id && channel.name === '메신저 기능 확인') groups['other-channels'].push(channel);
+        else if (channel.status === '종결') groups['closed-channels'].push(channel);
+        else groups.channels.push(channel);
+      }
+    }
+    groups['center-channels'].sort((a, b) => centerNames.indexOf(a.name) - centerNames.indexOf(b.name));
+    const byName = new Intl.Collator('ko', { numeric: true }).compare;
+    for (const rows of [groups.channels, groups['closed-channels']]) rows.sort((a, b) => byName(a.name, b.name));
+    for (const [id, rows] of Object.entries(groups)) {
+      const direct = id === 'direct';
       const items = rows.map(c => {
         const li = el('li');
         const control = button('', 'nav-item', () => select(c));
+        control.title = c.name;
         if (c.id === active?.id) control.setAttribute('aria-current', 'true');
         const symbol = direct ? avatar(c.name, false, 'nav-symbol nav-avatar') : el('span', 'nav-symbol', '#');
         symbol.setAttribute('aria-hidden', 'true');
@@ -195,12 +225,14 @@
         for (const person of directory.filter(p => p.id !== staff.id && !known.has(p.id))) {
           const item = el('li');
           const control = button('', 'nav-item', () => startDirect(person));
+          control.title = person.name;
           control.append(avatar(person.name, false, 'nav-symbol nav-avatar'), el('span', 'nav-name', person.name));
           item.append(control); items.push(item);
         }
       }
-      $(id).replaceChildren(...items);
-      if (kind === 'direct') $(id).closest('section').hidden = !fullWorkspace && !items.length;
+      const list = $(id);
+      list.replaceChildren(...items);
+      list.closest('section').hidden = !items.length && id !== 'channels' && !(direct && fullWorkspace);
     }
   }
   function applyRoster(roster) {
@@ -215,7 +247,10 @@
     const filesChanged = JSON.stringify(fileLimits) !== JSON.stringify(nextLimits);
     fileLimits = nextLimits;
     if (!fileLimits) fileDrafts.clear();
-    messageActionsEnabled = roster.capabilities?.messageActions === true;
+    const nextMessageActions = roster.capabilities?.messageActions === true;
+    const actionsChanged = messageActionsEnabled !== nextMessageActions;
+    messageActionsEnabled = nextMessageActions;
+    conversationFilesEnabled = roster.capabilities?.conversationFiles === true;
     window.MessengerActions?.setEnabled(messageActionsEnabled);
     const changed = switched || JSON.stringify([channels, directory]) !== JSON.stringify([roster.channels, roster.directory || []]);
     if (switched) {
@@ -245,7 +280,7 @@
       }
       active = updated;
       updateHeader();
-      if (switched || filesChanged) {
+      if (switched || filesChanged || actionsChanged) {
         for (const view of [timeline, discussion]) if (view?.ready) renderView(view);
       }
     }
@@ -254,6 +289,7 @@
   }
   function updateHeader() {
     window.MessengerActions?.setEnabled(messageActionsEnabled);
+    window.ConversationTabs?.setContext(active, staff?.sessionMarker, conversationFilesEnabled, messageActionsEnabled);
     $('channel-title').textContent = active?.name || '업무 대화';
     $('channel-symbol').textContent = active?.kind === 'direct' ? initial(active.name) : '#';
     const count = active?.members?.length;
@@ -296,22 +332,28 @@
     form.querySelector('[type=submit]').disabled = !key || Boolean(deliveries.get(key)?.sending) ||
       (!form.elements.body.value.trim() && !(fileLimits && fileDrafts.get(key)?.length));
   }
+  function updateFileStatus(form) {
+    const key = draftKey(form), count = fileDrafts.get(key)?.length;
+    form.querySelector('.upload-status').textContent = form.classList.contains('is-file-drop') ? '여기에 놓아 첨부' :
+      count ? (deliveries.get(key)?.sending ? '파일 전송 중…' : '파일 ' + count + '개 첨부') : '';
+  }
   function renderFiles(form) {
     const key = draftKey(form), files = fileDrafts.get(key) || [];
     const pending = Boolean(deliveries.get(key)?.sending);
     const picker = form.querySelector('.attach-button'), list = form.querySelector('.attachment-drafts');
-    picker.disabled = !fileLimits || !key || pending;
-    picker.title = fileLimits ? '파일 선택 · 최대 ' + fileLimits.max_files + '개, 합계 ' + fileSize(fileLimits.max_total_bytes) : '운영 서버 적용 후 파일을 첨부할 수 있습니다.';
-    const status = form.querySelector('.upload-status');
-    status.textContent = files.length && pending ? '파일 전송 중…' : '';
+    picker.disabled = !fileLimits || !key || pending || active?.can_post === false;
+    if (picker.disabled) form.classList.remove('is-file-drop');
+    picker.title = fileLimits ? '파일 선택, 끌어 놓기 또는 붙여넣기 · 최대 ' + fileLimits.max_files + '개, 합계 ' + fileSize(fileLimits.max_total_bytes) : '운영 서버 적용 후 파일을 첨부할 수 있습니다.';
+    updateFileStatus(form);
     list.hidden = !files.length;
-    list.replaceChildren(...files.map(file => {
+    list.replaceChildren(...files.map((file, index) => {
       const item = el('li', 'draft-file');
       const label = el('span', 'file-name', file.name); label.title = file.name;
       const remove = button('×', 'file-remove', () => {
         if (draftKey(form) !== key || deliveries.get(key)?.sending) return;
-        const updated = files.filter(other => other !== file);
+        const updated = files.filter((_, position) => position !== index);
         if (updated.length) fileDrafts.set(key, updated); else fileDrafts.delete(key);
+        form.querySelector('[role=alert]').textContent = '';
         renderFiles(form);
       });
       remove.disabled = pending;
@@ -321,13 +363,16 @@
     updateSubmit(form);
   }
   function chooseFiles(form) {
-    const key = draftKey(form), picker = form.elements.files;
+    const picker = form.elements.files;
     const chosen = [...picker.files];
     const intendedDraft = picker.dataset.draft, intendedSession = picker.dataset.session;
     delete picker.dataset.draft; delete picker.dataset.session;
     picker.value = '';
-    if (!chosen.length || !fileLimits || !key || active?.can_post === false || deliveries.get(key)?.sending ||
-        intendedDraft !== key || intendedSession !== staff?.sessionMarker) return;
+    if (intendedDraft === draftKey(form) && intendedSession === staff?.sessionMarker) stageFiles(form, chosen);
+  }
+  function stageFiles(form, chosen) {
+    const key = draftKey(form);
+    if (!chosen.length || !fileLimits || !staff || !key || active?.can_post === false || deliveries.get(key)?.sending) return;
     const files = [...(fileDrafts.get(key) || []), ...chosen];
     const error = form.querySelector('[role=alert]');
     if (files.length > fileLimits.max_files) error.textContent = '파일은 한 번에 ' + fileLimits.max_files + '개까지 첨부할 수 있습니다.';
@@ -341,6 +386,68 @@
     else {
       fileDrafts.set(key, files); error.textContent = ''; renderFiles(form);
     }
+  }
+  function transferredFiles(data) {
+    if (!data) return [];
+    if (data.files?.length) return Array.from(data.files);
+    return Array.from(data.items || []).filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(Boolean);
+  }
+  function bindFileTransfer(form) {
+    const editor = form.elements.body, attach = form.querySelector('.attach-button');
+    let drag;
+    const isFileDrag = data => data && (Array.from(data.types).includes('Files') ||
+      Array.from(data.items || []).some(item => item.kind === 'file'));
+    const matches = () => drag && drag.key === draftKey(form) && drag.session === staff?.sessionMarker;
+    function highlight(on) {
+      if (form.classList.contains('is-file-drop') === on) return;
+      form.classList.toggle('is-file-drop', on);
+      updateFileStatus(form);
+    }
+    function dragOver(event) {
+      if (!isFileDrag(event.dataTransfer)) return;
+      event.preventDefault();
+      if (!drag) drag = {key:draftKey(form), session:staff?.sessionMarker};
+      const accepted = matches() && !attach.disabled;
+      event.dataTransfer.dropEffect = accepted ? 'copy' : 'none';
+      highlight(accepted);
+    }
+    form.addEventListener('dragenter', dragOver);
+    form.addEventListener('dragover', dragOver);
+    form.addEventListener('dragleave', event => {
+      if (form.contains(event.relatedTarget)) return;
+      drag = null; highlight(false);
+    });
+    form.addEventListener('drop', event => {
+      const data = event.dataTransfer;
+      if (!isFileDrag(data)) return;
+      event.preventDefault();
+      const accepted = (!drag || matches()) && !attach.disabled;
+      drag = null; highlight(false);
+      if (!accepted) return;
+      if (Array.from(data.items || []).some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
+        form.querySelector('[role=alert]').textContent = '폴더 안에서 첨부할 파일을 선택해 주세요.'; return;
+      }
+      stageFiles(form, transferredFiles(data));
+    });
+    editor.addEventListener('paste', event => {
+      if (event.defaultPrevented || attach.disabled) return;
+      const data = event.clipboardData;
+      const files = transferredFiles(data);
+      if (!files.length) return;
+      if (!Array.from(data.types).includes('text/plain')) event.preventDefault();
+      const extensions = {'image/png':'png', 'image/jpeg':'jpg', 'image/gif':'gif', 'image/webp':'webp', 'image/bmp':'bmp', 'image/tiff':'tiff'};
+      const usedNames = new Set([...(fileDrafts.get(draftKey(form)) || []), ...files].map(file => file.name));
+      const named = files.map(file => {
+        if (file.name) return file;
+        const ext = extensions[file.type];
+        const prefix = ext ? '붙여넣은 이미지-' : '붙여넣은 파일-';
+        let number = 0, name;
+        do { name = prefix + (++number) + (ext ? '.' + ext : ''); } while (usedNames.has(name));
+        usedNames.add(name);
+        return new File([file], name, {type:file.type, lastModified:file.lastModified});
+      });
+      stageFiles(form, named);
+    });
   }
   function encodeFile(file) {
     return new Promise((resolve, reject) => {
@@ -372,6 +479,7 @@
   }
   function restoreDraft(form) {
     const key = draftKey(form);
+    form.classList.remove('is-file-drop');
     form.elements.body.value = drafts.get(key) || '';
     form.querySelector('[role=alert]').textContent = '';
     renderFiles(form);
@@ -383,6 +491,7 @@
   }
   function select(c, options = {}) {
     navigationTicket++;
+    window.ConversationTabs?.messages();
     window.MessengerSocial?.dismiss();
     closeDialog(); setNav(false);
     active = c; threadId = options.root || null;
@@ -444,6 +553,7 @@
     const name = row.author_name || '팀원';
     const article = el('article', root ? 'message thread-root' : 'message');
     article.dataset.messageId = row.id;
+    article.tabIndex = 0;
     const content = el('div', 'message-content');
     const meta = el('div', 'message-meta');
     const date = new Date(row.created_at);
@@ -507,24 +617,37 @@
     const top = holder.scrollTop, height = holder.scrollHeight;
     const focused = document.activeElement;
     const focusRow = holder.contains(focused) ? focused.closest('[data-message-id]')?.dataset.messageId : null;
+    const editingId = window.MessengerActions?.editingId?.(holder);
+    const editing = editingId && Array.from(holder.querySelectorAll('article')).find(article => article.dataset.messageId === editingId);
+    function renderMessage(row, root, reply) {
+      if (editing && row.id === editingId && row.is_own && !row.deleted_at && messageActionsEnabled && active.can_post !== false) return editing;
+      return messageNode(row, root, reply);
+    }
     const children = [];
-    if (view.parent) children.push(messageNode(view.parent, true), el('div', 'thread-divider', '답글'));
+    if (view.parent) children.push(renderMessage(view.parent, true, false), el('div', 'thread-divider', '답글'));
     if (view.cursor) children.push(button('이전 ' + (view.root ? '답글' : '메시지') + ' 보기', 'history-button', () => loadPage(view, true)));
     let lastDay = null;
     for (const row of view.rows) {
       const day = dayFormat.format(new Date(row.created_at));
       if (lastDay !== day) { children.push(el('div', 'day-divider', day)); lastDay = day; }
       if (!view.root && view.unreadStart === row.id) children.push(el('div', 'unread-divider', '새 메시지'));
-      children.push(messageNode(row, false, !view.root));
+      children.push(renderMessage(row, false, !view.root));
     }
     if (!view.rows.length) children.push(el('p', 'list-notice', view.root ? '첫 답글을 남겨 주세요.' : '첫 메시지를 남겨 주세요.'));
-    holder.replaceChildren(...children);
+    const editIndex = editing ? children.indexOf(editing) : -1;
+    if (editIndex >= 0) {
+      // Keep the composing textarea connected so polling cannot interrupt a Korean IME session or selection.
+      while (editing.previousSibling) editing.previousSibling.remove();
+      while (editing.nextSibling) editing.nextSibling.remove();
+      editing.before(...children.slice(0, editIndex));
+      editing.after(...children.slice(editIndex + 1));
+    } else holder.replaceChildren(...children);
     if (mode === 'older') holder.scrollTop = top + holder.scrollHeight - height;
-    else if (mode === 'first' || atBottom) holder.scrollTop = holder.scrollHeight;
+    else if (mode === 'first' || (atBottom && editIndex < 0)) holder.scrollTop = holder.scrollHeight;
     else holder.scrollTop = top;
-    if (focusRow) {
+    if (focusRow && !focused.isConnected) {
       const found = [...holder.querySelectorAll('article')].find(node => node.dataset.messageId === focusRow);
-      found?.querySelector('button')?.focus({ preventScroll: true });
+      found?.focus({ preventScroll: true });
     }
     if (view.root && openTarget) {
       const match = [...holder.querySelectorAll('article')].find(n => n.dataset.messageId === openTarget);
@@ -533,16 +656,40 @@
       } else if (!view.cursor) openTarget = null;
     }
   }
-  async function loadPage(view, older = false) {
+  function refreshView(holderId) {
+    const view = holderId === 'messages' ? timeline : holderId === 'replies' ? discussion : null;
+    if (view?.ready) renderView(view);
+  }
+  function messageChanged(id, revision, patch) {
+    const update = patch.deleted_at ? {
+      deleted_at: patch.deleted_at, body: '', attachment_only: false,
+      attachments: [], reactions: [], pinned: false, saved: false
+    } : { body: patch.body, attachment_only: patch.attachment_only, edited_at: patch.edited_at || new Date().toISOString() };
+    update.revision = patch.revision ?? revision + 1;
+    for (const view of [timeline, discussion]) {
+      if (!view) continue;
+      const row = view.parent?.id === id ? view.parent : view.rows.find(item => item.id === id);
+      if (row?.revision !== revision) continue;
+      Object.assign(row, update);
+      view.changeVersion = (view.changeVersion || 0) + 1;
+      renderView(view);
+    }
+  }
+  function loadPage(view, older = false) {
     if (!view || !isCurrent(view) || (older && !view.cursor)) return;
-    if (view.loading) { if (!older) view.replay = true; return; }
-    view.loading = true;
+    if (view.loading) { if (!older) view.replay = true; return view.loading; }
+    view.loading = fetchPage(view, older);
+    return view.loading;
+  }
+  async function fetchPage(view, older) {
+    const changeVersion = view.changeVersion;
     const holder = view.root ? $('replies') : $('messages');
     const historyButton = older ? holder.querySelector('.history-button') : null;
     if (historyButton) historyButton.disabled = true;
     try {
       const data = await api(path('messages', { channel: view.channel, parent: view.root, before: older ? view.cursor : null }));
       if (!isCurrent(view)) return;
+      if (view.changeVersion !== changeVersion) { view.replay = true; return; }
       const first = !view.ready;
       const incomingIds = new Set(data.messages.map(m => m.id));
       const overlap = view.rows.findIndex(m => incomingIds.has(m.id));
@@ -617,7 +764,7 @@
       }
       applyRoster(roster); setConnection(true);
       if (!active && channels.length) select(channels[0], { history: 'replace' });
-      else await Promise.all([loadPage(timeline), loadPage(discussion)]);
+      else await Promise.all([loadPage(timeline), loadPage(discussion), window.ConversationTabs?.refresh()]);
     } catch (e) {
       if (version !== loginVersion || !staff || authError(e)) return;
       if (e.status === 403) { void showLogin('이 계정의 메신저 접근 권한을 확인해 주세요.'); return; }
@@ -844,11 +991,20 @@
   }
   function searchDialog() {
     const modal = beginDialog(fullWorkspace ? '업무공간 검색' : '현재 대화와 채널 찾기');
-    const query = input('search', 180);
+    const query = input('search', 200);
     query.placeholder = fullWorkspace ? '메시지 또는 채널 이름 검색' : '불러온 메시지 또는 채널 이름 검색';
     const channelsBox = el('div', 'picker-list'), hits = el('div', 'picker-list');
     const status = el('p', 'search-status'); status.setAttribute('role', 'status');
-    modal.body.append(field('검색어', query), channelsBox, status, hits);
+    modal.body.append(field('검색어', query));
+    if (fullWorkspace) {
+      const help = el('details', 'advanced');
+      help.append(el('summary', '', '검색 필터 사용법'),
+        el('p', 'field-note', '채널은 in:"채널 이름", 작성자는 from:이름으로 지정하세요. 이름에 공백이 있으면 따옴표로 묶습니다.'),
+        el('p', 'field-note', '파일 첨부는 has:file, 링크는 has:link로 찾습니다. 검색어나 다른 필터와 함께 쓸 수 있습니다.'),
+        el('p', 'field-note', '서울 기준으로 after:2026-01-01은 1월 1일부터, before:2026-02-01은 2월 1일 전까지 검색합니다.'));
+      modal.body.append(help);
+    }
+    modal.body.append(channelsBox, status, hits);
     let timer, generation = 0;
     function draw() {
       const value = query.value.trim();
@@ -880,10 +1036,38 @@
           if (!modal.current() || current !== generation) return;
           status.textContent = result.messages.length ? '메시지 ' + result.messages.length + '개' : '일치하는 메시지가 없습니다.';
           hits.replaceChildren(...result.messages.map(m => resultButton(m)));
-        } catch (e) { if (modal.current() && current === generation && !authError(e)) status.textContent = e.message; }
+        } catch (e) {
+          if (!modal.current() || current !== generation || authError(e)) return;
+          status.textContent = e.status === 400 ? '날짜 필터에는 YYYY-MM-DD 형식의 실제 날짜를 입력해 주세요.' : e.message;
+        }
       }, 220);
     }
     query.addEventListener('input', draw); draw(); query.focus();
+  }
+
+  async function editLatest(form) {
+    const view = form === replyForm ? discussion : timeline;
+    const key = draftKey(form), editor = form.elements.body;
+    const eligible = () => isCurrent(view) && messageActionsEnabled && active?.can_post !== false &&
+      document.activeElement === editor && !editor.value && !fileDrafts.get(key)?.length && !deliveries.get(key)?.sending;
+    if (!view || !key || view.findingEdit || !eligible()) return;
+    view.findingEdit = true;
+    try {
+      if (!view.ready || view.loading) await (view.loading || loadPage(view));
+      while (eligible() && view.ready && !view.failed) {
+        const row = view.rows.findLast(item => item.is_own && !item.deleted_at && Number.isInteger(item.revision));
+        if (row) {
+          const holder = view.root ? $('replies') : $('messages');
+          const article = [...holder.querySelectorAll('article')].find(item => item.dataset.messageId === row.id);
+          if (article) window.MessengerActions?.editMessage?.(article);
+          return;
+        }
+        if (!view.cursor) { notify(view.root ? '이 스레드에는 수정할 내 답글이 없습니다.' : '이 대화에는 수정할 내 메시지가 없습니다.'); return; }
+        const previous = view.cursor;
+        await loadPage(view, true);
+        if (view.cursor === previous) return;
+      }
+    } finally { view.findingEdit = false; }
   }
 
   for (const form of [channelForm, replyForm]) {
@@ -896,6 +1080,7 @@
       picker.click();
     });
     picker.addEventListener('change', () => chooseFiles(form));
+    bindFileTransfer(form);
     window.MessengerSocial?.bindMentions(editor, () => fullWorkspace ? active?.members || [] : []);
     editor.addEventListener('input', () => {
       const key = draftKey(form); if (!key) return;
@@ -903,10 +1088,13 @@
       updateSubmit(form);
     });
     editor.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
-      if (window.MessengerSocial?.isSelecting(editor)) return;
-      event.preventDefault();
-      if (!submit.disabled) form.requestSubmit();
+      if (event.isComposing || event.keyCode === 229 || event.defaultPrevented || window.MessengerSocial?.isSelecting(editor)) return;
+      if (event.key === 'ArrowUp' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !editor.value) {
+        event.preventDefault(); void editLatest(form);
+      } else if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        if (!submit.disabled) form.requestSubmit();
+      }
     });
     form.addEventListener('submit', async event => {
       event.preventDefault();
@@ -947,6 +1135,15 @@
       }
     });
   }
+  $('case-parent-open').addEventListener('click', () => {
+    const parent = caseParentChannel();
+    if (parent) select(parent);
+  });
+  $('case-tree-toggle').addEventListener('click', event => {
+    const children = $('case-children');
+    children.hidden = !children.hidden;
+    event.currentTarget.setAttribute('aria-expanded', String(!children.hidden));
+  });
   $('new-channel').addEventListener('click', createChannel);
   $('new-direct').addEventListener('click', createDirect);
   $('manage-members').addEventListener('click', manageStaff);
@@ -993,6 +1190,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void sync(); });
   window.addEventListener('online', sync);
   window.addEventListener('offline', () => setConnection(false));
-  window.MessengerActions?.init({api, path, beginDialog, closeDialog, resultButton, notify, sync, getChannel: () => active, getSession: () => staff?.sessionMarker, authError});
+  window.MessengerActions?.init({api, path, beginDialog, closeDialog, resultButton, notify, sync, refreshView, messageChanged, getChannel: () => active, getSession: () => staff?.sessionMarker, authError});
+  window.ConversationTabs?.init({api, path, saveFile, fileSize, resultButton, authError, openThread});
   void showLogin();
 })();
