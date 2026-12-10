@@ -16,17 +16,32 @@ function showLogin(message='') {
 }
 async function loginForm(message='') {
   showLogin(message);
-  const root=byId('google-button');root.replaceChildren();
-  try {
-    const {clientId,nonce}=await api('sign-in');
-    if(!window.google?.accounts?.id) throw new Error('Google 로그인 화면을 불러오지 못했습니다.');
-    google.accounts.id.initialize({client_id:clientId,nonce,hd:'lawyeon.com',auto_select:false,callback:async({credential})=>{
-      try{await api('sign-in',{credential});await loadWorkspace();}
-      catch(error){await loginForm(error.message);}
-    }});
-    google.accounts.id.renderButton(root,{theme:'outline',size:'large',text:'signin_with'});
-  }catch(error){byId('login-error').textContent=error.message;}
+  byId('email-login').reset();byId('email-login').hidden=false;
+  byId('otp-login').reset();byId('otp-login').hidden=true;
 }
+const emailForm=byId('email-login'), codeForm=byId('otp-login');
+const showLoginMessage=(message)=>{byId('login-error').textContent=message;};
+emailForm.addEventListener('submit',async(event)=>{
+  event.preventDefault();
+  const button=emailForm.querySelector('button');
+  button.disabled=true;
+  try{
+    await api('sign-in/request',{email:emailForm.elements.email.value});
+    emailForm.hidden=true;codeForm.hidden=false;
+    showLoginMessage('등록된 주소라면 인증번호가 전송됩니다.');
+    codeForm.elements.code.focus();
+  }catch(error){showLoginMessage(error.message);}
+  finally{button.disabled=false;}
+});
+codeForm.addEventListener('submit',async(event)=>{
+  event.preventDefault();
+  const button=codeForm.querySelector('button[type=submit]');
+  button.disabled=true;
+  try{await api('sign-in/verify',{code:codeForm.elements.code.value.trim()});codeForm.reset();await loadWorkspace();}
+  catch(error){showLoginMessage(error.message);}
+  finally{button.disabled=false;}
+});
+byId('restart-login').addEventListener('click',()=>loginForm());
 function textNode(tag,text,className) {
   const node=document.createElement(tag);if(className)node.className=className;node.textContent=text;return node;
 }
