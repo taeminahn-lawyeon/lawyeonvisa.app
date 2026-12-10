@@ -12,6 +12,7 @@ exclude:
   - migrations
   - sql
   - supabase
+  - internal-messenger
   - node_modules
   - dist
   - build
