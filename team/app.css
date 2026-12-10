@@ -434,3 +434,10 @@ h1, h2, p, ul { margin: 0; }
 .draft-list-row { padding: .3rem 0; border-bottom: 1px solid var(--line); }
 .draft-list-row .picker-item { flex: 1; min-width: 0; }
 .draft-preview { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--secondary-ink); }
+
+.voice-record, .voice-panel { display: flex; align-items: center; gap: .4rem; }
+.voice-record { min-height: 2rem; font-size: .83rem; white-space: nowrap; }
+.voice-record .icon { width: 1rem; height: 1rem; }
+.voice-panel { flex-wrap: wrap; padding: .5rem 0; font-size: .88rem; }
+.voice-panel audio, .workspace-dialog audio { width: min(100%, 20rem); }
+.voice-play { margin-top: .25rem; }

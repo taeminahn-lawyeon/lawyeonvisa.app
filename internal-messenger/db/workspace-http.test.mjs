@@ -43,21 +43,25 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok([6,7,8,9].includes(schemaVersion), 'Choose schema 6, 7, 8 or 9');
+  assert.ok([6,7,8,9,10].includes(schemaVersion), 'Choose schema 6, 7, 8, 9 or 10');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
-  await t.test('private draft RLS, versions, thread scope and tombstones', {skip:schemaVersion < 9}, async () => {
+  async function runSqlFixture(filename) {
     const client = await admin.connect();
     try {
-      await client.query(await readFile(new URL('./private-message-drafts.test.sql',import.meta.url),'utf8'));
+      await client.query(await readFile(new URL(filename, import.meta.url), 'utf8'));
     } catch (error) {
       await client.query('rollback');
       throw error;
     } finally {
       client.release();
     }
-  });
+  }
+  await t.test('private draft RLS, versions, thread scope and tombstones', {skip:schemaVersion < 9},
+    () => runSqlFixture('./private-message-drafts.test.sql'));
+  await t.test('shared canvas and task database permissions and versions', {skip:schemaVersion < 10},
+    () => runSqlFixture('./channel-canvas-tasks.test.sql'));
   const pool = new pg.Pool({ ...localDb, user: 'lawyeon_messenger_edge', password: 'local-runtime-only' });
   t.after(() => pool.end());
   const tokens = new Map();
@@ -121,8 +125,14 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.equal(workspace.staff.canManageStaff,true);
     assert.equal(workspace.capabilities.attachments.max_files,4);
     assert.equal(Boolean(workspace.capabilities.messageActions),schemaVersion >= 7);
+    assert.equal(Boolean(workspace.capabilities.channelWork),schemaVersion >= 10);
     privateCase = (await json(manager,'channels',{kind:'case',name:'Case documents',members:[colleague.id]})).id;
     direct = (await json(manager,'channels',{kind:'direct',members:[colleague.id]})).id;
+    if (schemaVersion < 10) {
+      const route = 'channel-work?channel=' + privateCase;
+      await json(manager,route + '&view=canvas',undefined,404);
+      await json(manager,route,{action:'save-canvas',body:'Pending migration',version:0},404);
+    }
     const otherRoster = await json(teammate,'channels');
     assert.ok(otherRoster.channels.find(c => c.id === privateCase));
     assert.equal(otherRoster.channels.find(c => c.id === direct).members.length,2);
@@ -191,6 +201,120 @@ test('private workspace requests on PostgreSQL', async t => {
     await json(manager,thread,{body:'Thread draft',version:0},200);
     assert.equal((await json(manager,thread)).body,'Thread draft');
     assert.equal((await json(manager,draft)).body,replacement.body);
+  });
+
+  await t.test('canvas HTTP saves share a room revision and respect each room membership', {skip:schemaVersion < 10}, async () => {
+    const room = (await json(manager,'channels',{kind:'case',name:'Canvas HTTP fixture',members:[colleague.id]})).id;
+    const route = 'channel-work?channel=' + room;
+    const read = (session, channel = room) => json(session,'channel-work?channel=' + channel + '&view=canvas');
+    const save = (session, body, version, expected = 200) => json(session,route,{action:'save-canvas',body,version},expected);
+    const original = '# Shared notes\n\n- 검토할 항목';
+    assert.equal((await read(manager)).canvas.version,0);
+    assert.equal((await read(teammate)).canvas.body,'');
+    await json(null,route + '&view=canvas',undefined,401);
+    await json(outsider,route + '&view=canvas',undefined,404);
+    await save(outsider,'No access',0,404);
+    const written = (await save(manager,original,0)).canvas;
+    assert.equal(written.version,1);
+    assert.equal(written.body,original);
+    assert.ok(written.updated_at && written.updated_by);
+    assert.equal((await read(teammate)).canvas.body,original);
+    const stale = (await save(teammate,'Concurrent incompatible edit',0)).canvas;
+    assert.equal(stale.conflict,true);
+    assert.equal(stale.version,1);
+    assert.equal(stale.body,original);
+    const maxCanvas = '𠮷'.repeat(20000);
+    assert.equal((await save(teammate,maxCanvas,1)).canvas.version,2);
+    await save(manager,maxCanvas + '字',2,400);
+    assert.equal((await read(manager)).canvas.body,maxCanvas);
+    assert.equal((await read(manager,direct)).canvas.body,'');
+    const dm = 'channel-work?channel=' + direct;
+    await json(teammate,dm,{action:'save-canvas',body:'Only this DM',version:0},200);
+    assert.equal((await read(manager,direct)).canvas.body,'Only this DM');
+    await json(outsider,dm + '&view=canvas',undefined,404);
+    await admin.query(`update ${schema}.channel_members set can_post=false where channel_id=$1 and staff_id=$2`,[room,colleague.id]);
+    assert.equal((await read(teammate)).canvas.version,2);
+    await save(teammate,'Read-only edit',2,403);
+    assert.equal((await read(manager)).canvas.version,2);
+  });
+
+  await t.test('task HTTP requests validate assignments, isolate rooms, and preserve concurrent updates and deletions', {skip:schemaVersion < 10}, async () => {
+    const room = (await json(manager,'channels',{kind:'case',name:'Task HTTP fixture',members:[colleague.id]})).id;
+    const route = 'channel-work?channel=' + room, dmRoute = 'channel-work?channel=' + direct;
+    const tasks = route + '&view=tasks';
+    const create = {action:'create-task',request_id:randomUUID(),title:'  공유 일정  ',assignee_id:colleague.id,due_date:'2028-02-29'};
+    assert.deepEqual((await json(manager,tasks)).tasks,[]);
+    await json(null,tasks,undefined,401);
+    await json(outsider,tasks,undefined,404);
+    await json(outsider,route,create,404);
+    await json(manager,route,{...create,due_date:'2026-02-29'},400);
+    await json(manager,route,{...create,assignee_id:observer.id},400);
+    await json(manager,route,{...create,title:'가'.repeat(241)},400);
+    const [left,right] = await Promise.all([1,2].map(() => json(manager,route,create,200)));
+    const task = left.task;
+    assert.equal(right.task.id,task.id);
+    assert.equal(task.channel_id,room);
+    assert.equal(task.title,'공유 일정');
+    assert.equal(task.assignee_id,colleague.id);
+    assert.equal(task.due_date,'2028-02-29');
+    assert.equal(task.version,1);
+    assert.equal(task.completed,false);
+    await json(manager,route,{...create,title:'Changed payload with same request ID'},409);
+    assert.deepEqual((await json(teammate,tasks)).tasks.map(t => t.id),[task.id]);
+    assert.deepEqual((await json(teammate,dmRoute + '&view=tasks')).tasks,[]);
+    const change = {action:'update-task',id:task.id,version:1,title:'Partner revision',assignee_id:null,due_date:null,completed:true};
+    await json(manager,dmRoute,change,404);
+    await json(manager,dmRoute,{action:'delete-task',id:task.id,version:1},404);
+    const first = (await json(teammate,route,change,200)).task;
+    assert.equal(first.version,2);
+    assert.equal(first.completed,true);
+    assert.equal(first.assignee_id,null);
+    assert.equal(first.due_date,null);
+    await json(manager,route,{...change,version:2,assignee_id:observer.id},400);
+    const stale = (await json(manager,route,{...change,title:'Stale revision',completed:false},200)).task;
+    assert.equal(stale.conflict,true);
+    assert.equal(stale.title,first.title);
+    assert.equal(stale.version,first.version);
+    const remove = {action:'delete-task',id:task.id,version:1};
+    assert.equal((await json(manager,route,remove,200)).task.conflict,true);
+    assert.equal((await json(manager,tasks)).tasks.length,1);
+    await admin.query(`update ${schema}.channel_members set can_post=false where channel_id=$1 and staff_id=$2`,[room,colleague.id]);
+    assert.equal((await json(teammate,tasks)).tasks[0].id,task.id);
+    await json(teammate,route,{...create,request_id:randomUUID()},403);
+    await json(teammate,route,{...change,version:2,title:'Read only'},403);
+    await json(teammate,route,{...remove,version:2},403);
+    remove.version = 2;
+    const deleted = (await json(manager,route,remove,200)).task;
+    assert.equal(deleted.deleted,true);
+    assert.equal(deleted.version,3);
+    assert.equal((await json(manager,route,remove,200)).task.version,3);
+    const afterDeletion = (await json(manager,route,{...change,version:2},200)).task;
+    assert.equal(afterDeletion.deleted,true);
+    assert.equal(afterDeletion.conflict,true);
+    assert.deepEqual((await json(manager,tasks)).tasks,[]);
+    const dmTask = (await json(manager,dmRoute,{...create,request_id:randomUUID(),title:'DM only'},200)).task;
+    assert.deepEqual((await json(teammate,dmRoute + '&view=tasks')).tasks.map(t => t.id),[dmTask.id]);
+    await json(outsider,dmRoute + '&view=tasks',undefined,404);
+    assert.deepEqual((await json(manager,tasks)).tasks,[]);
+  });
+
+  await t.test('task list paging returns each visible task once', {skip:schemaVersion < 10}, async () => {
+    const room = (await json(manager,'channels',{kind:'case',name:'Task paging fixture',members:[]})).id;
+    const route = 'channel-work?channel=' + room;
+    const created = [];
+    for (let i = 0; i < 51; i++) {
+      const {task} = await json(manager,route,{action:'create-task',request_id:randomUUID(),title:'Task ' + i,assignee_id:null,due_date:null},200);
+      created.push(task.id);
+    }
+    const list = route + '&view=tasks';
+    const firstPage = await json(manager,list);
+    assert.equal(firstPage.tasks.length,50);
+    assert.ok(firstPage.next.before && firstPage.next.before_id);
+    const lastPage = await json(manager,list + '&' + new URLSearchParams(firstPage.next));
+    assert.equal(lastPage.tasks.length,1);
+    assert.equal(lastPage.next,null);
+    assert.deepEqual([...firstPage.tasks,...lastPage.tasks].map(task => task.id).sort(),created.sort());
+    await json(manager,list + '&before_id=' + randomUUID(),undefined,400);
   });
 
   await t.test('file-only send, concurrent retry and byte-identical private download', async () => {

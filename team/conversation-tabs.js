@@ -12,6 +12,7 @@
   let app, channel, session, generation = 0, view = 'messages';
   let next = null, loading = false, pages = 0, firstPage = '', retryAppend = null;
   const buttonFor = name => buttons.find(button => button.dataset.view === name);
+  const isWork = name => name === 'canvas' || name === 'tasks';
   function node(tag, cls, text) {
     const element = document.createElement(tag);
     if (cls) element.className = cls;
@@ -34,21 +35,24 @@
       button.tabIndex = active ? 0 : -1;
     }
     chat.hidden = view !== 'messages';
-    panel.hidden = view === 'messages';
+    panel.hidden = view === 'messages' || isWork(view);
+    window.ChannelWork?.show(isWork(view) ? view : null);
     if (!panel.hidden) {
       panel.setAttribute('aria-labelledby', buttonFor(view).id);
       panel.scrollTop = 0;
       void load(false);
     }
   }
-  function setContext(active, marker, files, pins) {
+  function setContext(active, marker, files, pins, work = false) {
     if (channel?.id !== active?.id || session !== marker) {
       select('messages'); reset();
     }
     channel = active; session = marker;
+    window.ChannelWork?.context(active, marker, work);
     buttonFor('files').hidden = !files;
     buttonFor('pins').hidden = !pins;
-    tabs.hidden = !channel || (!files && !pins);
+    buttonFor('canvas').hidden = buttonFor('tasks').hidden = !work;
+    tabs.hidden = !channel || (!files && !pins && !work);
     if (buttonFor(view).hidden || tabs.hidden) select('messages');
   }
   function fileItem(file) {
@@ -113,6 +117,7 @@
   }
   function init(hooks) {
     app = hooks;
+    window.ChannelWork?.init(hooks);
     buttons.forEach(button => button.addEventListener('click',() => select(button.dataset.view)));
     tabs.addEventListener('keydown',event => {
       if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
@@ -126,5 +131,8 @@
     more.addEventListener('click',() => load(retryAppend ?? Boolean(next)));
   }
   window.ConversationTabs = {init,setContext,messages:() => select('messages'),
-    refresh() { if (pages === 1 && retryAppend === null && panel.scrollTop < 60) return load(false,true); }};
+    refresh() {
+      if (isWork(view)) return window.ChannelWork?.refresh();
+      if (pages === 1 && retryAppend === null && panel.scrollTop < 60) return load(false,true);
+    }};
 })();

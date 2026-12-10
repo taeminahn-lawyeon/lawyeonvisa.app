@@ -7,25 +7,29 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' https://accounts.google.com/gsi/client; font-src 'self'; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; connect-src https://gqistzsergddnpcvuzba.supabase.co https://accounts.google.com; img-src 'self' data:; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' https://accounts.google.com/gsi/client; font-src 'self'; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; connect-src https://gqistzsergddnpcvuzba.supabase.co https://accounts.google.com; img-src 'self' data:; media-src blob:; form-action 'none';">
   <title>로연 팀 메신저 · 출입국이민법센터</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/team/app.css?v=20261210-6">
+  <link rel="stylesheet" href="/team/app.css?v=20261210-7">
   <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
-  <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-1">
+  <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-2">
+  <link rel="stylesheet" href="/team/channel-work.css?v=20261210-1">
   <script src="https://accounts.google.com/gsi/client" defer></script>
   <script src="/team/social.js?v=20261210-2" defer></script>
   <script src="/team/formatting.js?v=20261210-1" defer></script>
   <script src="/team/message-actions.js?v=20261210-5" defer></script>
-  <script src="/team/conversation-tabs.js?v=20261210-1" defer></script>
+  <script src="/team/channel-work.js?v=20261210-1" defer></script>
+  <script src="/team/conversation-tabs.js?v=20261210-2" defer></script>
   <script src="/team/drafts.js?v=20261210-1" defer></script>
   <script src="/team/sidebar-width.js?v=1" defer></script>
-  <script src="/team/app.js?v=20261210-6" defer></script>
+  <script src="/team/voice-clips.js?v=1" defer></script>
+  <script src="/team/app.js?v=20261210-7" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
     <defs>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 10v2a6.5 6.5 0 0 0 13 0v-2M12 18.5V22m-3 0h6"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
       <symbol id="i-attach" viewBox="0 0 24 24"><path d="m8 13 7.2-7.2a3 3 0 0 1 4.3 4.2L10 19.5a5 5 0 0 1-7-7l9-9M6.8 15.3a1.5 1.5 0 0 0 2.1 0l7.5-7.5"/></symbol>
@@ -140,6 +144,8 @@
         <button type="button" role="tab" id="tab-messages" data-view="messages" aria-controls="conversation-chat" aria-selected="true">메시지</button>
         <button type="button" role="tab" id="tab-files" data-view="files" aria-controls="conversation-items" aria-selected="false" tabindex="-1">파일</button>
         <button type="button" role="tab" id="tab-pins" data-view="pins" aria-controls="conversation-items" aria-selected="false" tabindex="-1">고정</button>
+        <button type="button" role="tab" id="tab-canvas" data-view="canvas" aria-controls="channel-work-panel" aria-selected="false" tabindex="-1" hidden>캔버스</button>
+        <button type="button" role="tab" id="tab-tasks" data-view="tasks" aria-controls="channel-work-panel" aria-selected="false" tabindex="-1" hidden>업무 목록</button>
       </div>
       <p id="connection" class="connection" role="status"></p>
       <div id="conversation-chat" class="conversation-chat" role="tabpanel" aria-labelledby="tab-messages">
@@ -157,6 +163,7 @@
         <p class="conversation-item-status" role="status"></p>
         <button type="button" class="history-button" hidden>더 보기</button>
       </section>
+      <section id="channel-work-panel" class="channel-work-panel" role="tabpanel" aria-labelledby="tab-canvas" tabindex="0" hidden></section>
     </main>
     <aside id="thread" class="thread" aria-labelledby="thread-title" hidden>
       <header class="thread-header">
