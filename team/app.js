@@ -454,6 +454,13 @@
     if (bytes < 1024 * 1024) return Math.ceil(bytes / 1024) + ' KB';
     return Number((bytes / 1024 / 1024).toFixed(1)) + ' MB';
   }
+  // Measure only the reply form so edits in the channel cannot resize the reference.
+  const replySize = new ResizeObserver(([entry]) => {
+    const height = entry.borderBoxSize?.[0]?.blockSize ?? replyForm.getBoundingClientRect().height;
+    if (height) channelForm.style.setProperty('--reply-composer-height', height + 'px');
+    else channelForm.style.removeProperty('--reply-composer-height');
+  });
+  replySize.observe(replyForm, {box:'border-box'});
   const nativeComposerSizing = CSS.supports('field-sizing', 'content');
   function fitComposer(editor) {
     if (nativeComposerSizing || !editor.clientWidth) return;

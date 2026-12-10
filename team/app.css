@@ -180,6 +180,19 @@ h1, h2, p, ul { margin: 0; }
 .send-button .icon { width: 1.02rem; height: 1.02rem; }
 .composer .local-error { padding-top: .36rem; }
 .thread .composer { margin-inline: .86rem; }
+@media (min-width: 761px) {
+  .workspace:has(#thread:not([hidden])) #channel-form {
+    display: flex; flex-direction: column; height: var(--reply-composer-height, auto);
+    overflow-y: auto;
+  }
+  .workspace:has(#thread:not([hidden])) #channel-form textarea {
+    flex: 1 1 auto; min-height: 1.625em; max-height: none; resize: none;
+  }
+  .workspace:has(#thread:not([hidden])) #channel-form .composer-controls { flex: none; }
+  .workspace:has(#thread:not([hidden])) #channel-form .attachment-drafts {
+    flex: 0 1 auto; max-height: 35%; min-height: 0; overflow-y: auto;
+  }
+}
 .create-channel, .attach-button { display: inline-flex; align-items: center; justify-content: center; gap: .32rem; font-size: .83rem; font-weight: 600; border: 1px solid transparent; border-radius: .38rem; white-space: nowrap; }
 .create-channel { padding: .3rem .48rem; color: var(--ink); border-color: var(--control-line); background: var(--surface); }
 .create-channel:not(:disabled):hover { background: var(--hover); border-color: var(--control-strong); }
