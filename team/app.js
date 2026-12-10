@@ -911,7 +911,7 @@
   async function markRead() {
     const view = timeline;
     if (!fullWorkspace || !staff || !view?.ready || view.fromSearch || document.hidden || !document.hasFocus() || dialog.open) return;
-    if (matchMedia('(max-width: 760px)').matches && (discussion || $('workspace').dataset.nav === 'open')) return;
+    if (matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px)').matches && (discussion || $('workspace').dataset.nav === 'open')) return;
     const holder = $('messages');
     if (!holder.clientHeight || holder.scrollHeight - holder.scrollTop - holder.clientHeight > 24) return;
     const last = view.rows.at(-1);

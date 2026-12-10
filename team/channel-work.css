@@ -32,7 +32,7 @@
 .work-link-button { color:var(--secondary-ink); background:transparent; border:0; border-radius:.25rem; padding:.32rem; font-size:.82rem; }
 .work-link-button:hover { background:var(--hover); color:var(--ink); }
 .work-delete-title { margin-bottom:1rem; overflow-wrap:anywhere; white-space:pre-wrap; }
-@media (max-width:760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
   .channel-work-panel { padding: .85rem; }
   .work-task-actions { gap:0; }
   .work-task-actions button { min-height:2.2rem; }

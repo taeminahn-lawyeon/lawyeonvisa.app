@@ -15,6 +15,6 @@
 .workspace-tree-toggle:hover { color: var(--ink); background: var(--hover); }
 .workspace-tree-toggle::before { content: ''; width: .36rem; height: .36rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 .workspace-tree-toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
   .workspace-tree-toggle, .workspace-tree-mark { flex-basis: 2rem; min-height: 2.5rem; }
 }
