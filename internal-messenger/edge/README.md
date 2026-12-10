@@ -13,6 +13,12 @@ The interface can be published ahead of the backend upgrade. With the earlier AP
 
 The browser posts ordinary messages under the signed-in employee's name. New case channels include the creator, the selected staff and Relo. A case creator or a participating manager can add approved staff later. A direct conversation is restricted to its original pair.
 
+## File attachments
+
+One message or thread reply can carry up to four files with a combined size of 10 MiB. The authenticated sender can include a caption or send just the files. The private database stores the message and file bytes in the same transaction. A retry uses the same request ID and matches the original file names, order and content.
+
+The authenticated download endpoint checks membership in the file's channel on each request. It returns the file as a download, with private no-store handling. Channel history and search load file metadata separately from file contents. Removing a message also removes access to its attachments.
+
 ## Cloud posting as Relo
 
 When the user requests a post from the cloud assistant, confirm the intended case or shared announcement channel from the instruction and use the trusted Supabase connector. The connector calls the private SQL function below with bound parameters. A successful call returns the new message UUID.
@@ -32,8 +38,8 @@ Relo has a distinct database identity and must have posting membership in the ta
 
 - Serve the repository's `team/` assets at the existing Pages origin. Keep employee names, addresses, Google subjects, client records and message content out of public source.
 - Keep `https://www.lawyeon-immigration.com` as the authorized JavaScript origin of the Google web client. The browser retrieves the public client ID from the sign-in endpoint.
-- On the existing private messenger schema, apply `internal-messenger/db/003-workspace.sql`, `internal-messenger/db/004-message-activity.sql` and `internal-messenger/db/005-team-membership.sql` in order on a fresh upgrade. On an existing deployment, check migration history and only apply outstanding changes. Keep the original schema and role grants in place.
-- Deploy index.ts, core.mjs, workspace.mjs, activity.mjs and inbox.mjs from `internal-messenger/edge/` together with `index.ts` as the entrypoint. This function verifies Google ID tokens and its own messenger sessions internally, so its gateway setting is `verify_jwt=false`.
+- The channel and attachment release uses numbered SQL files through 006 in `internal-messenger/db/`. Check migration history and apply only outstanding changes. Migration 007 separately enables message editing, deletion, pins and personal saves. The Edge Function checks the runtime role's access to this optional feature in each authenticated transaction. Without that grant it serves the channel and attachment features and returns 404 for the message-action and message-list endpoints.
+- Deploy `index.ts`, `core.mjs`, `workspace.mjs`, `activity.mjs`, `inbox.mjs`, `files.mjs` and `message-actions.mjs` from `internal-messenger/edge/` with `index.ts` as the entrypoint. This function verifies Google ID tokens and its own messenger sessions internally, so its gateway setting is `verify_jwt=false`.
 - Configure `LAWHO_MESSENGER_GOOGLE_ID`, `LAWHO_MESSENGER_SESSION_KEY` (at least 32 random bytes encoded as base64url), and `LAWHO_MESSENGER_DB_URL` (TLS connection for a dedicated login with the private messenger runtime role). Store values in Edge secrets. Other functions and the website's administrator login use their own settings.
 
 ## Verification

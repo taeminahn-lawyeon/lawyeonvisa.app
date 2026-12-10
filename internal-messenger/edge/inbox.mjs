@@ -4,7 +4,7 @@ const mentionBatch = 128;
 // Shared result shape. Both the selected messages and their channels are read as the employee's RLS role.
 const projection = `
   select m.id, m.channel_id, m.parent_id, coalesce(m.parent_id,m.id) as root_id,
-         m.body, m.created_at, m.display_author,
+         m.body, m.created_at, m.display_author, m.attachment_only,
          lawyeon_messenger.visible_author(m.channel_id,m.id) as author_name,
          coalesce(
            case when c.kind='direct' then (
@@ -28,6 +28,7 @@ async function threads(client, staff) {
       select p.root_id as id, max(r.created_at) as last_activity_at, count(*)::integer as replies
         from participation p
         join lawyeon_messenger.messages r on r.channel_id=p.channel_id and r.parent_id=p.root_id
+          ${staff.message_actions ? 'and r.deleted_at is null' : ''}
        group by p.channel_id,p.root_id
        order by last_activity_at desc, p.root_id desc limit $2
     )
@@ -47,7 +48,8 @@ async function mentions(client, staff) {
     const { rows } = await client.query(`
       select id, body, created_at::text as cursor_time
         from lawyeon_messenger.messages
-       where actor_id <> $1::uuid and strpos(body,$2) > 0
+       where actor_id <> $1::uuid and not attachment_only and strpos(body,$2) > 0
+         ${staff.message_actions ? 'and deleted_at is null' : ''}
          and ($3::timestamptz is null or (created_at,id) < ($3::timestamptz,$4::uuid))
        order by created_at desc,id desc limit $5`,
       [staff.id, '@' + name, beforeTime, beforeId, mentionBatch]);

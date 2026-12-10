@@ -9,11 +9,14 @@
   const timeFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' });
   const statuses = ['진행 중', '자료 대기', '제출 완료', '종결'];
   const drafts = new Map();
+  const fileDrafts = new Map();
   const deliveries = new Map();
   const readMessages = new Map();
   let token = '', challenge = '', loginVersion = 0, rosterRequest = 0, appliedRoster = 0;
   let staff = null, channels = [], directory = [], active = null, threadId = null;
   let fullWorkspace = false;
+  let fileLimits = null;
+  let messageActionsEnabled = false;
   let timeline = null, discussion = null, polling = false, dialogVersion = 0;
   let openTarget = null, navigationTicket = 0;
 
@@ -33,7 +36,7 @@
     const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== ''));
     return name + (query.size ? '?' + query : '');
   }
-  async function request(route, data, extraHeaders = {}) {
+  async function request(route, data, extraHeaders = {}, download = false) {
     const headers = { ...extraHeaders };
     if (token) headers.Authorization = 'Bearer ' + token;
     const controller = new AbortController();
@@ -43,10 +46,10 @@
       Object.assign(options, { method: 'POST', body: JSON.stringify(data) });
     }
     let response, payload;
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    const timeout = setTimeout(() => controller.abort(), download || data?.attachments?.length ? 120000 : 15000);
     try {
       response = await fetch(endpoint + route, options);
-      payload = await response.json().catch(() => null);
+      payload = download && response.ok ? await response.blob() : await response.json().catch(() => null);
     } catch {
       throw new Error(controller.signal.aborted ? '서버 응답이 지연되고 있습니다. 다시 시도해 주세요.' : '연결이 끊겼습니다. 네트워크 연결을 확인해 주세요.');
     } finally { clearTimeout(timeout); }
@@ -64,9 +67,12 @@
   }
   function clearPrivateState() {
     window.MessengerSocial?.dismiss();
+    window.MessengerActions?.clear();
     fullWorkspace = false;
+    fileLimits = null;
+    messageActionsEnabled = false;
     staff = active = threadId = timeline = discussion = null;
-    channels = []; directory = []; drafts.clear(); deliveries.clear(); readMessages.clear();
+    channels = []; directory = []; drafts.clear(); fileDrafts.clear(); deliveries.clear(); readMessages.clear();
     for (const id of ['announcements', 'channels', 'direct', 'messages', 'replies', 'staff', 'staff-avatar', 'channel-title', 'channel-subtitle', 'toast']) {
       $(id)?.replaceChildren();
     }
@@ -74,7 +80,13 @@
     $('workspace').dataset.nav = 'closed';
     $('thread').hidden = true;
     $('manage-members').hidden = true;
-    for (const form of [channelForm, replyForm]) { form.reset(); form.querySelector('[role=alert]').textContent = ''; }
+    for (const form of [channelForm, replyForm]) {
+      form.reset();
+      delete form.elements.files.dataset.draft;
+      delete form.elements.files.dataset.session;
+      form.querySelector('[role=alert]').textContent = '';
+      renderFiles(form);
+    }
   }
   function authError(error) {
     if (error.status !== 401) return false;
@@ -188,7 +200,7 @@
         }
       }
       $(id).replaceChildren(...items);
-      if (kind !== 'announcement') $(id).closest('section').hidden = !fullWorkspace && !items.length;
+      if (kind === 'direct') $(id).closest('section').hidden = !fullWorkspace && !items.length;
     }
   }
   function applyRoster(roster) {
@@ -197,6 +209,14 @@
     const supported = Boolean(roster.staff.id) && Array.isArray(roster.directory);
     const switched = supported !== fullWorkspace;
     fullWorkspace = supported;
+    const limits = roster.capabilities?.attachments;
+    const nextLimits = Number.isSafeInteger(limits?.max_files) && limits.max_files > 0 &&
+      Number.isSafeInteger(limits.max_total_bytes) && limits.max_total_bytes > 0 ? limits : null;
+    const filesChanged = JSON.stringify(fileLimits) !== JSON.stringify(nextLimits);
+    fileLimits = nextLimits;
+    if (!fileLimits) fileDrafts.clear();
+    messageActionsEnabled = roster.capabilities?.messageActions === true;
+    window.MessengerActions?.setEnabled(messageActionsEnabled);
     const changed = switched || JSON.stringify([channels, directory]) !== JSON.stringify([roster.channels, roster.directory || []]);
     if (switched) {
       closeDialog();
@@ -208,25 +228,32 @@
     $('staff').textContent = staff.name;
     if ($('staff-avatar')) $('staff-avatar').textContent = initial(staff.name);
     $('manage-members').hidden = !fullWorkspace || !staff.canManageStaff;
-    for (const id of ['new-channel', 'new-direct', 'inbox-threads', 'inbox-mentions', 'channel-details']) $(id).hidden = !fullWorkspace;
+    for (const id of ['new-direct', 'inbox-threads', 'inbox-mentions', 'channel-details']) $(id).hidden = !fullWorkspace;
+    $('new-channel').disabled = !fullWorkspace;
+    $('new-channel').title = fullWorkspace ? '사건 채널 만들기' : '운영 서버 적용 후 채널을 만들 수 있습니다.';
+    const availability = $('channel-availability');
+    availability.hidden = Boolean(fullWorkspace && fileLimits);
+    if (!availability.hidden) availability.textContent = (fullWorkspace ? '파일 첨부는' : '채널 만들기와 파일 첨부는') + ' 운영 서버 적용 후 사용할 수 있습니다.';
     $('inbox-threads').parentElement.hidden = !fullWorkspace;
     $('search-open').querySelector('span').textContent = fullWorkspace ? '로연 팀 메신저에서 검색' : '현재 대화와 채널 찾기';
     if (active) {
       const updated = channels.find(c => c.id === active.id);
       if (!updated) {
-        drafts.clear(); deliveries.clear(); closeDialog();
+        drafts.clear(); fileDrafts.clear(); deliveries.clear(); closeDialog();
         select(channels[0] || null, { history: 'replace' });
         return;
       }
       active = updated;
       updateHeader();
-      if (switched) {
+      if (switched || filesChanged) {
         for (const view of [timeline, discussion]) if (view?.ready) renderView(view);
       }
     }
+    if (filesChanged || switched) for (const form of [channelForm, replyForm]) renderFiles(form);
     if (changed) renderSidebar();
   }
   function updateHeader() {
+    window.MessengerActions?.setEnabled(messageActionsEnabled);
     $('channel-title').textContent = active?.name || '업무 대화';
     $('channel-symbol').textContent = active?.kind === 'direct' ? initial(active.name) : '#';
     const count = active?.members?.length;
@@ -250,19 +277,104 @@
     const url = new URL(location.href);
     if (active) url.searchParams.set('channel', active.id); else url.searchParams.delete('channel');
     if (threadId) url.searchParams.set('thread', threadId); else url.searchParams.delete('thread');
+    if (threadId && openTarget) url.searchParams.set('message', openTarget); else url.searchParams.delete('message');
     if (url.href !== location.href) history[mode === 'push' ? 'pushState' : 'replaceState'](null, '', url);
   }
   function navigateFromUrl() {
     const params = new URLSearchParams(location.search);
     const found = channels.find(c => c.id === params.get('channel'));
-    select(found || channels[0] || null, { root: found ? params.get('thread') : null, history: 'replace' });
+    select(found || channels[0] || null, { root: found ? params.get('thread') : null, target: found ? params.get('message') : null, history: 'replace' });
   }
   function draftKey(form) { return active && (form !== replyForm || threadId) ? active.id + '/' + (form === replyForm ? threadId : '') : ''; }
+  function fileSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return Math.ceil(bytes / 1024) + ' KB';
+    return Number((bytes / 1024 / 1024).toFixed(1)) + ' MB';
+  }
+  function updateSubmit(form) {
+    const key = draftKey(form);
+    form.querySelector('[type=submit]').disabled = !key || Boolean(deliveries.get(key)?.sending) ||
+      (!form.elements.body.value.trim() && !(fileLimits && fileDrafts.get(key)?.length));
+  }
+  function renderFiles(form) {
+    const key = draftKey(form), files = fileDrafts.get(key) || [];
+    const pending = Boolean(deliveries.get(key)?.sending);
+    const picker = form.querySelector('.attach-button'), list = form.querySelector('.attachment-drafts');
+    picker.disabled = !fileLimits || !key || pending;
+    picker.title = fileLimits ? '파일 선택 · 최대 ' + fileLimits.max_files + '개, 합계 ' + fileSize(fileLimits.max_total_bytes) : '운영 서버 적용 후 파일을 첨부할 수 있습니다.';
+    const status = form.querySelector('.upload-status');
+    status.textContent = files.length && pending ? '파일 전송 중…' : '';
+    list.hidden = !files.length;
+    list.replaceChildren(...files.map(file => {
+      const item = el('li', 'draft-file');
+      const label = el('span', 'file-name', file.name); label.title = file.name;
+      const remove = button('×', 'file-remove', () => {
+        if (draftKey(form) !== key || deliveries.get(key)?.sending) return;
+        const updated = files.filter(other => other !== file);
+        if (updated.length) fileDrafts.set(key, updated); else fileDrafts.delete(key);
+        renderFiles(form);
+      });
+      remove.disabled = pending;
+      remove.setAttribute('aria-label', file.name + ' 첨부 취소');
+      item.append(label, el('span', 'file-size', fileSize(file.size)), remove); return item;
+    }));
+    updateSubmit(form);
+  }
+  function chooseFiles(form) {
+    const key = draftKey(form), picker = form.elements.files;
+    const chosen = [...picker.files];
+    const intendedDraft = picker.dataset.draft, intendedSession = picker.dataset.session;
+    delete picker.dataset.draft; delete picker.dataset.session;
+    picker.value = '';
+    if (!chosen.length || !fileLimits || !key || active?.can_post === false || deliveries.get(key)?.sending ||
+        intendedDraft !== key || intendedSession !== staff?.sessionMarker) return;
+    const files = [...(fileDrafts.get(key) || []), ...chosen];
+    const error = form.querySelector('[role=alert]');
+    if (files.length > fileLimits.max_files) error.textContent = '파일은 한 번에 ' + fileLimits.max_files + '개까지 첨부할 수 있습니다.';
+    else if (files.some(f => !f.size)) error.textContent = '비어 있는 파일은 보낼 수 없습니다.';
+    else if (files.some(f => {
+      const name = f.name.trim().normalize('NFC');
+      return !name || name === '.' || name === '..' || [...name].length > 240 ||
+        /[\\/\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(name);
+    })) error.textContent = '파일 이름을 확인해 주세요. 이름은 240자 이내여야 합니다.';
+    else if (files.reduce((sum, f) => sum + f.size, 0) > fileLimits.max_total_bytes) error.textContent = '한 메시지에 첨부하는 파일의 합계는 ' + fileSize(fileLimits.max_total_bytes) + ' 이하여야 합니다.';
+    else {
+      fileDrafts.set(key, files); error.textContent = ''; renderFiles(form);
+    }
+  }
+  function encodeFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const value = String(reader.result);
+        resolve({ name: file.name, data: value.slice(value.indexOf(',') + 1) });
+      };
+      reader.onerror = reader.onabort = () => reject(new Error(file.name + ' 파일을 읽을 수 없습니다. 다시 선택해 주세요.'));
+      reader.readAsDataURL(file);
+    });
+  }
+  async function saveFile(file, channel, control) {
+    if (control.disabled || !staff || !fileLimits) return;
+    const version = loginVersion, session = staff.sessionMarker;
+    const current = () => version === loginVersion && session === staff?.sessionMarker && active?.id === channel;
+    control.disabled = true;
+    control.setAttribute('aria-busy', 'true');
+    try {
+      const { payload } = await request(path('file', { channel, id: file.id }), undefined, {}, true);
+      if (!current()) return;
+      if (payload.size !== file.size) throw new Error('파일 크기를 확인할 수 없습니다. 다시 시도해 주세요.');
+      const href = URL.createObjectURL(payload), link = el('a');
+      link.href = href; link.download = file.name;
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 10000);
+    } catch (e) { if (current() && !authError(e)) notify(e.message); }
+    finally { control.disabled = false; control.removeAttribute('aria-busy'); }
+  }
   function restoreDraft(form) {
     const key = draftKey(form);
     form.elements.body.value = drafts.get(key) || '';
     form.querySelector('[role=alert]').textContent = '';
-    form.querySelector('[type=submit]').disabled = Boolean(deliveries.get(key)?.sending) || !form.elements.body.value.trim();
+    renderFiles(form);
   }
   function setNav(open) {
     $('workspace').dataset.nav = open ? 'open' : 'closed';
@@ -338,11 +450,27 @@
     const stamp = el('time', '', timeFormat.format(date));
     stamp.dateTime = row.created_at; stamp.title = dayFormat.format(date) + ' ' + timeFormat.format(date);
     meta.append(el('strong', '', name), stamp);
-    const body = el('p', 'message-body'); linkText(body, row.body);
-    window.MessengerSocial?.highlight(body, active?.members || []);
+    const body = el('p', 'message-body');
+    if (row.deleted_at) body.textContent = '삭제한 메시지입니다.';
+    else {
+      linkText(body, row.body || '');
+      window.MessengerSocial?.highlight(body, active?.members || []);
+    }
     content.append(meta, body);
     const channel = active.id, session = staff.sessionMarker, version = loginVersion;
-    if (fullWorkspace && window.MessengerSocial && active.can_post !== false) {
+    if (!row.deleted_at && fileLimits && row.attachments?.length) {
+      const list = el('ul', 'message-files'); list.setAttribute('aria-label', '첨부 파일');
+      for (const file of row.attachments) {
+        const item = el('li');
+        const download = button('', 'file-download', () => saveFile(file, channel, download));
+        download.setAttribute('aria-label', file.name + ' 다운로드');
+        download.append(el('span', 'file-name', file.name), el('span', 'file-size', fileSize(file.size)), el('span', 'download-label', '다운로드'));
+        item.append(download); list.append(item);
+      }
+      content.append(list);
+    }
+    window.MessengerActions?.attach(meta, row, active);
+    if (!row.deleted_at && fullWorkspace && window.MessengerSocial && active.can_post !== false) {
       const reactions = window.MessengerSocial.reactions(row, { onChange: async (emoji, enabled) => {
         try {
           const result = await api(path('reaction', { channel }), { messageId: row.id, emoji, active: enabled });
@@ -362,7 +490,7 @@
         }
       } });
       content.append(reactions);
-    } else if (row.reactions?.length) {
+    } else if (!row.deleted_at && row.reactions?.length) {
       content.append(el('div', 'reaction-summary', row.reactions.map(r => r.emoji + ' ' + r.count).join('  ')));
     }
     if (showReply) {
@@ -484,7 +612,7 @@
       const roster = await api('channels');
       if (!staff || version !== loginVersion) return;
       if (roster.staff.sessionMarker !== staff.sessionMarker) {
-        closeDialog(); drafts.clear(); deliveries.clear(); readMessages.clear(); active = threadId = timeline = discussion = null;
+        closeDialog(); drafts.clear(); fileDrafts.clear(); deliveries.clear(); readMessages.clear(); active = threadId = timeline = discussion = null;
         applyRoster(roster); navigateFromUrl(); return;
       }
       applyRoster(roster); setConnection(true);
@@ -694,7 +822,7 @@
     const channelLabel = (channel?.kind === 'direct' ? '' : '# ') + (channel?.name || message.channel_name || '');
     const posted = new Date(message.last_activity_at || message.created_at);
     result.append(el('strong', 'result-meta', channelLabel + ' · ' + (message.author_name || '팀원')),
-      el('span', 'result-body', message.body),
+      el('span', 'result-body', message.deleted_at ? '삭제한 메시지입니다.' : message.body || message.attachments?.map(file => file.name).join(', ') || '첨부 파일'),
       el('span', 'result-meta', dayFormat.format(posted) + (inboxThreads ? ' · 답글 ' + message.replies + '개' : '')));
     return result;
   }
@@ -760,33 +888,49 @@
 
   for (const form of [channelForm, replyForm]) {
     const editor = form.elements.body, submit = form.querySelector('[type=submit]');
+    const picker = form.elements.files;
+    form.querySelector('.attach-button').addEventListener('click', () => {
+      const key = draftKey(form);
+      if (!fileLimits || !key || active?.can_post === false || deliveries.get(key)?.sending) return;
+      picker.dataset.draft = key; picker.dataset.session = staff.sessionMarker;
+      picker.click();
+    });
+    picker.addEventListener('change', () => chooseFiles(form));
     window.MessengerSocial?.bindMentions(editor, () => fullWorkspace ? active?.members || [] : []);
     editor.addEventListener('input', () => {
       const key = draftKey(form); if (!key) return;
       if (editor.value) drafts.set(key, editor.value); else drafts.delete(key);
-      submit.disabled = Boolean(deliveries.get(key)?.sending) || !editor.value.trim();
+      updateSubmit(form);
     });
     editor.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
       if (window.MessengerSocial?.isSelecting(editor)) return;
       event.preventDefault();
-      if (!submit.disabled && editor.value.trim()) form.requestSubmit();
+      if (!submit.disabled) form.requestSubmit();
     });
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const key = draftKey(form), body = editor.value.trim(), channel = active?.id;
       const parent = form === replyForm ? threadId : null, version = loginVersion;
-      if (!key || !body || active?.can_post === false || deliveries.get(key)?.sending) return;
+      if (!key || (!body && !(fileLimits && fileDrafts.get(key)?.length)) || active?.can_post === false || deliveries.get(key)?.sending) return;
+      const files = fileDrafts.get(key), session = staff.sessionMarker;
       const previous = deliveries.get(key);
-      const delivery = { body, id: previous?.body === body ? previous.id : crypto.randomUUID(), sending: true };
-      deliveries.set(key, delivery); submit.disabled = true;
+      const delivery = { body, files, id: previous?.body === body && previous.files === files ? previous.id : crypto.randomUUID(), sending: true };
+      deliveries.set(key, delivery); renderFiles(form);
       form.querySelector('[role=alert]').textContent = '';
       try {
         const payload = { body, author: 'staff' };
         if (fullWorkspace) payload.request_id = delivery.id;
-        await api(path('messages', { channel, parent }), payload);
-        if (!staff || version !== loginVersion) return;
+        if (files?.length) {
+          payload.attachments = await Promise.all(files.map(encodeFile));
+          if (!fileLimits || version !== loginVersion || staff?.sessionMarker !== session) throw new Error('세션이 변경되었습니다. 파일을 다시 선택해 주세요.');
+          if (!channels.some(c => c.id === channel && c.can_post !== false)) throw new Error('대화에 파일을 보낼 권한이 없습니다.');
+        }
+        const sent = await api(path('messages', { channel, parent }), payload);
+        if (!sent.id) throw new Error('메시지 전송을 확인할 수 없습니다. 다시 시도해 주세요.');
+        if (!staff || version !== loginVersion || staff.sessionMarker !== session) return;
         if (drafts.get(key)?.trim() === body) drafts.delete(key);
+        if (fileDrafts.get(key) === files) fileDrafts.delete(key);
         deliveries.delete(key);
         if (key === draftKey(form) && editor.value.trim() === body) editor.value = '';
         if (active?.id === channel) {
@@ -794,12 +938,12 @@
           void loadPage(timeline);
         }
       } catch (e) {
-        if (version !== loginVersion || authError(e)) return;
+        if (version !== loginVersion || session !== staff?.sessionMarker || authError(e)) return;
         delivery.sending = false;
         if (key === draftKey(form)) form.querySelector('[role=alert]').textContent = e.message;
         if (e.status === 403 || e.status === 404) void sync();
       } finally {
-        if (key === draftKey(form)) submit.disabled = Boolean(deliveries.get(key)?.sending) || !editor.value.trim();
+        if (key === draftKey(form)) renderFiles(form);
       }
     });
   }
@@ -823,7 +967,7 @@
     window.google?.accounts?.id?.disableAutoSelect();
     const signOut = request('sign-out', {}).catch(() => {});
     const signedOutUrl = new URL(location.href);
-    signedOutUrl.searchParams.delete('channel'); signedOutUrl.searchParams.delete('thread');
+    signedOutUrl.searchParams.delete('channel'); signedOutUrl.searchParams.delete('thread'); signedOutUrl.searchParams.delete('message');
     history.replaceState(null, '', signedOutUrl);
     void showLogin(); await signOut;
   });
@@ -849,5 +993,6 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void sync(); });
   window.addEventListener('online', sync);
   window.addEventListener('offline', () => setConnection(false));
+  window.MessengerActions?.init({api, path, beginDialog, closeDialog, resultButton, notify, sync, getChannel: () => active, getSession: () => staff?.sessionMarker, authError});
   void showLogin();
 })();

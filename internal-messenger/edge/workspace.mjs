@@ -1,5 +1,7 @@
 import { decorateChannels, decorateMessages, handleActivity } from './activity.mjs';
 import { getInbox } from './inbox.mjs';
+import { attachMetadata, downloadFile, fileLimits, parseFiles, storeFiles, verifyFileRetry } from './files.mjs';
+import { actionFields, handleMessageAction, listMarkedMessages } from './message-actions.mjs';
 
 const schema = 'lawyeon_messenger';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,8 +31,9 @@ async function channelList(client, staff, sessionMarker) {
   const directory = await client.query(`select id, name from ${schema}.directory() order by name, id`);
   return {
     staff: {id: staff.id, name: staff.display_name, canPostAsRelo: false, canManageStaff: staff.can_manage_staff, sessionMarker},
-    channels: await decorateChannels(client, channels),
-    directory: directory.rows
+    channels: await decorateChannels(client, channels, staff.message_actions),
+    directory: directory.rows,
+    capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true }
   };
 }
 
@@ -66,26 +69,30 @@ async function approveStaff(client, staff, data) {
   return rows[0];
 }
 
-const messageFields = `m.id, m.channel_id, m.parent_id, m.created_at, m.body, m.display_author,
+const messageFields = `m.id, m.channel_id, m.parent_id, m.created_at, m.body, m.display_author, m.attachment_only,
   ${schema}.visible_author(m.channel_id, m.id) as author_name`;
+
+function messageProjection(staff) {
+  return staff.message_actions ? messageFields + ', ' + actionFields : messageFields;
+}
 
 async function visibleChannel(client, channel) {
   const {rowCount} = await client.query(`select id from ${schema}.channels where id = $1`, [channel]);
   if (!rowCount) throw invalid(404);
 }
 
-async function messageRoot(client, channel, parent) {
+async function messageRoot(client, staff, channel, parent) {
   if (!parent) return null;
-  const {rows} = await client.query(`select ${messageFields} from ${schema}.messages m
+  const {rows} = await client.query(`select ${messageProjection(staff)} from ${schema}.messages m
     where m.channel_id = $1 and m.id = $2 and m.parent_id is null`, [channel, parent]);
   if (!rows.length) throw invalid(404);
   return rows[0];
 }
 
-async function messagePage(client, url, channel, parent) {
+async function messagePage(client, staff, url, channel, parent) {
   const cursor = url.searchParams.has('before') ? id(url.searchParams.get('before')) : null;
-  const root = await messageRoot(client, channel, parent);
-  const {rows} = await client.query(`select ${messageFields},
+  const root = await messageRoot(client, staff, channel, parent);
+  const {rows} = await client.query(`select ${messageProjection(staff)},
     (select count(*)::int from ${schema}.messages r where r.channel_id = m.channel_id and r.parent_id = m.id) as replies
     from ${schema}.messages m
     where m.channel_id = $1 and m.parent_id is not distinct from $2::uuid
@@ -95,29 +102,36 @@ async function messagePage(client, url, channel, parent) {
   const more = rows.length > 100;
   if (more) rows.pop();
   const nextCursor = more ? rows[rows.length - 1].id : null;
-  const decorated = await decorateMessages(client, root ? [...rows, root] : rows);
+  const withReactions = await decorateMessages(client, root ? [...rows, root] : rows);
+  const decorated = await attachMetadata(client, withReactions);
   return {root: root ? decorated.pop() : null, messages: decorated.reverse(), nextCursor};
 }
 
 async function sendMessage(client, staff, channel, parent, data) {
-  if (typeof data?.body !== 'string' || !data.body.trim() || data.body.length > 12000) throw invalid();
+  if (typeof data?.body !== 'string' || data.body.length > 12000) throw invalid();
   if (data.author !== undefined && data.author !== 'staff') throw invalid(403);
   const requestId = data.request_id === undefined ? null : id(data.request_id);
-  const body = data.body.trim();
+  const files = parseFiles(data.attachments);
+  const caption = data.body.trim();
+  if ((!caption && !files.length) || (files.length && !requestId)) throw invalid();
+  const attachmentOnly = !caption;
+  const body = caption || '첨부파일';
   if (requestId) {
     await client.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [staff.id + ':' + requestId]);
-    const {rows} = await client.query(`select id, channel_id, parent_id, body from ${schema}.messages
+    const {rows} = await client.query(`select id, channel_id, parent_id, body, attachment_only from ${schema}.messages
       where actor_id = $1 and request_id = $2`, [staff.id, requestId]);
     if (rows.length) {
       const prior = rows[0];
-      if (prior.channel_id !== channel || prior.parent_id !== parent || prior.body !== body) throw invalid(409);
+      if (prior.channel_id !== channel || prior.parent_id !== parent || prior.body !== body || prior.attachment_only !== attachmentOnly) throw invalid(409);
+      await verifyFileRetry(client, prior.id, files);
       return {id: prior.id};
     }
   }
-  if (parent) await messageRoot(client, channel, parent);
+  if (parent) await messageRoot(client, staff, channel, parent);
   const {rows} = await client.query(`insert into ${schema}.messages
-    (channel_id, parent_id, actor_id, display_author, body, request_id)
-    values ($1, $2, $3, 'staff', $4, $5) returning id`, [channel, parent, staff.id, body, requestId]);
+    (channel_id, parent_id, actor_id, display_author, body, request_id, attachment_only)
+    values ($1, $2, $3, 'staff', $4, $5, $6) returning id`, [channel, parent, staff.id, body, requestId, attachmentOnly]);
+  await storeFiles(client, channel, rows[0].id, files);
   return rows[0];
 }
 
@@ -125,12 +139,16 @@ async function search(client, staff, url) {
   const term = (url.searchParams.get('q') || '').trim();
   if (!term || term.length > 200) throw invalid();
   const channel = url.searchParams.has('channel') ? id(url.searchParams.get('channel')) : null;
-  const {rows} = await client.query(`select ${messageFields}, c.kind, c.name,
+  const {rows} = await client.query(`select ${messageProjection(staff)}, c.kind, c.name,
     case when c.kind = 'direct' then ${schema}.channel_info(c.id)->'members' end as members
     from ${schema}.messages m join ${schema}.channels c on c.id = m.channel_id
-    where ($1::uuid is null or m.channel_id = $1) and strpos(lower(m.body), lower($2)) > 0
+    where ($1::uuid is null or m.channel_id = $1) ${staff.message_actions ? 'and m.deleted_at is null' : ''}
+      and (strpos(lower(m.body), lower($2)) > 0 or exists (
+        select 1 from ${schema}.message_files f where f.message_id = m.id and strpos(lower(f.name), lower($2)) > 0
+      ))
     order by m.created_at desc, m.id desc limit 50`, [channel, term]);
-  return {messages: rows.map(row => {
+  const withFiles = await attachMetadata(client, rows);
+  return {messages: withFiles.map(row => {
     const {kind, name, members, ...message} = row;
     return {...message, channel_name: displayName({kind, name, members}, staff.id)};
   })};
@@ -141,15 +159,24 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   if (method === 'POST' && route === 'channels') return openChannel(client, payload);
   if (method === 'POST' && route === 'staff') return approveStaff(client, staff, payload);
   if (method === 'GET' && route === 'search') return search(client, staff, url);
-  if (method === 'GET' && route === 'inbox') return getInbox(client, staff, url.searchParams.get('view'));
-  if (!['channel-info', 'messages', 'reaction', 'read'].includes(route)) throw invalid(404);
+  if (method === 'GET' && route === 'inbox') {
+    const result = await getInbox(client, staff, url.searchParams.get('view'));
+    return {...result, messages: await attachMetadata(client, result.messages)};
+  }
+  if (staff.message_actions && method === 'GET' && route === 'message-list') {
+    const result = await listMarkedMessages(client, staff, url);
+    return {...result, messages: await attachMetadata(client, result.messages)};
+  }
+  if (staff.message_actions && method === 'POST' && route === 'message-action') return handleMessageAction(client, staff, url, payload);
+  if (!['channel-info', 'messages', 'reaction', 'read', 'file'].includes(route)) throw invalid(404);
   const channel = id(url.searchParams.get('channel'));
   await visibleChannel(client, channel);
+  if (route === 'file' && method === 'GET') return downloadFile(client, channel, id(url.searchParams.get('id')), staff.message_actions);
   if (route === 'channel-info' && method === 'POST') return updateCase(client, channel, payload);
-  if (route === 'reaction' || route === 'read') return handleActivity(client, {method, route, channel, payload});
+  if (route === 'reaction' || route === 'read') return handleActivity(client, {method, route, channel, payload, messageActions: staff.message_actions});
   if (route !== 'messages') throw invalid(405);
   const parent = url.searchParams.has('parent') ? id(url.searchParams.get('parent')) : null;
-  if (method === 'GET') return messagePage(client, url, channel, parent);
+  if (method === 'GET') return messagePage(client, staff, url, channel, parent);
   if (method === 'POST') return sendMessage(client, staff, channel, parent, payload);
   throw invalid(405);
 }

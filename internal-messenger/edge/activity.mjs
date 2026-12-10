@@ -21,14 +21,14 @@ export async function decorateMessages(client, messages) {
   return messages.map(message => ({ ...message, reactions: byMessage.get(message.id) ?? [] }));
 }
 
-export async function decorateChannels(client, channels) {
+export async function decorateChannels(client, channels, messageActions) {
   if (!channels.length) return channels;
   const { rows } = await client.query(`
     select m.channel_id, count(*)::int as unread
       from lawyeon_messenger.messages m
       left join lawyeon_messenger.channel_reads r
         on r.channel_id = m.channel_id and r.staff_id = (select lawyeon_messenger.actor())
-     where m.channel_id = any($1::uuid[]) and m.parent_id is null
+     where m.channel_id = any($1::uuid[]) and m.parent_id is null ${messageActions ? 'and m.deleted_at is null' : ''}
        and m.actor_id <> (select lawyeon_messenger.actor())
        and (r.read_at is null or (m.created_at, m.id) > (r.read_at, r.read_id))
      group by m.channel_id`, [channels.map(channel => channel.id)]);
@@ -36,7 +36,7 @@ export async function decorateChannels(client, channels) {
   return channels.map(channel => ({ ...channel, unread: unread.get(channel.id) ?? 0 }));
 }
 
-export async function handleActivity(client, { route, method, channel, payload }) {
+export async function handleActivity(client, { route, method, channel, payload, messageActions }) {
   if (method !== 'POST') throw rejected(405);
   if (!uuid.test(channel) || !uuid.test(payload?.messageId)) throw rejected(400);
   const id = payload.messageId;
@@ -60,7 +60,8 @@ export async function handleActivity(client, { route, method, channel, payload }
   if (!emojis.has(payload.emoji) || typeof payload.active !== 'boolean') throw rejected(400);
   const target = await client.query(`
     select 1 from lawyeon_messenger.messages
-     where channel_id = $1 and id = $2 and lawyeon_messenger.is_member(channel_id, true)`, [channel, id]);
+     where channel_id = $1 and id = $2 and lawyeon_messenger.is_member(channel_id, true)
+       ${messageActions ? 'and deleted_at is null' : ''}`, [channel, id]);
   if (!target.rowCount) throw rejected(404);
   const values = [channel, id, payload.emoji];
   if (payload.active) {

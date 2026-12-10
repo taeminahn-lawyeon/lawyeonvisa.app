@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { workspaceRequest } from './workspace.mjs';
+import { fileDisposition, messageRequestLimit } from './files.mjs';
 
 const COOKIE = '__Host-lawyeon_session';
 const NONCE = '__Host-lawyeon_nonce';
@@ -39,12 +40,12 @@ export function isGoogleIdentity(claims, nonce) {
     typeof claims.email==='string' && claims.email.length<=254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(claims.email) &&
     typeof claims.sub==='string' && /^[0-9]{1,255}$/.test(claims.sub) && claims.nonce===nonce;
 }
-async function body(request) {
+async function body(request, limit = 64 * 1024) {
   if(!/^application\/json(?:;|$)/i.test(request.headers['content-type']??'')) throw bad(415);
   let size=0; const chunks=[];
   for await (const data of request) {
     size+=data.length;
-    if(size>64*1024) throw bad(413);
+    if(size>limit) throw bad(413);
     chunks.push(data);
   }
   try {return JSON.parse(Buffer.concat(chunks).toString());}
@@ -68,7 +69,10 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
       await client.query("select set_config('lawyeon_messenger.google_subject',$1,true)",[identity.sub]);
       await client.query("select set_config('lawyeon_messenger.google_email',$1,true)",[identity.email]);
       if (bind) await client.query('select lawyeon_messenger.bind_identity($1)', [identity.email]);
-      const staff=(await client.query("select id,display_name,can_manage_staff from lawyeon_messenger.staff where email=$1",[identity.email])).rows[0];
+      const staff=(await client.query(`select id,display_name,can_manage_staff,
+        coalesce(has_function_privilege(current_user,
+          to_regprocedure('lawyeon_messenger.change_message(uuid,uuid,text,text,integer,boolean)'), 'EXECUTE'), false) as message_actions
+        from lawyeon_messenger.staff where email=$1`,[identity.email])).rows[0];
       if(!staff) throw bad(403);
       const result=await fn(client,staff);
       await client.query('commit');
@@ -126,12 +130,16 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
       const identity=openCookie(key,jar[COOKIE],'session');
       if(!identity) throw bad(401);
       const route = u.pathname.slice('/api/'.length);
-      const payload = method === 'POST' ? await body(req) : null;
+      const payload = method === 'POST' ? await body(req, route === 'messages' ? messageRequestLimit : undefined) : null;
       const result = await db(identity,(client,staff)=>workspaceRequest(client,staff,{
         method,route,url:u,payload,
         sessionMarker:signature(key,'workspace-session:'+jar[COOKIE]).subarray(0,16).toString('base64url')
       }));
       const created = method === 'POST' && ['channels','messages','staff'].includes(route);
+      if (method === 'GET' && route === 'file') {
+        res.writeHead(200,{...headers,'Content-Type':'application/octet-stream','Content-Disposition':fileDisposition(result.name)});
+        return res.end(result.bytes);
+      }
       return json(res,created ? 201 : 200,result);
     } catch(error) {
       const dbErrors = {'42501':403,'22023':400,'23514':400,'23505':409,'23503':404,'P0002':404,'P0001':400};
