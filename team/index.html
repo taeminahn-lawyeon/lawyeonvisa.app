@@ -11,7 +11,7 @@
   <title>로연 팀 메신저 · 출입국이민법센터</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/team/app.css?v=20261210-7">
+  <link rel="stylesheet" href="/team/app.css?v=20261210-8">
   <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
   <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-2">
   <link rel="stylesheet" href="/team/channel-work.css?v=20261210-1">
@@ -19,12 +19,12 @@
   <script src="/team/social.js?v=20261210-2" defer></script>
   <script src="/team/formatting.js?v=20261210-1" defer></script>
   <script src="/team/message-actions.js?v=20261210-5" defer></script>
-  <script src="/team/channel-work.js?v=20261210-1" defer></script>
+  <script src="/team/channel-work.js?v=20261210-2" defer></script>
   <script src="/team/conversation-tabs.js?v=20261210-2" defer></script>
-  <script src="/team/drafts.js?v=20261210-1" defer></script>
+  <script src="/team/drafts.js?v=20261210-2" defer></script>
   <script src="/team/sidebar-width.js?v=1" defer></script>
   <script src="/team/voice-clips.js?v=1" defer></script>
-  <script src="/team/app.js?v=20261210-8" defer></script>
+  <script src="/team/app.js?v=20261210-9" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -138,7 +138,7 @@
         <button type="button" id="nav-open" class="icon-button mobile-only" aria-label="채널 목록 열기"><svg class="icon"><use href="#i-menu"/></svg></button>
         <span id="channel-symbol" class="channel-symbol" aria-hidden="true">#</span>
         <div class="heading-group"><h1 id="channel-title">대화</h1><p id="channel-subtitle"></p></div>
-        <button type="button" id="channel-details" class="detail-button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>채널 정보</span></button>
+        <button type="button" id="channel-details" class="detail-button" aria-label="채널 정보" title="채널 정보"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>채널 정보</span></button>
       </header>
       <div id="conversation-tabs" class="conversation-tabs" role="tablist" aria-label="대화 보기" hidden>
         <button type="button" role="tab" id="tab-messages" data-view="messages" aria-controls="conversation-chat" aria-selected="true">메시지</button>
@@ -167,7 +167,7 @@
     </main>
     <aside id="thread" class="thread" aria-labelledby="thread-title" hidden>
       <header class="thread-header">
-        <h2 id="thread-title">스레드</h2>
+        <div class="heading-group thread-heading"><h2 id="thread-title">스레드</h2><span id="thread-channel-name"></span></div>
         <button type="button" id="thread-link" class="icon-button" title="스레드 링크 복사" aria-label="스레드 링크 복사"><svg class="icon"><use href="#i-link"/></svg></button>
         <button type="button" id="thread-close" class="icon-button" title="스레드 닫기" aria-label="스레드 닫기"><svg class="icon"><use href="#i-close"/></svg></button>
       </header>

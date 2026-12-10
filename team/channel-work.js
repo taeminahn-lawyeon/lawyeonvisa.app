@@ -305,5 +305,9 @@
     } else if(s.name==='canvas') canvas(s,draft);
     else tasks(s,draft);
   }
-  window.ChannelWork = {init(hooks){app=hooks;},context,show,refresh};
+  function forgetChannel(id) {
+    drafts.delete(id+'/canvas'); drafts.delete(id+'/tasks');
+    if (state?.channel === id) show(null);
+  }
+  window.ChannelWork = {init(hooks){app=hooks;},context,show,refresh,forgetChannel};
 })();

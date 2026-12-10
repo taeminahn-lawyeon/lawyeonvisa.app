@@ -21,12 +21,26 @@ function displayName(row, ownId) {
   return row.members?.find(member => member.id !== ownId)?.name || row.name;
 }
 
+async function channelManagementEnabled(client) {
+  const {rows} = await client.query(`select bool_and(coalesce(has_function_privilege(current_user,
+    to_regprocedure(signature), 'EXECUTE'), false)) as enabled
+    from unnest($1::text[]) as functions(signature)`, [[
+    schema+'.can_rename_channel(uuid)', schema+'.rename_channel(uuid,text,text)',
+    schema+'.can_delete_channel(uuid)', schema+'.delete_channel(uuid,text)'
+  ]]);
+  return rows[0].enabled === true;
+}
+
 async function channelList(client, staff, sessionMarker) {
+  const manageChannels = await channelManagementEnabled(client);
   const result = await client.query(`
     select c.id, c.kind, c.name, info->'members' as members,
            (select p.id from ${schema}.channels p where p.id = (to_jsonb(c)->>'parent_id')::uuid) as parent_id,
+           to_jsonb(c)->>'sidebar_group' as sidebar_group, (to_jsonb(c)->>'sidebar_order')::int as sidebar_order,
            info->>'status' as status, info->>'next_action' as next_action,
            coalesce((info->>'can_manage_members')::boolean, false) as can_add_members,
+           ${manageChannels ? schema+'.can_rename_channel(c.id)' : 'false'} as can_rename,
+           ${manageChannels ? schema+'.can_delete_channel(c.id)' : 'false'} as can_delete,
            ${schema}.is_member(c.id, true) as can_post
     from ${schema}.channels c
     cross join lateral ${schema}.channel_info(c.id) as details(info)
@@ -38,8 +52,24 @@ async function channelList(client, staff, sessionMarker) {
     channels: await decorateChannels(client, channels, staff.message_actions),
     directory: directory.rows,
     capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true, conversationFiles: true,
-      privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true }
+      privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true,
+      channelRename: manageChannels, channelDelete: manageChannels }
   };
+}
+
+async function manageChannel(client, channel, data) {
+  if (!await channelManagementEnabled(client)) throw invalid(404);
+  // Keep the exact old name for the compare-and-swap. Imported rooms may predate the 100-character creation limit.
+  if (typeof data.expectedName !== 'string' || !data.expectedName.length || /[\u0000\ud800-\udfff]/u.test(data.expectedName)) throw invalid();
+  if (data.action === 'delete') {
+    const {rows} = await client.query(`select ${schema}.delete_channel($1,$2) as result`, [channel,data.expectedName]);
+    return rows[0].result;
+  }
+  if (typeof data.name !== 'string' || /[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/u.test(data.name)) throw invalid();
+  const name = data.name.trim();
+  if (!name || [...name].length > 100) throw invalid();
+  const {rows} = await client.query(`select ${schema}.rename_channel($1,$2,$3) as result`, [channel,name,data.expectedName]);
+  return rows[0].result;
 }
 
 async function openChannel(client, data) {
@@ -238,6 +268,9 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   if (!channelWork && !['channel-info', 'messages', 'reaction', 'read', 'file', 'conversation-files'].includes(route)) throw invalid(404);
   const channel = id(url.searchParams.get('channel'));
   await visibleChannel(client, channel);
+  if (route === 'channel-info' && method === 'POST' && (payload?.action === 'rename' || payload?.action === 'delete')) {
+    return manageChannel(client, channel, payload);
+  }
   if (channelWork) return channelWorkRequest(client, channel, method, url.searchParams, payload);
   if (route === 'conversation-files' && method === 'GET') return listConversationFiles(client, channel, url.searchParams, staff.message_actions);
   if (route === 'file' && method === 'GET') return downloadFile(client, channel, id(url.searchParams.get('id')), staff.message_actions);
