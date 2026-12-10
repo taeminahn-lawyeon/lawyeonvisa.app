@@ -491,6 +491,7 @@
   function updateReplyAuthor() {
     const allowed = canReplyAsRelo();
     $('reply-author-control').hidden = !allowed;
+    replyAuthor.options[0].textContent = (allowed && staff.name) || '내 이름';
     if (!allowed) replyAuthor.value = 'staff';
     replyAuthor.disabled = !allowed || Boolean(deliveries.get(draftKey(replyForm))?.sending);
     const send = replyForm.querySelector('[type=submit]');
