@@ -17,6 +17,10 @@ begin
     values(sv,sv||'@example.invalid','Private fixture',true) returning id into c;
   perform set_config(k,su,true);
   private_room:=lawyeon_messenger.open_channel('case','Unrelated fixture',array[b,c]);
+  -- On 025+ the administrator first joins by default, then explicitly leaves this unheld room.
+  if to_regprocedure('lawyeon_messenger.default_channel_members()') is not null then
+    delete from lawyeon_messenger.channel_members where channel_id=private_room and staff_id=a;
+  end if;
   dm:=lawyeon_messenger.open_channel('direct',null,array[c]);
   insert into lawyeon_messenger.messages(channel_id,actor_id,body) values(dm,b,'Unrelated private DM');
   perform set_config(k,'30001',true);

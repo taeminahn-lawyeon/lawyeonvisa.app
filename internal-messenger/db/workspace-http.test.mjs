@@ -60,7 +60,12 @@ async function prepareDatabase(admin) {
     if (Number(name.slice(0,3)) > schemaVersion) continue;
     const migration = await readFile(new URL(name, directory), 'utf8');
     if (name.startsWith('011-')) await verifyAdministrationUpgrade(admin,migration);
-    await admin.query(migration);
+    if (name.startsWith('025-')) {
+      const {verifySharedNavigationUpgrade} = await import('./shared-navigation.http.mjs');
+      await verifySharedNavigationUpgrade(admin,migration);
+    } else {
+      await admin.query(migration);
+    }
     if (!name.startsWith('001-')) continue;
     // Reproduce an existing workspace before upgrading it from 001.
     await admin.query('grant lawyeon_messenger_runtime to lawyeon_messenger_edge');
@@ -76,7 +81,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 24 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 25 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -102,7 +107,8 @@ test('private workspace requests on PostgreSQL', async t => {
     [21,"./web-notifications.test.sql","개인 알림과 기기 등록"],
     [22,"./advanced-search.test.sql","권한을 적용한 첨부 검색"],
     [23,"./team-directory.test.sql","팀 디렉터리와 상태"],
-    [24,"./hierarchy-navigation.test.sql","3단계 채널 탐색 및 사건 단계"]];
+    [24,"./hierarchy-navigation.test.sql","채널 탐색 및 사건 단계"],
+    [25,"./shared-navigation.test.sql","기본 채널 참여와 2단계 채널 탐색"]];
   for (const [firstSchema,file,description] of featureFixtures) {
     await t.test(description,{skip:schemaVersion < firstSchema},() => runSqlFixture(file));
   }
@@ -177,6 +183,7 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.equal(Boolean(workspace.capabilities.channelWork),schemaVersion >= 10);
     assert.equal(Boolean(workspace.capabilities.channelRename),schemaVersion >= 11);
     assert.equal(Boolean(workspace.capabilities.channelDelete),schemaVersion >= 11);
+    if (schemaVersion < 25) assert.deepEqual(workspace.capabilities.defaultChannelMembers,[]);
     privateCase = (await json(manager,'channels',{kind:'case',name:'Case documents',members:[colleague.id]})).id;
     direct = (await json(manager,'channels',{kind:'direct',members:[colleague.id]})).id;
     if (schemaVersion < 11) {
@@ -198,7 +205,11 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.ok((await json(outsider,'channels')).channels.every(c => c.id !== privateCase && c.id !== direct));
   });
 
-  await t.test('three-level channel navigation and case transitions', async () => {
+  await t.test('default staff membership, room navigation and DM privacy',{skip:schemaVersion < 25},async () => {
+    const {verifySharedNavigation} = await import('./shared-navigation.http.mjs');
+    await verifySharedNavigation({json,login,manager,teammate,outsider,privateCase,direct});
+  });
+  await t.test('channel navigation and case transitions', async () => {
     const {verifyChannelNavigation} = await import('./navigation.http.mjs');
     await verifyChannelNavigation({json,manager,teammate,outsider,colleague,admin,privateCase,direct,schemaVersion});
   });
@@ -280,6 +291,12 @@ test('private workspace requests on PostgreSQL', async t => {
     await json(teammate,'staff',{email:'unapproved@example.invalid',name:'Unapproved'},403);
     const hiddenName = 'Private isolated room';
     const {id:hiddenRoom} = await json(teammate,'channels',{kind:'case',name:hiddenName,members:[]});
+    if (schemaVersion >= 25) {
+      // The administrator joins new cases by default, then may deliberately leave an ordinary unheld case.
+      const lifecycle = 'channel-lifecycle?channel=' + hiddenRoom;
+      const {version} = await json(manager,lifecycle);
+      await json(manager,lifecycle,{action:'leave',version},200);
+    }
     assert.equal(await rosterRoom(manager,hiddenRoom),undefined);
     await rename(manager,hiddenRoom,hiddenName,'Manager outside room',404);
     await deleteRoom(manager,hiddenRoom,hiddenName,404);

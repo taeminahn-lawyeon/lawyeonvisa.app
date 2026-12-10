@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  let app,button,registration,session,knownDevice=false,polling=false,unread=0,openAfterLogin=false;
+  let app,registration,session,knownDevice=false,openAfterLogin=false;
   const supported=()=>Boolean('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && isSecureContext);
   const ownsWorker=worker=>worker?.scriptURL===new URL('/team/notification-worker.js',location.origin).href;
   const ownsRegistration=reg=>reg?.scope===new URL('/team/',location.origin).href && ownsWorker(reg.active);
@@ -24,8 +24,7 @@
   const same=marker=>marker && marker===session && marker===context()?.session;
   const el=(tag,text='',cls='')=>{const x=document.createElement(tag);x.textContent=text;x.className=cls;return x;};
   function control(text,onClick,cls='secondary'){const b=el('button',text,cls);b.type='button';b.addEventListener('click',onClick);return b;}
-  function label(){button.textContent=unread?'알림함 ('+unread+')':'알림함';}
-  function reset(){session=null;knownDevice=false;polling=false;unread=0;if(button){button.hidden=true;label();}}
+  function reset(){session=null;registration=null;knownDevice=false;}
   async function restoreDevice(marker) {
     if(!supported())return;
     try{
@@ -41,13 +40,8 @@
     const c=context();
     if(!c?.session || !c.enabled){if(session)reset();return;}
     if(session!==c.session){reset();session=c.session;void restoreDevice(session);}
-    button.hidden=false;
     if(openAfterLogin){openAfterLogin=false;const url=new URL(location.href);url.searchParams.delete('notifications');
       history.replaceState(history.state,'',url);void inbox();}
-    if(polling || document.hidden)return;
-    polling=true;const marker=session;
-    try{const data=await get({view:'count'});if(same(marker)){unread=data.unread;label();}}
-    catch(e){if(same(marker))app.authError(e);}finally{if(same(marker))polling=false;}
   }
   function bytes(value) {
     const raw=atob(value.replaceAll('-','+').replaceAll('_','/').padEnd(Math.ceil(value.length/4)*4,'='));
@@ -113,11 +107,17 @@
       container.append(toggle);
     }catch(e){if(modal.current()&&same(marker)&&!app.authError(e))status.textContent='기기 알림 설정을 가져올 수 없습니다. 알림함은 사용할 수 있습니다.';}
   }
+  function addDeviceSettings(modal){
+    if(!context()?.enabled || !session)return;
+    const marker=session;
+    const settings=el('details','', 'advanced');settings.append(el('summary','기기 알림 설정'));
+    settings.addEventListener('toggle',()=>{if(settings.open && !settings.dataset.started){settings.dataset.started='1';void deviceOptions(settings,modal,marker);}});
+    modal.body.append(settings);
+  }
   async function inbox() {
     if(!context()?.enabled || !session)return;
     const marker=session,modal=app.beginDialog('알림함');
-    const settings=el('details','', 'advanced');settings.append(el('summary','기기 알림 설정'));
-    settings.addEventListener('toggle',()=>{if(settings.open && !settings.dataset.started){settings.dataset.started='1';void deviceOptions(settings,modal,marker);}});
+    addDeviceSettings(modal);
     const status=el('p','','search-status');status.setAttribute('role','status');
     const list=el('div','','picker-list');
     const cancel=control('모두 읽음',async()=>{
@@ -125,12 +125,12 @@
       try{await request({action:'read',id:null});if(same(marker)&&modal.current())await inbox();}
       catch(e){if(modal.current()&&!app.authError(e))status.textContent=e.message;}finally{cancel.disabled=false;}
     });
-    modal.body.append(settings,cancel,status,list);let next=null;
+    modal.body.append(cancel,status,list);let next=null;
     async function load(){
       more.disabled=true;
       try{
         const data=await get({view:'inbox',...next});if(!same(marker)||!modal.current())return;
-        unread=data.unread;label();cancel.hidden=!unread;
+        cancel.hidden=!data.unread;
         for(const item of data.items){
           const row=control('',async()=>{
             try{
@@ -151,8 +151,7 @@
     const more=control('더 보기',()=>void load());more.hidden=true;modal.body.append(more);await load();
   }
   function init(options){
-    app=options;button=control('알림함',()=>void inbox(),'inbox-link');button.hidden=true;
-    document.querySelector('.inbox-links').append(button);openAfterLogin=new URL(location.href).searchParams.get('notifications')==='1';
+    app=options;openAfterLogin=new URL(location.href).searchParams.get('notifications')==='1';
     navigator.serviceWorker?.addEventListener('message',event=>{
       if(event.origin===location.origin&&event.data?.type==='open-team-notifications'){
         if(context()?.enabled)void inbox();else openAfterLogin=true;
@@ -160,7 +159,7 @@
     });
     const observer=new MutationObserver(()=>{if(context()?.session!==session)void update();});
     observer.observe(document.getElementById('workspace'),{attributes:true,attributeFilter:['hidden']});
-    window.addEventListener('focus',()=>void update());setInterval(()=>void update(),20000);void update();
+    window.addEventListener('focus',()=>void update());void update();
   }
-  window.MessengerPush={init,reset,refresh:update,signOut,enabled:()=>Boolean(context()?.enabled),subscribed:()=>knownDevice,inbox};
+  window.MessengerPush={init,reset,refresh:update,signOut,addDeviceSettings,subscribed:()=>knownDevice,inbox};
 })();

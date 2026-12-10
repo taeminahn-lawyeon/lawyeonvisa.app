@@ -20,7 +20,11 @@ export async function verifyChannelNavigation({json, manager, teammate, outsider
     return;
   }
 
-  const branches = [
+  const branches = schemaVersion >= 25 ? [
+    [null, ['operations','business']],
+    ['operations', ['finance','hr','infrastructure','general_affairs','assembly']],
+    ['business', ['inquiries','active_cases','closed_cases','sales','new_business']]
+  ] : [
     [null, ['operations','business','assembly']],
     ['operations', ['finance','hr','infrastructure','general_affairs']],
     ['business', ['cases','sales','new_business']],

@@ -51,6 +51,7 @@ async function channelList(client, staff, sessionMarker) {
            (select p.id from ${schema}.channels p where p.id = (to_jsonb(c)->>'parent_id')::uuid) as parent_id,
            to_jsonb(c)->>'sidebar_group' as sidebar_group, (to_jsonb(c)->>'sidebar_order')::int as sidebar_order,
            to_jsonb(c)->>'nav_id' as nav_id, to_jsonb(c)->>'nav_parent' as nav_parent,
+           (to_jsonb(c)->>'nav_visible')::boolean as nav_visible,
            (to_jsonb(c)->>'nav_order')::int as nav_order, to_jsonb(c)->>'case_phase' as case_phase,
            info->>'status' as status, info->>'next_action' as next_action,
            coalesce((info->>'can_manage_members')::boolean, false) as can_add_members,
@@ -62,6 +63,9 @@ async function channelList(client, staff, sessionMarker) {
     order by c.created_at, c.id`);
   const channels = result.rows.map(row => ({...row, name: displayName(row, staff.id)}));
   const directory = await client.query(`select id, name from ${schema}.directory() order by name, id`);
+  const automaticMembers = staff.team_enrollment
+    ? (await client.query(`select ${schema}.default_channel_members() as ids`)).rows[0].ids
+    : [];
   return {
     staff: {id: staff.id, name: staff.display_name, canPostAsRelo: false, canManageStaff: staff.can_manage_staff, sessionMarker},
     channels: await decorateChannels(client, channels, staff.message_actions),
@@ -69,7 +73,7 @@ async function channelList(client, staff, sessionMarker) {
     capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true, conversationFiles: true,
       privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true,
       channelRename: manageChannels, channelDelete: manageChannels,
-      channelNavigation: staff.channel_navigation === true,
+      channelNavigation: staff.channel_navigation === true, defaultChannelMembers: automaticMembers,
       delivery:staff.delivery, sharing:staff.sharing, channelLifecycle:staff.channel_lifecycle,
       workItems:staff.work_items, workflows:staff.workflows, governance:staff.governance,
       teamDirectory:staff.team_directory, pushNotifications:staff.push_notifications, personalWorkspace:staff.personal_workspace, advancedSearch:staff.advanced_search, reactionLibrary:await getReactionLibrary(client) }
