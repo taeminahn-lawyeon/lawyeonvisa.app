@@ -1,0 +1,67 @@
+name: Verify Windows messenger icons
+
+on:
+  pull_request:
+    paths:
+      - 'team/manifest.webmanifest'
+      - 'team/*.png'
+      - 'team/*.ico'
+      - '.github/workflows/team-icon-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  decode-icons:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode the installed app and window icons with Windows Imaging Component
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName PresentationCore
+          $manifest = Get-Content team/manifest.webmanifest -Raw -Encoding UTF8 | ConvertFrom-Json
+          $inputs = [ordered]@{}
+          foreach ($size in 32,48,192,512) {
+            $icon = @($manifest.icons | Where-Object { $_.purpose -eq 'any' -and $_.sizes -eq "${size}x${size}" })
+            if ($icon.Count -ne 1) { throw "Expected one regular ${size}px icon" }
+            $inputs[(Join-Path 'team' $icon[0].src)] = @($size)
+          }
+          $html = Get-Content team/index.html -Raw -Encoding UTF8
+          if ($html -notmatch '<link\s+rel="icon"[^>]*href="/(team/[^"]+\.ico)"') { throw 'Missing messenger ICO' }
+          $inputs[$Matches[1]] = @(16,32,48,256)
+          foreach ($path in $inputs.Keys) {
+            $stream = [IO.File]::OpenRead((Resolve-Path -LiteralPath $path).Path)
+            try {
+              $decoder = [Windows.Media.Imaging.BitmapDecoder]::Create($stream, [Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat, [Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+              $found = @()
+              foreach ($frame in $decoder.Frames) {
+                $image = New-Object Windows.Media.Imaging.FormatConvertedBitmap
+                $image.BeginInit()
+                $image.Source = $frame
+                $image.DestinationFormat = [Windows.Media.PixelFormats]::Bgra32
+                $image.EndInit()
+                $w = $image.PixelWidth
+                $h = $image.PixelHeight
+                if ($w -ne $h) { throw "$path has non-square frame" }
+                $pixels = New-Object byte[] ($w * $h * 4)
+                $image.CopyPixels($pixels, $w * 4, 0)
+                foreach ($point in 0,($w-1),($w*($h-1)),($w*$h-1)) {
+                  if ($pixels[$point*4+3] -ne 0) { throw "$path has an opaque corner at $w px" }
+                }
+                $mid = ([int][Math]::Floor($h/2)*$w + [int][Math]::Floor($w/2))*4
+                if ($pixels[$mid+3] -lt 200) { throw "$path has a blank center at $w px" }
+                $visible = 0
+                for ($i = 3; $i -lt $pixels.Length; $i += 4) { if ($pixels[$i] -ge 128) { $visible++ } }
+                if ($visible -lt $w*$h*.25 -or $visible -gt $w*$h*.85) { throw "Implausible artwork coverage in $path at $w px" }
+                $found += $w
+              }
+              foreach ($size in $inputs[$path]) {
+                if ($found -notcontains $size) { throw "Missing ${size}px frame in $path" }
+              }
+              Write-Output "$path decoded in Windows WIC ($($found -join ', ') px)"
+            } finally { $stream.Dispose() }
+          }
