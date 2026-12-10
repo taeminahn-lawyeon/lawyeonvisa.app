@@ -53,7 +53,7 @@
         app.display(s.key,s.text); notice(s);
       }), button('입력한 내용 저장', () => { s.conflict = false; s.dirty = true; void flush(s); }));
     } else {
-      box.append(button('다시 시도', () => { s.error = false; void flush(s); }));
+      box.append(button('다시 시도', () => { void flush(s); }));
     }
     form.append(box);
   }
@@ -85,7 +85,7 @@
     if (s.write) return s.write;
     s.write = (async () => {
       try {
-        await load(s);
+        await load(s, s.error && !s.dirty);
         while (current(s) && s.dirty && !s.hold && !s.conflict) {
           const text = s.text;
           const remote = await app.api(path(s.key), {body:text, version:s.remote.version});
@@ -119,13 +119,15 @@
   }
   async function prepare(key, text) {
     if (!session) return null;
-    const s = entry(key), change = s.change;
+    const s = entry(key), change = s.change, knownVersion = s.remote?.version;
     s.hold = true; clearTimeout(s.timer);
     try {
       if (s.write) await s.write;
       await load(s);
       if (!current(s)) throw new Error('초안을 사용하던 계정이 변경되었습니다.');
-      return {s,text,change,version:s.conflict ? undefined : s.remote.version};
+      const knownDraft = s.remote.version === knownVersion || !s.remote.body || s.remote.body === text ||
+        (s.dirty && s.change === change && s.text === text);
+      return {s,change,version:s.conflict || !knownDraft ? undefined : s.remote.version};
     } catch (e) { s.hold = false; queue(s); throw e; }
   }
   function finish(token, acknowledged, remote) {
@@ -146,6 +148,7 @@
   }
   async function flushAll() {
     await Promise.all([...states.values()].filter(s => s.dirty || s.write).map(flush));
+    return ![...states.values()].some(s => s.dirty);
   }
   async function showList() {
     if (!session) return;
@@ -160,8 +163,10 @@
     function draw() {
       const all = new Map(rows);
       for (const [key,s] of states) {
-        if (s.dirty && s.text) all.set(key,{body:s.text,updated_at:s.modified || s.remote?.updated_at});
-        else if (s.remote && (all.get(key)?.version ?? -1) <= s.remote.version) {
+        if (s.dirty) {
+          if (s.text) all.set(key,{body:s.text,updated_at:s.modified || s.remote?.updated_at});
+          else all.delete(key);
+        } else if (all.has(key) && s.remote && all.get(key).version <= s.remote.version) {
           if (s.remote.body) all.set(key,s.remote); else all.delete(key);
         }
       }

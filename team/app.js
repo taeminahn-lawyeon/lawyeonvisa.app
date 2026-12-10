@@ -1179,14 +1179,14 @@
     catch { notify('주소창에서 스레드 링크를 복사해 주세요.'); }
   });
   $('sign-out').addEventListener('click', async () => {
-    await window.MessengerDrafts?.flushAll();
+    const draftsSaved = await window.MessengerDrafts?.flushAll();
     try { sessionStorage.setItem('lawyeon-signed-out', '1'); } catch {}
     window.google?.accounts?.id?.disableAutoSelect();
     const signOut = request('sign-out', {}).catch(() => {});
     const signedOutUrl = new URL(location.href);
     signedOutUrl.searchParams.delete('channel'); signedOutUrl.searchParams.delete('thread'); signedOutUrl.searchParams.delete('message');
     history.replaceState(null, '', signedOutUrl);
-    void showLogin(); await signOut;
+    void showLogin(draftsSaved === false ? '로그아웃했습니다. 동기화가 끝나지 않은 초안은 이 기기에서 지웠습니다.' : ''); await signOut;
   });
   dialog.addEventListener('cancel', event => { event.preventDefault(); closeDialog(); });
   dialog.addEventListener('click', event => {
