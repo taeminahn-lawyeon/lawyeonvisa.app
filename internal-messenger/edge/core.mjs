@@ -3,6 +3,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { workspaceRequest } from './workspace.mjs';
 import { fileDisposition, messageRequestLimit } from './files.mjs';
+import { pushPublicKey, dispatchWebPush } from './push-notifications.mjs';
 import { workflowsRequestLimit } from './workflows.mjs';
 import { channelWorkRequestLimit } from './channel-work.mjs';
 
@@ -82,7 +83,12 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.forward_message(uuid,uuid,uuid,text,uuid)'),'EXECUTE'),false) as sharing,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.change_channel_lifecycle(uuid,text,uuid,bigint)'),'EXECUTE'),false) as channel_lifecycle,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.mutate_work_entry(uuid,text,uuid,bigint,jsonb)'),'EXECUTE'),false) as work_items,
-        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.workflow_action(uuid,jsonb)'),'EXECUTE'),false) as workflows
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.workflow_action(uuid,jsonb)'),'EXECUTE'),false) as workflows,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.matter_governance(uuid)'),'EXECUTE'),false) as governance,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.get_personal_workspace()'),'EXECUTE'),false) as personal_workspace,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.search_attachment_text(text,bytea)'),'EXECUTE'),false) as advanced_search,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.team_directory_profiles()'),'EXECUTE'),false) as team_directory,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.read_notifications(uuid)'),'EXECUTE'),false) as push_notifications
         from lawyeon_messenger.staff where email=$1`,[identity.email])).rows[0];
       if(!staff) throw bad(403);
       const result=await fn(client,staff);
@@ -103,6 +109,11 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
         const [mime,bytes]=assets.get(u.pathname);
         res.writeHead(200,{...headers,'Content-Type':mime+'; charset=utf-8'});
         return res.end(bytes);
+      }
+      if (u.pathname==='/api/push-worker') {
+        if (method!=='POST') throw bad(405);
+        const payload = await body(req,1024);
+        return json(res,200,await dispatchWebPush(pool,payload?.ticket));
       }
       if(method==='POST'&&req.headers.origin!==origin) throw bad(403);
       const jar=cookies(req);
@@ -149,6 +160,9 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
         method,route,url:u,payload,
         sessionMarker:signature(key,'workspace-session:'+jar[COOKIE]).subarray(0,16).toString('base64url')
       }));
+      if (route==='push-notifications' && method==='GET' && u.searchParams.get('view')==='config' && result.ready) {
+        result.publicKey=await pushPublicKey(pool);
+      }
       const created = method === 'POST' && ['channels','messages','staff'].includes(route);
       if (method === 'GET' && route === 'file') {
         res.writeHead(200,{...headers,'Content-Type':'application/octet-stream','Content-Disposition':fileDisposition(result.name)});

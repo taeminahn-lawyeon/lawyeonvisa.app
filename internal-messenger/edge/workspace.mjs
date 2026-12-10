@@ -1,4 +1,4 @@
-import { decorateChannels, decorateMessages, handleActivity } from './activity.mjs';
+import { getReactionLibrary, decorateChannels, decorateMessages, handleActivity } from './activity.mjs';
 import { getInbox } from './inbox.mjs';
 import { attachMetadata, downloadFile, fileLimits, parseFiles, storeFiles, verifyFileRetry } from './files.mjs';
 import { actionFields, handleMessageAction, listMarkedMessages } from './message-actions.mjs';
@@ -6,6 +6,11 @@ import { listConversationFiles } from './conversation-files.mjs';
 import { draftRequest, readDraft, writeDraft } from './drafts.mjs';
 import { channelWorkRequest } from './channel-work.mjs';
 
+import { governanceRequest } from './governance.mjs';
+import { pushRequest } from './push-notifications.mjs';
+import { teamDirectoryRequest } from './team-directory.mjs';
+import { advancedSearch } from './advanced-search.mjs';
+import { personalWorkspaceRequest } from './personal-workspace.mjs';
 import { sharingRequest, attachForwarded } from './collaboration-sharing.mjs';
 import { deliveryRequest } from './delivery.mjs';
 import { lifecycleRequest } from './lifecycle.mjs';
@@ -62,7 +67,8 @@ async function channelList(client, staff, sessionMarker) {
       privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true,
       channelRename: manageChannels, channelDelete: manageChannels,
       delivery:staff.delivery, sharing:staff.sharing, channelLifecycle:staff.channel_lifecycle,
-      workItems:staff.work_items, workflows:staff.workflows }
+      workItems:staff.work_items, workflows:staff.workflows, governance:staff.governance,
+      teamDirectory:staff.team_directory, pushNotifications:staff.push_notifications, personalWorkspace:staff.personal_workspace, advancedSearch:staff.advanced_search, reactionLibrary:await getReactionLibrary(client) }
   };
 }
 
@@ -261,6 +267,14 @@ async function search(client, staff, url) {
 }
 
 export async function workspaceRequest(client, staff, {method, route, url, payload, sessionMarker}) {
+  if (route === 'push-notifications' && staff.push_notifications) return pushRequest(client,staff,{method,url,payload});
+  if (route === 'team-directory' && staff.team_directory) return teamDirectoryRequest(client,method,url,payload);
+  if (route === 'personal-workspace' && staff.personal_workspace) return personalWorkspaceRequest(client,method,url,payload);
+  if (route === 'governance' && staff.governance) {
+    const channel = id(url.searchParams.get('channel'));
+    await visibleChannel(client,channel);
+    return governanceRequest(client,channel,method,url.searchParams,payload);
+  }
   if (route === 'delivery' && staff.delivery) return deliveryRequest(client,staff,{method,url,payload});
   if (route === 'sharing' && staff.sharing && method === 'POST') return sharingRequest(client,payload);
   if (route === 'channel-lifecycle' && staff.channel_lifecycle) return lifecycleRequest(client,method,url,payload);
@@ -274,7 +288,10 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   if (method === 'GET' && route === 'channels') return channelList(client, staff, sessionMarker);
   if (method === 'POST' && route === 'channels') return openChannel(client, payload);
   if (method === 'POST' && route === 'staff') return approveStaff(client, staff, payload);
-  if (method === 'GET' && route === 'search') return search(client, staff, url);
+  if (method === 'GET' && route === 'search') {
+    if (staff.advanced_search) return advancedSearch(client,staff,url,{messageProjection,displayName,attachMetadata});
+    return search(client,staff,url);
+  }
   if (method === 'GET' && route === 'inbox') {
     const result = await getInbox(client, staff, url.searchParams.get('view'));
     return {...result, messages: await attachMetadata(client, result.messages)};

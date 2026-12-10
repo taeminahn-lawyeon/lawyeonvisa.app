@@ -76,7 +76,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 17, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 23 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -95,7 +95,13 @@ test('private workspace requests on PostgreSQL', async t => {
     () => runSqlFixture('./private-message-drafts.test.sql'));
   await t.test('shared canvas and task database permissions and versions', {skip:schemaVersion < 10},
     () => runSqlFixture('./channel-canvas-tasks.test.sql'));
-  const featureFixtures = [[12,"./delivery.test.sql","예약 발송 및 개인 알림"],[13,"./team-sharing.test.sql","그룹 DM과 안전한 전달"],[15,"./channel-lifecycle.test.sql","보관·복원과 참여자 변경"],[16,"./work-items.test.sql","캔버스·업무 목록 공동 편집"],[17,"./workflows.test.sql","워크플로 실행과 권한"]];
+  const featureFixtures = [[12,"./delivery.test.sql","예약 발송 및 개인 알림"],[13,"./team-sharing.test.sql","그룹 DM과 안전한 전달"],[15,"./channel-lifecycle.test.sql","보관·복원과 참여자 변경"],[16,"./work-items.test.sql","캔버스·업무 목록 공동 편집"],[17,"./workflows.test.sql","워크플로 실행과 권한"],
+    [18,"./matter-governance.test.sql","사건 기록 보존"],
+    [19,"./reaction-library.test.sql","이모지 반응"],
+    [20,"./personal-workspace.test.sql","개인 섹션과 북마크"],
+    [21,"./web-notifications.test.sql","개인 알림과 기기 등록"],
+    [22,"./advanced-search.test.sql","권한을 적용한 첨부 검색"],
+    [23,"./team-directory.test.sql","팀 디렉터리와 상태"]];
   for (const [firstSchema,file,description] of featureFixtures) {
     await t.test(description,{skip:schemaVersion < firstSchema},() => runSqlFixture(file));
   }
@@ -191,6 +197,10 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.ok((await json(outsider,'channels')).channels.every(c => c.id !== privateCase && c.id !== direct));
   });
 
+  await t.test('workspace search returns only accessible documents and paginates', {skip:schemaVersion < 22}, async () => {
+    const {verifyAdvancedSearch} = await import('./advanced-search-http.mjs');
+    await verifyAdvancedSearch({json,manager,teammate,outsider,colleague,admin});
+  });
   await t.test('work item HTTP permissions and multi-page results',{skip:schemaVersion < 16},async () => {
     const {verifyWorkItemsHttp} = await import('./work-items.http.mjs');
     const room = (await json(manager,'channels',{kind:'case',name:'Work items HTTP fixture',members:[colleague.id]})).id;

@@ -7,31 +7,40 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' https://accounts.google.com/gsi/client; font-src 'self'; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; connect-src https://gqistzsergddnpcvuzba.supabase.co https://accounts.google.com; img-src 'self' data:; media-src blob:; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' https://accounts.google.com/gsi/client; font-src 'self'; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; connect-src https://gqistzsergddnpcvuzba.supabase.co https://accounts.google.com; img-src 'self' data:; media-src blob:; worker-src 'self'; form-action 'none';">
   <title>로연 팀 메신저 · 출입국이민법센터</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/team/app.css?v=20261210-8">
   <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
   <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-2">
+  <link rel="stylesheet" href="/team/team-directory.css?v=1">
+  <link rel="stylesheet" href="/team/video-clips.css?v=1">
+  <link rel="stylesheet" href="/team/reaction-library.css?v=1">
   <link rel="stylesheet" href="/team/sharing.css?v=1">
   <link rel="stylesheet" href="/team/work-items.css?v=1">
   <link rel="stylesheet" href="/team/channel-work.css?v=20261210-1">
   <script src="https://accounts.google.com/gsi/client" defer></script>
-  <script src="/team/social.js?v=20261210-2" defer></script>
+  <script src="/team/social.js?v=20261210-3" defer></script>
   <script src="/team/formatting.js?v=20261210-1" defer></script>
-  <script src="/team/message-actions.js?v=20261210-6" defer></script>
+  <script src="/team/message-actions.js?v=20261210-7" defer></script>
   <script src="/team/channel-work.js?v=20261210-3" defer></script>
-  <script src="/team/conversation-tabs.js?v=20261210-2" defer></script>
+  <script src="/team/conversation-tabs.js?v=20261210-3" defer></script>
   <script src="/team/drafts.js?v=20261210-2" defer></script>
   <script src="/team/sidebar-width.js?v=1" defer></script>
-  <script src="/team/voice-clips.js?v=1" defer></script>
+  <script src="/team/video-clips.js?v=1" defer></script>
+  <script src="/team/voice-clips.js?v=2" defer></script>
+  <script src="/team/push-notifications.js?v=1" defer></script>
+  <script src="/team/team-directory.js?v=1" defer></script>
+  <script src="/team/advanced-search.js?v=1" defer></script>
+  <script src="/team/personal-workspace.js?v=1" defer></script>
+  <script src="/team/governance.js?v=1" defer></script>
   <script src="/team/sharing.js?v=20261210-1" defer></script>
   <script src="/team/delivery.js?v=20261210-1" defer></script>
   <script src="/team/lifecycle.js?v=20261210-1" defer></script>
   <script src="/team/work-items.js?v=20261210-1" defer></script>
   <script src="/team/workflows.js?v=20261210-1" defer></script>
-  <script src="/team/app.js?v=20261210-10" defer></script>
+  <script src="/team/app.js?v=20261210-11" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -84,6 +93,7 @@
         <div class="inbox-links">
           <button type="button" id="inbox-threads" class="inbox-link"><svg class="icon" aria-hidden="true"><use href="#i-thread"/></svg><span>스레드</span></button>
           <button type="button" id="inbox-mentions" class="inbox-link"><svg class="icon" aria-hidden="true"><use href="#i-at"/></svg><span>내 멘션</span></button>
+          <button type="button" id="personal-open" class="inbox-link" hidden>내 업무공간</button>
           <button type="button" id="saved-open" class="inbox-link" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>저장한 메시지</span></button>
           <button type="button" id="drafts-open" class="inbox-link" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 15l1-4L19 3l3 3-8 8z"/></svg><span>임시 보관함</span></button>
         </div>
@@ -156,6 +166,7 @@
         <button type="button" role="tab" id="tab-messages" data-view="messages" aria-controls="conversation-chat" aria-selected="true">메시지</button>
         <button type="button" role="tab" id="tab-files" data-view="files" aria-controls="conversation-items" aria-selected="false" tabindex="-1">파일</button>
         <button type="button" role="tab" id="tab-pins" data-view="pins" aria-controls="conversation-items" aria-selected="false" tabindex="-1">고정</button>
+        <button type="button" role="tab" id="tab-bookmarks" data-view="bookmarks" aria-controls="room-bookmarks" aria-selected="false" tabindex="-1" hidden>북마크</button>
         <button type="button" role="tab" id="tab-canvas" data-view="canvas" aria-controls="channel-work-panel" aria-selected="false" tabindex="-1" hidden>캔버스</button>
         <button type="button" role="tab" id="tab-tasks" data-view="tasks" aria-controls="channel-work-panel" aria-selected="false" tabindex="-1" hidden>업무 목록</button>
       </div>
@@ -175,6 +186,7 @@
         <p class="conversation-item-status" role="status"></p>
         <button type="button" class="history-button" hidden>더 보기</button>
       </section>
+      <section id="room-bookmarks" class="channel-work-panel" role="tabpanel" aria-labelledby="tab-bookmarks" hidden></section>
       <section id="channel-work-panel" class="channel-work-panel" role="tabpanel" aria-labelledby="tab-canvas" tabindex="0" hidden></section>
     </main>
     <aside id="thread" class="thread" aria-labelledby="thread-title" hidden>

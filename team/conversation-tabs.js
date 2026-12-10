@@ -4,6 +4,7 @@
   const chat = document.getElementById('conversation-chat');
   const panel = document.getElementById('conversation-items');
   if (!tabs || !chat || !panel) return;
+  const bookmarks = document.getElementById('room-bookmarks');
   const buttons = [...tabs.querySelectorAll('[role=tab]')];
   const list = panel.querySelector('ul');
   const status = panel.querySelector('[role=status]');
@@ -35,7 +36,12 @@
       button.tabIndex = active ? 0 : -1;
     }
     chat.hidden = view !== 'messages';
-    panel.hidden = view === 'messages' || isWork(view);
+    panel.hidden = view === 'messages' || view === 'bookmarks' || isWork(view);
+    if (bookmarks) {
+      bookmarks.hidden = view !== 'bookmarks';
+      if (bookmarks.hidden) window.PersonalWorkspace?.clearBookmarks();
+      else void window.PersonalWorkspace?.bookmarksPanel(bookmarks,channel);
+    }
     window.ChannelWork?.show(isWork(view) ? view : null);
     if (!panel.hidden) {
       panel.setAttribute('aria-labelledby', buttonFor(view).id);
@@ -43,7 +49,7 @@
       void load(false);
     }
   }
-  function setContext(active, marker, files, pins, work = false) {
+  function setContext(active, marker, files, pins, work = false, personal = false) {
     if (channel?.id !== active?.id || session !== marker) {
       select('messages'); reset();
     }
@@ -52,7 +58,8 @@
     buttonFor('files').hidden = !files;
     buttonFor('pins').hidden = !pins;
     buttonFor('canvas').hidden = buttonFor('tasks').hidden = !work;
-    tabs.hidden = !channel || (!files && !pins && !work);
+    if (buttonFor('bookmarks')) buttonFor('bookmarks').hidden = !personal;
+    tabs.hidden = !channel || (!files && !pins && !work && !personal);
     if (buttonFor(view).hidden || tabs.hidden) select('messages');
   }
   function fileItem(file) {
@@ -132,6 +139,7 @@
   }
   window.ConversationTabs = {init,setContext,messages:() => select('messages'),
     refresh() {
+      if (view === 'bookmarks') return window.PersonalWorkspace?.refreshBookmarks();
       if (isWork(view)) return window.ChannelWork?.refresh();
       if (pages === 1 && retryAppend === null && panel.scrollTop < 60) return load(false,true);
     }};

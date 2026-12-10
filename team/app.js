@@ -72,6 +72,10 @@
   }
   function clearPrivateState() {
     features = {};
+    window.MessengerSocial?.setReactionLibrary(null);
+    window.PersonalWorkspace?.configure(false,null);
+    window.MessengerTeamDirectory?.configure(false,null);
+    window.MessengerPush?.reset();
     window.MessengerSharing?.configure(false);
     window.MessengerDelivery?.reset();
     window.MessengerVoice?.cancel();
@@ -89,9 +93,14 @@
     $('thread-channel-name').textContent = '';
     $('case-parent-open').querySelector('.nav-name').textContent = '사건 관리';
     $('case-parent-open').removeAttribute('title');
+    $('case-parent-open').disabled = true;
+    $('case-parent-unread').hidden = true;
+    $('case-parent-unread').removeAttribute('aria-label');
     $('case-tree-toggle').setAttribute('aria-label','사건 관리 하위 채널');
+    $('channel-symbol').textContent = '#';
+    channelForm.elements.body.placeholder = '메시지 쓰기';
     channels = []; directory = []; drafts.clear(); fileDrafts.clear(); deliveries.clear(); readMessages.clear();
-    for (const id of ['announcements', 'center-channels', 'channels', 'closed-channels', 'other-channels', 'direct', 'messages', 'replies', 'staff', 'staff-avatar', 'channel-title', 'channel-subtitle', 'toast']) {
+    for (const id of ['announcements', 'center-channels', 'channels', 'closed-channels', 'other-channels', 'archived-channels', 'case-parent-unread', 'direct', 'messages', 'replies', 'staff', 'staff-avatar', 'channel-title', 'channel-subtitle', 'toast']) {
       $(id)?.replaceChildren();
     }
     closeDialog();
@@ -287,9 +296,15 @@
     }
     const visibleIds = new Set(roster.channels.map(c => c.id));
     for (const previous of channels) if (!visibleIds.has(previous.id)) discardChannelData(previous.id);
+    const refreshPush = staff?.sessionMarker !== roster.staff.sessionMarker || Boolean(features.pushNotifications) !== Boolean(roster.capabilities?.pushNotifications);
     staff = roster.staff;
     features = roster.capabilities || {};
     window.MessengerSharing?.configure(features.sharing === true);
+    window.MessengerSocial?.setReactionLibrary(features.reactionLibrary);
+    window.PersonalWorkspace?.configure(Boolean(features.personalWorkspace),staff.sessionMarker);
+    window.MessengerTeamDirectory?.configure(Boolean(features.teamDirectory),staff);
+    if (refreshPush) void window.MessengerPush?.refresh();
+    $('personal-open').hidden = !features.personalWorkspace;
     channels = roster.channels;
     window.MessengerDrafts?.configure(roster.capabilities?.privateDrafts ? staff.sessionMarker : null, new Set(channels.map(c => c.id)));
     directory = fullWorkspace ? roster.directory : [];
@@ -322,12 +337,15 @@
   function updateHeader() {
     window.MessengerDelivery?.refresh();
     window.MessengerActions?.setEnabled(messageActionsEnabled);
-    window.ConversationTabs?.setContext(active, staff?.sessionMarker, conversationFilesEnabled, messageActionsEnabled, channelWorkEnabled);
+    window.ConversationTabs?.setContext(active, staff?.sessionMarker, conversationFilesEnabled, messageActionsEnabled, channelWorkEnabled, features.personalWorkspace);
     $('channel-title').textContent = active?.name || '업무 대화';
     document.title = active ? active.name + ' · 로연 팀 메신저' : workspaceTitle;
     $('thread-channel-name').textContent = active?.name || '';
     const currentName = dialog.querySelector('[data-current-channel-name]');
-    if (currentName && currentName.dataset.currentChannelName === active?.id) currentName.textContent = active.name;
+    if (currentName && currentName.dataset.currentChannelName === active?.id && currentName.textContent !== active.name) {
+      currentName.textContent = active.name;
+      dialog.querySelector('[data-confirm-channel-delete]')?.dispatchEvent(new Event('channelnamechange'));
+    }
     $('channel-symbol').textContent = active?.kind === 'direct' ? initial(active.name) : '#';
     const count = active?.members?.length;
     const summary = [];
@@ -569,6 +587,7 @@
     $('replies').replaceChildren(el('p', 'list-notice', '스레드를 불러오는 중…'));
     $('thread').hidden = false;
     restoreDraft(replyForm);
+    window.MessengerDelivery?.refresh();
     writeUrl('push'); void loadPage(discussion);
   }
   function closeThread() {
@@ -576,6 +595,7 @@
     window.MessengerSocial?.dismiss();
     threadId = discussion = openTarget = null;
     $('thread').hidden = true; $('replies').replaceChildren(); restoreDraft(replyForm);
+    window.MessengerDelivery?.refresh();
     if (timeline) timeline.fromSearch = false;
     writeUrl('push'); $('messages').focus({ preventScroll: true }); void markRead();
   }
@@ -765,6 +785,10 @@
       view.cursor = cursor; view.parent = data.root || null; view.rows = rows; view.ready = true; view.failed = false;
       if (changed) renderView(view, older ? 'older' : first ? 'first' : '');
       if (!view.root) void markRead();
+      else if (features.personalWorkspace && changed && !document.hidden) {
+        const latest = rows.at(-1)?.created_at || view.parent?.created_at;
+        if (latest) void window.PersonalWorkspace?.markRead(view.channel,view.root,latest);
+      }
       if (view.root && openTarget && view.cursor && (first || older)) {
         // Search can point to a reply outside the first page of its thread.
         setTimeout(() => { if (openTarget && isCurrent(view)) void loadPage(view, true); }, 0);
@@ -1018,6 +1042,17 @@
       // A confirmation-name field must not delete the room through an implicit Enter submit.
       submit.type = deleting ? 'button' : 'submit';
       function validateDelete() { if (deleting) submit.disabled = pending || entry.value !== expected; }
+      function refreshDeleteName() {
+        const latest = live()?.name;
+        if (!deleting || !latest || latest === expected) return false;
+        expected = latest; entry.value = ''; validateDelete();
+        error.textContent = '채널 이름이 변경되었습니다. 위에 표시된 최신 이름을 다시 입력해 주세요.';
+        return true;
+      }
+      if (deleting) {
+        form.dataset.confirmChannelDelete = '';
+        form.addEventListener('channelnamechange',refreshDeleteName);
+      }
       function finish() {
         if (pending) return;
         form.remove(); properties.hidden = false;
@@ -1027,7 +1062,7 @@
       async function send() {
         if (pending || composing || composingEnter || !modal.current()) return;
         const proposed = entry.value.trim();
-        if (deleting) { if (entry.value !== expected) return; }
+        if (deleting) { if (refreshDeleteName() || entry.value !== expected) return; }
         else if (!proposed || [...proposed].length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(proposed)) {
           error.textContent = '채널 이름은 줄바꿈이나 제어 문자 없이 1~100자로 입력해 주세요.'; entry.focus(); return;
         } else if (proposed === expected) { finish(); return; }
@@ -1098,6 +1133,10 @@
       });
     }
     if (features.delivery && window.MessengerDelivery) properties.append(button('채널 알림 설정','secondary',() => window.MessengerDelivery.preferences()));
+    if (features.personalWorkspace) properties.append(button('즐겨찾기·개인 섹션','secondary',() => window.PersonalWorkspace.room(channel)));
+    if (features.governance && staff.canManageStaff && channel.kind !== 'direct') {
+      properties.append(button('사건 기록 관리','secondary',() => window.MessengerGovernance.open({api,path,beginDialog,notify,getChannel:() => active,authError})));
+    }
     if (features.workflows && window.MessengerWorkflows) {
       properties.append(button('워크플로', 'secondary', () => window.MessengerWorkflows.open({
         api,path,beginDialog,notify,getChannel:() => active,authError
@@ -1196,6 +1235,9 @@
     } catch (e) { if (modal.current() && !authError(e)) status.textContent = e.message; }
   }
   function searchDialog() {
+    if (fullWorkspace && features.advancedSearch && window.MessengerAdvancedSearch) {
+      return window.MessengerAdvancedSearch.open({api,path,beginDialog,resultButton,channels,select,authError});
+    }
     const modal = beginDialog(fullWorkspace ? '업무공간 검색' : '현재 대화와 채널 찾기');
     const query = input('search', 200);
     query.placeholder = fullWorkspace ? '메시지 또는 채널 이름 검색' : '불러온 메시지 또는 채널 이름 검색';
@@ -1377,7 +1419,7 @@
   $('sign-out').addEventListener('click', async () => {
     window.MessengerVoice?.cancel();
     window.MessengerVoice?.closePlayer();
-    const draftsSaved = await window.MessengerDrafts?.flushAll();
+    const [draftsSaved] = await Promise.all([window.MessengerDrafts?.flushAll(),window.MessengerPush?.signOut()]);
     try { sessionStorage.setItem('lawyeon-signed-out', '1'); } catch {}
     window.google?.accounts?.id?.disableAutoSelect();
     const signOut = request('sign-out', {}).catch(() => {});
@@ -1412,6 +1454,14 @@
     const destination = channels.find(c => c.id === channelId);
     if (destination) select(destination,{root,target});
   }
+  window.MessengerPush?.init({api,path,beginDialog,closeDialog,notify,authError,
+    getContext:() => ({session:staff?.sessionMarker,enabled:features.pushNotifications === true}),
+    openMessage:(channelId,messageId,parentId) => openOriginal(channelId,parentId || messageId,messageId)
+  });
+  window.MessengerTeamDirectory?.init({api,path,beginDialog,getSession:()=>staff?.sessionMarker,getPeople:()=>directory,startDirect,notify,authError});
+  window.PersonalWorkspace?.init({api,path,beginDialog,closeDialog,getSession:()=>staff?.sessionMarker,getChannels:()=>channels,
+    openKey:(channelId,root)=>openOriginal(channelId,root,root),notify,authError});
+  $('personal-open').addEventListener('click',() => window.PersonalWorkspace?.show());
   window.MessengerSharing?.init({api,beginDialog,closeDialog,getSession:() => staff?.sessionMarker,
     getChannels:() => channels,getPeople:() => directory.filter(p => p.id !== staff?.id),
     enterCreated,openOriginal,notify,authError});

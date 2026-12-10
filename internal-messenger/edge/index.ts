@@ -7,7 +7,7 @@ const origin='https://www.lawyeon-immigration.com';
 const clientId=Deno.env.get('LAWHO_MESSENGER_GOOGLE_ID')??'';
 const key=Buffer.from(Deno.env.get('LAWHO_MESSENGER_SESSION_KEY')??'', 'base64url');
 const dsn=Deno.env.get('LAWHO_MESSENGER_DB_URL');
-const routes=new Set(['sign-in','sign-out','messages','channels','staff','channel-info','search','read','reaction','inbox','file','message-action','message-list','conversation-files','drafts','channel-work','delivery','sharing','channel-lifecycle','work-items','workflows']);
+const routes=new Set(['sign-in','sign-out','messages','channels','staff','channel-info','search','read','reaction','inbox','file','message-action','message-list','conversation-files','drafts','channel-work','delivery','sharing','channel-lifecycle','work-items','workflows','governance','personal-workspace','team-directory','push-notifications','push-worker']);
 const cors={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'authorization, content-type, x-messenger-challenge','Access-Control-Expose-Headers':'x-messenger-challenge, x-messenger-session','Vary':'Origin','Cache-Control':'no-store'};
 const googleKeys=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const google={async verifyIdToken({idToken,audience}:{idToken:string,audience:string}){
@@ -19,10 +19,12 @@ const signed=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const decode=(s:string)=>s.length<2048 && signed.test(s)?s:'';
 const resp=(status:number,error:string)=>Response.json({error},{status,headers:cors});
 Deno.serve(async(request:Request)=>{
-  if(request.headers.get('origin')!==origin)return new Response(null,{status:403});
-  const url=new URL(request.url);
+    const url=new URL(request.url);
   const match=url.pathname.match(/^\/(?:(?:functions\/v1\/)?lawyeon-messenger\/)?([^/]+)$/);
   const route=match?.[1]??'';
+  // Scheduled delivery uses a short-lived, single-use database ticket.
+  const worker = route==='push-worker' && request.method==='POST' && !request.headers.has('origin');
+  if (!worker && (route==='push-worker' || request.headers.get('origin')!==origin)) return new Response(null,{status:403});
   if(!routes.has(route))return resp(404,'요청 경로가 올바르지 않습니다.');
   if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
   if(!['GET','POST'].includes(request.method))return resp(405,'지원하지 않는 요청입니다.');

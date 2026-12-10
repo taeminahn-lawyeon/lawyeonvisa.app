@@ -18,6 +18,9 @@ const files = [
   'team/channel-work.css', 'team/channel-work.js', 'team/voice-clips.js',
   'team/sharing.css', 'team/sharing.js', 'team/delivery.js',
   'team/lifecycle.js', 'team/work-items.css', 'team/work-items.js', 'team/workflows.js',
+  'team/video-clips.js', 'team/video-clips.css', 'team/reaction-library.css', 'team/governance.js',
+  'team/personal-workspace.js', 'team/advanced-search.js', 'team/team-directory.js', 'team/team-directory.css',
+  'team/push-notifications.js', 'team/notification-worker.js',
   'favicon.ico', 'favicon.png', 'apple-touch-icon.png'
 ];
 function walk(directory) {

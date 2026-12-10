@@ -1,10 +1,20 @@
 (() => {
   'use strict';
 
-  const emojis = new Map([
+  const baseEmojis = new Map([
     ['👍', '좋아요'], ['✅', '확인'], ['👀', '보는 중'], ['🙌', '잘했어요'],
     ['❤️', '하트'], ['🎉', '축하해요'], ['🙏', '감사해요'], ['💡', '아이디어']
   ]);
+  let emojis = new Map(baseEmojis), categories = new Map();
+  function setReactionLibrary(rows) {
+    const next = new Map(baseEmojis), groups = new Map();
+    if (Array.isArray(rows)) for (const item of rows) {
+      if (typeof item?.emoji === 'string' && typeof item.label === 'string' && typeof item.category === 'string') {
+        next.set(item.emoji,item.label); groups.set(item.emoji,item.category);
+      }
+    }
+    emojis = next; categories = groups;
+  }
   const bindings = new WeakMap();
   let popup = null;
   let nextId = 0;
@@ -89,8 +99,21 @@
     panel.className = 'team-social-picker team-emoji-picker';
     panel.setAttribute('role', 'group');
     panel.setAttribute('aria-label', '이모지 반응 선택');
-    const options = [];
-    for (const [emoji, name] of emojis) {
+    const expanded = emojis.size > baseEmojis.size, choices = document.createElement('div');
+    const search = document.createElement('input'), summary = document.createElement('span');
+    let options = [];
+    if (expanded) {
+      panel.classList.add('team-emoji-library'); search.type='search'; search.placeholder='이름이나 이모지로 검색';
+      search.setAttribute('aria-label','이모지 검색'); summary.setAttribute('role','status');
+      summary.className='team-emoji-count'; choices.className='team-emoji-choices'; panel.append(search,summary,choices);
+    }
+    const target = expanded ? choices : panel;
+    function draw() {
+      target.replaceChildren(); options=[];
+      const query=expanded ? search.value.trim().toLowerCase() : '';
+      for (const [emoji, name] of emojis) {
+      const category=categories.get(emoji) || '';
+      if (query && ![emoji,name,category].some(value=>value.toLowerCase().includes(query))) continue;
       const mine = Boolean(current.find(entry => entry.emoji === emoji)?.mine);
       const choice = button('team-emoji-option', name + (mine ? ' 반응 취소' : ' 반응 추가'), emoji);
       choice.setAttribute('aria-pressed', String(mine));
@@ -100,15 +123,23 @@
         void change(emoji, !mine);
       });
       options.push(choice);
-      panel.append(choice);
+      if (expanded) choice.tabIndex=-1;
+      target.append(choice);
+      }
+      if (expanded) summary.textContent=options.length ? options.length+'개 반응' : '일치하는 이모지가 없습니다.';
     }
+    draw(); search.addEventListener('input',()=>{draw();position();});
     panel.addEventListener('keydown', event => {
       const index = options.indexOf(document.activeElement);
       if (event.key === 'Escape') {
         event.preventDefault();
         dismiss();
         anchor.focus({preventScroll: true});
-      } else if (['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+      } else if (expanded && event.target===search) {
+        if (event.isComposing || !options.length) return;
+        if (event.key==='ArrowDown') {event.preventDefault(); options[0].focus();}
+        else if (event.key==='Enter') {event.preventDefault(); options[0].click();}
+      } else if (options.length && ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
         event.preventDefault();
         const delta = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (index + delta + options.length) % options.length;
@@ -116,7 +147,7 @@
       }
     });
     openPopup(anchor, panel, 'emoji');
-    options[0].focus({preventScroll: true});
+    (expanded ? search : options[0]).focus({preventScroll: true});
   }
 
   function reactions(row, {onChange}) {
@@ -290,7 +321,7 @@
   }
 
   window.MessengerSocial = Object.freeze({
-    reactions, bindMentions, highlight, dismiss,
+    reactions, bindMentions, highlight, dismiss, setReactionLibrary,
     isSelecting: field => popup?.anchor === field && popup.kind === 'mentions'
   });
 })();

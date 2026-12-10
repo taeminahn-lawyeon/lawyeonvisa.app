@@ -4,6 +4,26 @@ function rejected(status) {
   return Object.assign(new Error('Request rejected'), { status });
 }
 
+async function hasReactionLibrary(client) {
+  const {rows} = await client.query(`select coalesce(has_function_privilege(current_user,
+    to_regprocedure('lawyeon_messenger.reaction_library()'),'EXECUTE'),false) as enabled`);
+  return rows[0]?.enabled === true;
+}
+
+export async function getReactionLibrary(client) {
+  if (!await hasReactionLibrary(client)) return null;
+  const {rows} = await client.query('select emoji,label,category from lawyeon_messenger.reaction_library() order by ordinal');
+  return rows;
+}
+
+async function allowedReaction(client, emoji) {
+  if (typeof emoji !== 'string' || !emoji || emoji.length > 32) return false;
+  if (emojis.has(emoji)) return true;
+  if (!await hasReactionLibrary(client)) return false;
+  const {rows} = await client.query('select lawyeon_messenger.supports_reaction($1) as allowed',[emoji]);
+  return rows[0]?.allowed === true;
+}
+
 export async function decorateMessages(client, messages) {
   if (!messages.length) return messages;
   const { rows } = await client.query(`
@@ -57,7 +77,7 @@ export async function handleActivity(client, { route, method, channel, payload, 
   }
 
   if (route !== 'reaction') throw rejected(404);
-  if (!emojis.has(payload.emoji) || typeof payload.active !== 'boolean') throw rejected(400);
+  if (typeof payload.active !== 'boolean' || !await allowedReaction(client,payload.emoji)) throw rejected(400);
   const target = await client.query(`
     select 1 from lawyeon_messenger.messages
      where channel_id = $1 and id = $2 and lawyeon_messenger.is_member(channel_id, true)
