@@ -7,7 +7,7 @@ const origin='https://www.lawyeon-immigration.com';
 const clientId=Deno.env.get('LAWHO_MESSENGER_GOOGLE_ID')??'';
 const key=Buffer.from(Deno.env.get('LAWHO_MESSENGER_SESSION_KEY')??'', 'base64url');
 const dsn=Deno.env.get('LAWHO_MESSENGER_DB_URL');
-const routes=new Set(['sign-in','sign-out','messages','channels','staff','channel-info','search','read','reaction','inbox']);
+const routes=new Set(['sign-in','sign-out','messages','channels','staff','channel-info','search','read','reaction','inbox','file','message-action','message-list']);
 const cors={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'authorization, content-type, x-messenger-challenge','Access-Control-Expose-Headers':'x-messenger-challenge, x-messenger-session','Vary':'Origin','Cache-Control':'no-store'};
 const googleKeys=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const google={async verifyIdToken({idToken,audience}:{idToken:string,audience:string}){
@@ -30,16 +30,21 @@ Deno.serve(async(request:Request)=>{
   const session=decode((request.headers.get('authorization')??'').match(/^Bearer (.+)$/i)?.[1]??'');
   const nonce=decode(request.headers.get('x-messenger-challenge')??'');
   const req={method:request.method,url:'/api/'+route+url.search,headers:{origin,'content-type':request.headers.get('content-type')??'',cookie:`__Host-lawyeon_session=${session}; __Host-lawyeon_nonce=${nonce}`},async *[Symbol.asyncIterator](){if(request.body)for await(const part of request.body)yield part;}};
-  let status=500,data='{"error":"서버 오류"}';
+  let status=500;
+  let data:BodyInit='{"error":"서버 오류"}';
   let output=new Headers({...cors,'Content-Type':'application/json; charset=utf-8','X-Content-Type-Options':'nosniff'});
   await handler(req,{writeHead(code:number,h:Record<string,string|string[]>){
     status=code;
+    if (typeof h['Content-Disposition'] === 'string' && h['Content-Type'] === 'application/octet-stream') {
+      output.set('Content-Disposition', h['Content-Disposition']);
+      output.set('Content-Type', 'application/octet-stream');
+    }
     for(const value of [h['Set-Cookie']??[]].flat()){
        const pair=value.split(';',1)[0];const pos=pair.indexOf('=');
        const name=pair.slice(0,pos), token=decode(pair.slice(pos+1));
        if(token && name==='__Host-lawyeon_session')output.set('x-messenger-session',token);
        if(token && name==='__Host-lawyeon_nonce')output.set('x-messenger-challenge',token);
     }
-  },end(body:string){data=body;}});
+  },end(body:BodyInit){data=body;}});
   return new Response(data,{status,headers:output});
 });

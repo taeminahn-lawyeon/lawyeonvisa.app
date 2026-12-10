@@ -9,16 +9,19 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; connect-src https://gqistzsergddnpcvuzba.supabase.co https://accounts.google.com; img-src 'self' data:; form-action 'none';">
   <title>로연 팀 메신저 · 출입국이민법센터</title>
   <link rel="icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/team/app.css?v=20261210-2">
+  <link rel="stylesheet" href="/team/app.css?v=20261210-3">
+  <link rel="stylesheet" href="/team/message-actions.css?v=20261210-3">
   <script src="https://accounts.google.com/gsi/client" defer></script>
   <script src="/team/social.js?v=20261210-2" defer></script>
-  <script src="/team/app.js?v=20261210-2" defer></script>
+  <script src="/team/message-actions.js?v=20261210-3" defer></script>
+  <script src="/team/app.js?v=20261210-3" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
     <defs>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-attach" viewBox="0 0 24 24"><path d="m8 13 7.2-7.2a3 3 0 0 1 4.3 4.2L10 19.5a5 5 0 0 1-7-7l9-9M6.8 15.3a1.5 1.5 0 0 0 2.1 0l7.5-7.5"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
       <symbol id="i-thread" viewBox="0 0 24 24"><path d="M3.5 4.5h14v10h-8l-4.4 3.1v-3.1H3.5zM20.5 9v10h-2v2l-3.7-2H11"/></symbol>
       <symbol id="i-at" viewBox="0 0 24 24"><circle cx="11.4" cy="11.7" r="3.4"/><path d="M14.9 8.2v5.2c0 2.1 3.7 2.4 4.6-.6C21 7 16.9 3.3 12.2 3.3a8.4 8.4 0 1 0 4.3 15.6"/></symbol>
@@ -63,13 +66,15 @@
         <div class="inbox-links">
           <button type="button" id="inbox-threads" class="inbox-link"><svg class="icon" aria-hidden="true"><use href="#i-thread"/></svg><span>스레드</span></button>
           <button type="button" id="inbox-mentions" class="inbox-link"><svg class="icon" aria-hidden="true"><use href="#i-at"/></svg><span>내 멘션</span></button>
+          <button type="button" id="saved-open" class="inbox-link" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>저장한 메시지</span></button>
         </div>
         <section id="announcements-section" class="rail-section" aria-labelledby="announcements-label" hidden>
           <div class="section-header"><h2 id="announcements-label">공지 채널</h2></div>
           <ul class="rail-list" id="announcements"></ul>
         </section>
         <section class="rail-section" aria-labelledby="channels-label">
-          <div class="section-header"><h2 id="channels-label">사건 채널</h2><button type="button" id="new-channel" class="icon-button" title="채널 만들기" aria-label="채널 만들기"><svg class="icon"><use href="#i-plus"/></svg></button></div>
+          <div class="section-header"><h2 id="channels-label">사건 채널</h2><button type="button" id="new-channel" class="create-channel" aria-label="채널 만들기"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>채널 만들기</span></button></div>
+          <p id="channel-availability" class="rail-note" hidden></p>
           <ul class="rail-list" id="channels"></ul>
         </section>
         <section class="rail-section" aria-labelledby="dm-label">
@@ -90,13 +95,16 @@
         <button type="button" id="nav-open" class="icon-button mobile-only" aria-label="채널 목록 열기"><svg class="icon"><use href="#i-menu"/></svg></button>
         <span id="channel-symbol" class="channel-symbol" aria-hidden="true">#</span>
         <div class="heading-group"><h1 id="channel-title">대화</h1><p id="channel-subtitle"></p></div>
+        <button type="button" class="detail-button" id="pins-open" aria-label="고정한 메시지" title="고정한 메시지" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 3 6 6-3 1-3 3-.5 3.5-7-7L11 9l3-3zM10 14l-6 6"/></svg><span>고정</span></button>
         <button type="button" id="channel-details" class="detail-button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>채널 정보</span></button>
       </header>
       <p id="connection" class="connection" role="status"></p>
       <section id="messages" class="message-list" aria-label="채널 대화" tabindex="0"></section>
       <form id="channel-form" class="composer" hidden>
-        <textarea name="body" rows="2" maxlength="12000" aria-label="대화에 메시지 쓰기" placeholder="메시지 쓰기" required></textarea>
-        <div class="composer-controls"><span class="key-hint" aria-hidden="true">Shift + Enter로 줄바꿈</span><button type="submit" class="send-button" aria-label="메시지 보내기" title="메시지 보내기"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>보내기</span></button></div>
+        <textarea name="body" rows="2" maxlength="12000" aria-label="대화에 메시지 쓰기" placeholder="메시지 쓰기"></textarea>
+        <input type="file" name="files" multiple hidden>
+        <ul class="attachment-drafts" aria-label="메시지에 첨부할 파일" hidden></ul>
+        <div class="composer-controls"><button type="button" class="attach-button"><svg class="icon" aria-hidden="true"><use href="#i-attach"/></svg><span>파일 첨부</span></button><span class="key-hint" aria-hidden="true">Shift + Enter로 줄바꿈</span><span class="upload-status" role="status"></span><button type="submit" class="send-button" aria-label="메시지 보내기" title="메시지 보내기"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>보내기</span></button></div>
         <p class="local-error" role="alert"></p>
       </form>
     </main>
@@ -108,8 +116,10 @@
       </header>
       <section id="replies" class="message-list" aria-label="스레드 답글" tabindex="0"></section>
       <form id="reply-form" class="composer">
-        <textarea name="body" rows="2" maxlength="12000" aria-label="스레드에 답글 쓰기" placeholder="답글 쓰기" required></textarea>
-        <div class="composer-controls"><span class="key-hint" aria-hidden="true">Shift + Enter로 줄바꿈</span><button type="submit" class="send-button" aria-label="답글 보내기" title="답글 보내기"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>보내기</span></button></div>
+        <textarea name="body" rows="2" maxlength="12000" aria-label="스레드에 답글 쓰기" placeholder="답글 쓰기"></textarea>
+        <input type="file" name="files" multiple hidden>
+        <ul class="attachment-drafts" aria-label="답글에 첨부할 파일" hidden></ul>
+        <div class="composer-controls"><button type="button" class="attach-button"><svg class="icon" aria-hidden="true"><use href="#i-attach"/></svg><span>파일 첨부</span></button><span class="key-hint" aria-hidden="true">Shift + Enter로 줄바꿈</span><span class="upload-status" role="status"></span><button type="submit" class="send-button" aria-label="답글 보내기" title="답글 보내기"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>보내기</span></button></div>
         <p class="local-error" role="alert"></p>
       </form>
     </aside>

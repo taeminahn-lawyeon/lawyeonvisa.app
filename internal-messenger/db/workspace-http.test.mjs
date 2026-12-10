@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import pg from 'pg';
+import { createHandler } from '../edge/core.mjs';
+
+// This suite bootstraps its own blank cluster. Never consume a production connection string.
+const localDb = { host: '127.0.0.1', port: Number(process.env.TEAM_TEST_PORT), database: 'messenger_ci' };
+const schemaVersion = Number(process.env.TEAM_TEST_SCHEMA);
+const origin = 'https://messenger.example.invalid';
+const schema = 'lawyeon_messenger';
+const operator = { sub: '30001', email: 'manager@example.invalid', name: 'Manager' };
+const colleague = { sub: '30002', email: 'colleague@example.invalid', name: 'Colleague' };
+const observer = { sub: '30003', email: 'observer@example.invalid', name: 'Observer' };
+
+async function prepareDatabase(admin) {
+  const initial = await admin.query("select to_regnamespace('lawyeon_messenger') is null as empty");
+  assert.equal(initial.rows[0].empty, true, 'Use an empty CI database');
+  await admin.query(`create role anon;
+    create role authenticated;
+    create role service_role;
+    create role lawyeon_messenger_edge login password 'local-runtime-only';`);
+  const directory = new URL('./', import.meta.url);
+  const migrations = (await readdir(directory)).filter(name => /^\d{3}-.+\.sql$/.test(name)).sort();
+  for (const name of migrations) {
+    if (Number(name.slice(0,3)) > schemaVersion) continue;
+    await admin.query(await readFile(new URL(name, directory), 'utf8'));
+    if (!name.startsWith('001-')) continue;
+    // Reproduce an existing workspace before upgrading it from 001.
+    await admin.query('grant lawyeon_messenger_runtime to lawyeon_messenger_edge');
+    const staff = await admin.query(`insert into ${schema}.staff
+      (google_subject, email, display_name, enabled, can_post_as_relo)
+      values ($1,$2,$3,true,true) returning id`, [operator.sub,operator.email,operator.name]);
+    const notice = await admin.query(`insert into ${schema}.channels (kind,name)
+      values ('announcement','Shared announcements') returning id`);
+    await admin.query(`insert into ${schema}.channel_members (channel_id,staff_id)
+      values($1,$2)`, [notice.rows[0].id,staff.rows[0].id]);
+  }
+}
+
+test('private workspace requests on PostgreSQL', async t => {
+  assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
+  assert.ok([6,7].includes(schemaVersion), 'Choose schema 6 or 7');
+  const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
+  t.after(() => admin.end());
+  await prepareDatabase(admin);
+  const pool = new pg.Pool({ ...localDb, user: 'lawyeon_messenger_edge', password: 'local-runtime-only' });
+  t.after(() => pool.end());
+  const tokens = new Map();
+  const google = { async verifyIdToken({idToken, audience}) {
+    assert.equal(audience, 'ci-client');
+    const claims = tokens.get(idToken);
+    if (!claims) throw new Error('Unrecognized fixture token');
+    tokens.delete(idToken);
+    return { getPayload: () => claims };
+  }};
+  const handler = createHandler({pool,google,origin,key:randomBytes(32),clientId:'ci-client'});
+  const server = createServer(handler);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const endpoint = 'http://127.0.0.1:' + server.address().port + '/api/';
+
+  function request(session, route, data) {
+    const headers = {origin};
+    if (session) headers.cookie = session;
+    if (data === undefined) return fetch(endpoint + route, {headers});
+    headers['content-type'] = 'application/json';
+    return fetch(endpoint + route, {headers, method:'POST', body:JSON.stringify(data)});
+  }
+
+  async function json(session, route, data, expected = data === undefined ? 200 : 201) {
+    const response = await request(session,route,data);
+    const body = await response.json();
+    assert.equal(response.status, expected, route.split('?')[0] + ' ' + JSON.stringify(body));
+    return body;
+  }
+
+  async function login(person, approved = true) {
+    const challenge = await request(null, 'sign-in');
+    const { nonce } = await challenge.json();
+    const credential = randomUUID();
+    tokens.set(credential, {...person, nonce, hd:'example.invalid', email_verified:true, exp:Date.now()/1000+3600});
+    const nonceCookie = challenge.headers.getSetCookie()[0].split(';')[0];
+    const response = await request(nonceCookie, 'sign-in', {credential});
+    assert.equal(response.status, approved ? 200 : 403);
+    if (approved) return response.headers.getSetCookie().find(c => c.startsWith('__Host-lawyeon_session=')).split(';')[0];
+  }
+
+  let manager, teammate, outsider, privateCase, direct, first, firstFile;
+  const file = { name:'검토 자료.bin', data:Buffer.from([0,255,13,10,0,128,17]).toString('base64') };
+  const another = { name:'일정.txt', data:Buffer.from('다음 접수일\n').toString('base64') };
+  const messages = (channel, parent) => 'messages?channel=' + channel + (parent ? '&parent=' + parent : '');
+  const download = (channel, id) => 'file?channel=' + channel + '&id=' + id;
+
+  await t.test('approved staff can create cases and a two-person DM', async () => {
+    await json(null, 'channels', undefined, 401);
+    manager = await login(operator);
+    await login(observer, false);
+    for (const person of [colleague,observer]) {
+      const result = await json(manager,'staff',{email:person.email,name:person.name});
+      person.id = result.id;
+    }
+    teammate = await login(colleague);
+    outsider = await login(observer);
+    const workspace = await json(manager,'channels');
+    assert.equal(workspace.staff.canManageStaff,true);
+    assert.equal(workspace.capabilities.attachments.max_files,4);
+    assert.equal(Boolean(workspace.capabilities.messageActions),schemaVersion >= 7);
+    privateCase = (await json(manager,'channels',{kind:'case',name:'Case documents',members:[colleague.id]})).id;
+    direct = (await json(manager,'channels',{kind:'direct',members:[colleague.id]})).id;
+    const otherRoster = await json(teammate,'channels');
+    assert.ok(otherRoster.channels.find(c => c.id === privateCase));
+    assert.equal(otherRoster.channels.find(c => c.id === direct).members.length,2);
+    const partnerRoom = await json(teammate,'channels',{kind:'direct',members:[workspace.staff.id]});
+    assert.equal(partnerRoom.id,direct);
+    assert.ok((await json(outsider,'channels')).channels.every(c => c.id !== privateCase && c.id !== direct));
+  });
+
+  await t.test('file-only send, concurrent retry and byte-identical private download', async () => {
+    const post = {body:'',request_id:randomUUID(),attachments:[file,another]};
+    const [a,b] = await Promise.all([json(manager,messages(privateCase),post),json(manager,messages(privateCase),post)]);
+    assert.equal(a.id,b.id);
+    first = a.id;
+    const page = await json(teammate,messages(privateCase));
+    assert.equal(page.messages.length,1);
+    const row = page.messages[0];
+    assert.equal(row.body,'');
+    assert.deepEqual(row.attachments.map(f => [f.name,f.size]),[file,another].map(f => [f.name,Buffer.from(f.data,'base64').length]));
+    firstFile = row.attachments[0].id;
+    const response = await request(teammate,download(privateCase,firstFile));
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('content-type'),'application/octet-stream');
+    assert.match(response.headers.get('content-disposition'),/attachment;.*filename\*=/);
+    assert.match(response.headers.get('cache-control'),/no-store/);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),Buffer.from(file.data,'base64'));
+    await json(manager,messages(privateCase),{...post,attachments:[another,file]},409);
+    await json(manager,messages(direct),post,409);
+    assert.equal((await request(outsider,download(privateCase,firstFile))).status,404);
+    assert.equal((await request(null,download(privateCase,firstFile))).status,401);
+    assert.equal((await request(manager,download(direct,firstFile))).status,404);
+  });
+
+  await t.test('DMs and thread replies preserve their own attachment memberships', async () => {
+    const dmPost = await json(teammate,messages(direct),{body:'Private file',request_id:randomUUID(),attachments:[another]});
+    const reply = await json(teammate,messages(privateCase,first),{body:'Thread file',request_id:randomUUID(),attachments:[another]});
+    const conversation = await json(manager,messages(privateCase,first));
+    assert.equal(conversation.messages[0].id,reply.id);
+    assert.equal(conversation.messages[0].attachments[0].name,another.name);
+    assert.equal(conversation.root.id,first);
+    assert.equal(conversation.root.attachments.length,2);
+    assert.equal((await json(manager,messages(privateCase))).messages.length,1);
+    const dm = (await json(manager,messages(direct))).messages[0];
+    assert.equal(dm.id,dmPost.id);
+    assert.equal((await request(manager,download(direct,dm.attachments[0].id))).status,200);
+    assert.equal((await request(outsider,download(direct,dm.attachments[0].id))).status,404);
+    await json(outsider,messages(direct),undefined,404);
+    await json(manager,messages(privateCase,dm.id),{body:'Outside thread',request_id:randomUUID(),attachments:[file]},404);
+  });
+
+  await t.test('file search, inboxes and reactions work without optional message actions', async () => {
+    const results = await json(manager,'search?q=' + encodeURIComponent(file.name));
+    assert.ok(results.messages.some(item => item.id === first && item.attachments[0].name === file.name));
+    const outside = await json(outsider,'search?q=' + encodeURIComponent(file.name));
+    assert.equal(outside.messages.length,0);
+    const threads = await json(manager,'inbox?view=threads');
+    assert.ok(threads.messages.some(item => item.root_id === first));
+    await json(teammate,messages(privateCase),{body:'@Manager Review', request_id:randomUUID()});
+    const mentions = await json(manager,'inbox?view=mentions');
+    assert.ok(mentions.messages.some(item => item.body === '@Manager Review'));
+    const result = await json(manager,'reaction?channel=' + privateCase,
+      {messageId:first,emoji:'👍',active:true},200);
+    assert.equal(result.reactions[0].mine,true);
+    await json(manager,'read?channel=' + privateCase,{messageId:first},200);
+    if (schemaVersion === 6) {
+      const response = await request(manager,'message-list?view=saved');
+      assert.ok([403,404,405,501].includes(response.status),'Optional list availability was reported incorrectly');
+    }
+  });
+
+  await t.test('invalid batches are atomic and read-only participants cannot upload', async () => {
+    const route = messages(privateCase);
+    const before = (await json(manager,route)).messages.length;
+    for (const [attachments,status] of [[[file,{...another,data:'!'}],400],[Array(5).fill(file),413]]) {
+      await json(manager,route,{body:'Rejected',request_id:randomUUID(),attachments},status);
+    }
+    assert.equal((await json(manager,route)).messages.length,before);
+    await admin.query(`update ${schema}.channel_members set can_post=false where channel_id=$1 and staff_id=$2`, [privateCase,colleague.id]);
+    assert.equal((await request(teammate,download(privateCase,firstFile))).status,200);
+    await json(teammate,route,{body:'Read only',request_id:randomUUID(),attachments:[file]},403);
+    await admin.query(`delete from ${schema}.channel_members where channel_id=$1 and staff_id=$2`, [privateCase,colleague.id]);
+    assert.equal((await request(teammate,download(privateCase,firstFile))).status,404);
+  });
+
+  await t.test('pins, private saves, revisions and removal follow the message', {skip:schemaVersion < 7}, async () => {
+    const route = 'message-action?channel=' + direct;
+    const message = (await json(manager,messages(direct))).messages[0];
+    const action = (session, data, expected = 200) =>
+      json(session,route,{messageId:message.id,...data},expected);
+    await action(manager,{action:'pin',active:true});
+    await action(manager,{action:'save',active:true});
+    assert.equal((await json(teammate,'message-list?view=pins&channel=' + direct)).messages[0].id,message.id);
+    assert.equal((await json(manager,'message-list?view=saved')).messages[0].id,message.id);
+    assert.equal((await json(teammate,'message-list?view=saved')).messages.length,0);
+    await action(manager,{action:'edit',body:'Not the author',revision:message.revision},403);
+    await action(teammate,{action:'edit',body:'Updated attachment caption',revision:message.revision});
+    await action(teammate,{action:'edit',body:'Stale caption',revision:message.revision},409);
+    const updated = (await json(manager,messages(direct))).messages[0];
+    assert.equal(updated.body,'Updated attachment caption');
+    await action(teammate,{action:'delete',revision:updated.revision});
+    const removed = (await json(manager,messages(direct))).messages[0];
+    assert.ok(removed.deleted_at);
+    assert.deepEqual(removed.attachments,[]);
+    assert.equal((await request(manager,download(direct,message.attachments[0].id))).status,404);
+    assert.equal((await json(manager,'message-list?view=saved')).messages.length,0);
+  });
+
+  await t.test('cloud author has an independent identity in member channels', async () => {
+    const requestId = randomUUID();
+    const sql = `select ${schema}.post_relo($1,$2,$3,$4) as id`;
+    const values = [privateCase,'Cloud reply',first,requestId];
+    const posted = (await admin.query(sql,values)).rows[0].id;
+    assert.equal((await admin.query(sql,values)).rows[0].id,posted);
+    const thread = await json(manager,messages(privateCase,first));
+    assert.equal(thread.messages.find(message => message.id === posted).author_name,'Relo');
+    await assert.rejects(admin.query(sql,[direct,'Private message',null,randomUUID()]),{code:'42501'});
+    await json(manager,messages(privateCase),{author:'relo',body:'Staff post'},403);
+  });
+});

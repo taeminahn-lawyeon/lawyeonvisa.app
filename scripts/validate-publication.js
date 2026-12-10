@@ -11,6 +11,7 @@ const directories = ['ko', 'vi', 'blog', 'css', 'js', 'images'];
 const files = [
   'CNAME', 'robots.txt', 'sitemap.xml',
   'team/index.html', 'team/app.js', 'team/social.js', 'team/app.css',
+  'team/message-actions.js', 'team/message-actions.css',
   'favicon.ico', 'favicon.png', 'apple-touch-icon.png'
 ];
 function walk(directory) {

@@ -139,6 +139,33 @@ h1, h2, p, ul { margin: 0; }
 .send-button .icon { width: 1.02rem; height: 1.02rem; }
 .composer .local-error { padding-top: .36rem; }
 .thread .composer { margin-inline: .86rem; }
+.create-channel, .attach-button { display: inline-flex; align-items: center; justify-content: center; gap: .32rem; font-size: .83rem; font-weight: 600; border: 1px solid transparent; border-radius: .38rem; white-space: nowrap; }
+.create-channel { padding: .3rem .44rem; color: #f7edf8; background: #ffffff15; }
+.create-channel:not(:disabled):hover { background: #ffffff29; }
+.rail-note { padding: .1rem .55rem .4rem; color: var(--rail-muted); font-size: .78rem; line-height: 1.5; word-break: keep-all; }
+.attach-button { min-height: 2rem; padding: .28rem .45rem; color: #40584c; background: #f2f5f2; }
+.attach-button:not(:disabled):hover { background: #e7eee8; }
+.attach-button .icon { width: 1.04rem; height: 1.04rem; }
+.composer-controls { flex-wrap: wrap; }
+.composer-controls .send-button { margin-left: auto; }
+.composer-controls .upload-status { font-size: .78rem; color: var(--muted); }
+.upload-status:empty { display: none; }
+.attachment-drafts, .message-files { display: flex; flex-wrap: wrap; gap: .38rem; max-width: 100%; list-style: none; padding: 0; margin: .35rem 0; }
+.draft-file, .file-download { display: flex; align-items: center; min-width: 0; max-width: 100%; gap: .55rem; border: 1px solid #d1dbd3; border-radius: .42rem; }
+.draft-file { padding: .24rem .34rem .24rem .55rem; background: #f5f7f5; }
+.file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .86rem; }
+.file-size { flex: none; font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.file-remove { flex: none; width: 1.6rem; height: 1.6rem; border: 0; border-radius: .3rem; background: transparent; font-size: 1.15rem; color: var(--muted); }
+.file-remove:hover { color: var(--ink); background: #e1e8e2; }
+.message-files li { min-width: 0; max-width: 100%; }
+.file-download { padding: .44rem .6rem; text-align: left; background: #f7f9f7; color: var(--ink); }
+.file-download:hover { border-color: #81a08b; background: #eff4ee; }
+.download-label { flex: none; font-size: .76rem; color: var(--accent); }
+@media (max-width: 760px) {
+  .attach-button, .create-channel { min-height: 2.45rem; }
+  .file-remove { width: 2rem; height: 2rem; }
+  .file-download { min-height: 2.6rem; }
+}
 
 /* Dialog shells for search, channel details, member selection, and messages. */
 .workspace-dialog { width: min(32rem, calc(100% - 1.5rem)); max-height: min(82vh, 48rem); max-height: min(82dvh, 48rem); overflow-y: auto; overscroll-behavior: contain; padding: 1.35rem; border: 1px solid var(--line); border-radius: .85rem; color: var(--ink); box-shadow: 0 18px 70px -22px #192e2780; }
