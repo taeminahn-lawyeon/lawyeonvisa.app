@@ -2,8 +2,8 @@ import http from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { OAuth2Client } from 'google-auth-library';
 import pg from 'pg';
+import { createEmailAuth } from './email-auth.mjs';
 
 const COOKIE = '__Host-lawyeon_session';
 const NONCE = '__Host-lawyeon_nonce';
@@ -59,9 +59,9 @@ function json(response,status,value,extra={}) {
 }
 function requireUuid(value) { if(!uuid.test(value??'')) throw bad(400); return value; }
 
-export function createApp({pool,google,origin,key,clientId,index,appScript,style}) {
-  if(!origin?.startsWith('https://') || new URL(origin).origin!==origin || !(key?.length>=32) || !clientId) {
-    throw new Error('HTTPS origin, OAuth client and 32-byte session key required');
+export function createApp({pool,google,origin,key,clientId,staffAuth,index,appScript,style}) {
+  if(!origin?.startsWith('https://') || new URL(origin).origin!==origin || !(key?.length>=32) || (!staffAuth && !clientId)) {
+    throw new Error('HTTPS origin, authentication and 32-byte session key required');
   }
   async function db(identity,fn) {
     const client=await pool.connect();
@@ -93,11 +93,29 @@ export function createApp({pool,google,origin,key,clientId,index,appScript,style
       }
       if(method==='POST'&&req.headers.origin!==origin) throw bad(403);
       const jar=cookies(req);
-      if(method==='GET'&&u.pathname==='/api/sign-in') {
+      if(staffAuth && method==='POST'&&u.pathname==='/api/sign-in/request') {
+        const data=await body(req);
+        const email=typeof data?.email==='string'?data.email.trim().toLowerCase():'';
+        await staffAuth.request(email);
+        const challenge=seal(key,{type:'email-challenge',email,exp:Date.now()+300000});
+        return json(res,200,{ok:true},{'Set-Cookie':cookie(NONCE,challenge,300)});
+      }
+      if(staffAuth && method==='POST'&&u.pathname==='/api/sign-in/verify') {
+        const challenge=openCookie(key,jar[NONCE],'email-challenge');
+        if(!challenge) throw bad(401);
+        const data=await body(req);
+        const confirmed=await staffAuth.verify(challenge.email,data?.code);
+        const identity={type:'session',sub:confirmed.sub,email:confirmed.email};
+        await db(identity,()=>null);
+        const lifetime=Math.max(0,Math.min(3600,Math.floor(confirmed.exp-Date.now()/1000)));
+        if(lifetime<=0) throw bad(401);
+        return json(res,200,{ok:true},{'Set-Cookie':[cookie(NONCE,'',0),cookie(COOKIE,seal(key,{...identity,exp:Date.now()+lifetime*1000}),lifetime)]});
+      }
+      if(!staffAuth && method==='GET'&&u.pathname==='/api/sign-in') {
         const nonce=randomBytes(32).toString('base64url');
         return json(res,200,{clientId,nonce},{'Set-Cookie':cookie(NONCE,seal(key,{type:'nonce',nonce,exp:Date.now()+300000}),300)});
       }
-      if(method==='POST'&&u.pathname==='/api/sign-in') {
+      if(!staffAuth && method==='POST'&&u.pathname==='/api/sign-in') {
         const nonce=openCookie(key,jar[NONCE],'nonce');
         const data=await body(req);
         if(!nonce||typeof data?.credential!=='string'||data.credential.length>10000) throw bad(401);
@@ -154,20 +172,38 @@ export function createApp({pool,google,origin,key,clientId,index,appScript,style
       throw bad(404);
     } catch(error) {
       const status=error.status??(error.code==='42501'?403:500);
-      return json(res,status,{error:({400:'입력값을 확인해 주세요.',401:'로그인이 필요합니다.',403:'접근 권한이 없습니다.',404:'이 대화에 접근할 수 없습니다.',413:'내용이 너무 깁니다.',415:'지원하지 않는 요청 형식입니다.'})[status]??'서버에서 요청을 처리하지 못했습니다.'});
+      return json(res,status,{error:({400:'입력값을 확인해 주세요.',401:req.url?.startsWith('/api/sign-in/verify')?'인증번호를 확인하거나 새로 받아 주세요.':'로그인이 필요합니다.',429:'요청이 많습니다. 잠시 후 다시 시도해 주세요.',403:'접근 권한이 없습니다.',404:'이 대화에 접근할 수 없습니다.',413:'내용이 너무 깁니다.',415:'지원하지 않는 요청 형식입니다.'})[status]??'서버에서 요청을 처리하지 못했습니다.'});
     }
   });
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)) {
-  const origin=process.env.MESSENGER_ORIGIN, clientId=process.env.GOOGLE_CLIENT_ID;
+  const origin=process.env.MESSENGER_ORIGIN;
   const key=Buffer.from(process.env.MESSENGER_SESSION_SECRET??'','base64url');
   const connectionString=process.env.MESSENGER_DATABASE_URL;
   if(!connectionString) throw new Error('Restricted messenger database role is required');
   const pool=new pg.Pool({connectionString,max:8,connectionTimeoutMillis:4000});
   const read=(name)=>readFile(new URL(name,import.meta.url));
   const [index,appScript,style]=await Promise.all(['index.html','app.js','app.css'].map(read));
-  const server=createApp({pool,google:new OAuth2Client(clientId),origin,key,clientId,index,appScript,style});
+  const staffAuth=createEmailAuth({
+    projectUrl:process.env.MESSENGER_SUPABASE_URL,
+    publishableKey:process.env.MESSENGER_SUPABASE_PUBLISHABLE_KEY,
+    async isApproved(email) {
+      const client=await pool.connect();
+      try {
+        await client.query('begin');
+        await client.query('set local role lawyeon_messenger_runtime');
+        await client.query("set local statement_timeout='4s'");
+        const {rows}=await client.query('select lawyeon_messenger.email_admitted($1) as allowed',[email]);
+        await client.query('commit');
+        return rows[0]?.allowed===true;
+      } catch(error) {
+        await client.query('rollback').catch(()=>{});
+        throw error;
+      } finally { client.release(); }
+    }
+  });
+  const server=createApp({pool,staffAuth,origin,key,index,appScript,style});
   server.requestTimeout=12000;
   server.listen(Number(process.env.PORT??8080),'0.0.0.0');
   process.once('SIGTERM',()=>server.close(()=>pool.end()));
