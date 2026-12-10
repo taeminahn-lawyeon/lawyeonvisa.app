@@ -10,6 +10,7 @@ const output = path.join(root, '_site');
 const directories = ['ko', 'vi', 'blog', 'css', 'js', 'images'];
 const files = [
   'CNAME', 'robots.txt', 'sitemap.xml',
+  'team/index.html', 'team/app.js', 'team/app.css',
   'favicon.ico', 'favicon.png', 'apple-touch-icon.png'
 ];
 function walk(directory) {
