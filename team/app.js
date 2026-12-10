@@ -454,7 +454,30 @@
     if (bytes < 1024 * 1024) return Math.ceil(bytes / 1024) + ' KB';
     return Number((bytes / 1024 / 1024).toFixed(1)) + ' MB';
   }
+  const nativeComposerSizing = CSS.supports('field-sizing', 'content');
+  function fitComposer(editor) {
+    if (nativeComposerSizing || !editor.clientWidth) return;
+    const top = editor.scrollTop;
+    const atEnd = top + editor.clientHeight >= editor.scrollHeight - 1;
+    editor.style.height = 'auto';
+    editor.style.height = editor.scrollHeight + 'px';
+    editor.scrollTop = atEnd && document.activeElement === editor ? editor.scrollHeight : top;
+  }
+  if (!nativeComposerSizing) {
+    // A restored draft can become visible at a different width when a thread opens.
+    const widths = new WeakMap();
+    const observer = new ResizeObserver(entries => {
+      for (const {target, contentRect} of entries) {
+        if (widths.get(target) === contentRect.width) continue;
+        widths.set(target, contentRect.width);
+        fitComposer(target.elements.body);
+      }
+    });
+    observer.observe(channelForm);
+    observer.observe(replyForm);
+  }
   function updateSubmit(form) {
+    fitComposer(form.elements.body);
     const key = draftKey(form);
     form.querySelector('[type=submit]').disabled = !key || Boolean(deliveries.get(key)?.sending) ||
       (!form.elements.body.value.trim() && !(fileLimits && fileDrafts.get(key)?.length));
