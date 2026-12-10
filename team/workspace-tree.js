@@ -74,13 +74,6 @@
     }
     return rows;
   }
-  function openParents(rows) {
-    let changed = false;
-    for(const row of rows) {
-      if (!expanded.has(row.nav_id)) {expanded.add(row.nav_id);changed=true;}
-    }
-    if (changed) remember();
-  }
   function visible() {return [...tree.querySelectorAll('[role=treeitem]')];}
   function drawTree() {
     const oldFocus = tree.contains(document.activeElement) ? document.activeElement.closest('[data-nav]')?.dataset.nav : null;
@@ -312,7 +305,10 @@
     const path=parents(key),pathKey=JSON.stringify(path.map(row=>row.nav_id));
     if(key!==selectedKey || active?.id!==selection || selectedPath!==pathKey){
       const currentId=active?.id||virtualKey||null;
-      if(currentId && currentId!==restoredSelection)openParents(path);
+      if(currentId && currentId!==restoredSelection){
+        for(const room of path)expanded.add(room.nav_id);
+        remember();
+      }
       if(currentId)restoredSelection=null;
       selectedKey=key;selection=active?.id;selectedPath=pathKey;focusKey=key;
     }
