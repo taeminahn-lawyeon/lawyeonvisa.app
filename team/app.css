@@ -114,8 +114,10 @@ h1, h2, p, ul { margin: 0; }
 .rail-foot strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .91rem; }
 .staff-avatar { display: inline-grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border-radius: .47rem; font-size: .88rem; font-weight: 700; color: var(--secondary-ink); background: var(--selected); }
 .staff-avatar:empty { display: none; }
-#manage-members { margin: .25rem .9rem .7rem; align-self: flex-start; padding: .3rem .45rem; color: var(--muted); border: 0; border-radius: 4px; background: transparent; font-size: .86rem; }
-#manage-members:hover { background: var(--hover); }
+.rail-admin-actions { flex: none; display: grid; gap: .12rem; padding: .35rem .65rem; border-top: 1px solid var(--line); }
+.rail-admin-actions:not(:has(> button:not([hidden]))) { display: none; }
+.rail-admin-button { width: 100%; min-height: 2rem; padding: .3rem .5rem; text-align: start; color: var(--rail-text); border: 0; border-radius: .35rem; background: transparent; font: inherit; font-size: .86rem; }
+.rail-admin-button:hover, .rail-admin-button:focus-visible { background: var(--hover); }
 .rail-foot .icon-button { color: var(--rail-muted); }
 .pane, .thread { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
 .thread { border-left: 1px solid var(--line); }

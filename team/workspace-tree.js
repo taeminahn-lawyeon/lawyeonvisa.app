@@ -24,7 +24,7 @@
   };
   const historicalParents={cases:'business',center_meeting:'assembly',messenger_qa:'infrastructure'};
   let staffKey, selectedKey, signature, scope, listKey, virtualKey, query = '', collapsed = false;
-  let structural = new Map(), children = new Map(), clients = [], expanded = new Set(), focusKey, selection, selectedPath='';
+  let treeRooms = new Map(), children = new Map(), clients = [], expanded = new Set(), focusKey, selection, restoredSelection, expandNewCases, selectedPath='';
   function node(tag,cls,text) {
     const item = document.createElement(tag);
     if (cls) item.className = cls;
@@ -37,14 +37,17 @@
   function readOpen(id) {
     try {
       const stored = JSON.parse(localStorage.getItem('lawyeon.room-tree.'+id));
-      if (Array.isArray(stored)) return new Set(stored.filter(x=>typeof x==='string'));
+      const values = Array.isArray(stored) ? stored : stored?.open;
+      if (Array.isArray(values)) return {open:new Set(values.filter(x=>typeof x==='string')),
+        selected:typeof stored.selected==='string'?stored.selected:null,upgrade:Array.isArray(stored)};
     } catch {}
     return null;
   }
   function remember() {
-    if (staffKey) try {localStorage.setItem('lawyeon.room-tree.'+staffKey,JSON.stringify([...expanded]));} catch {}
+    if (staffKey) try {localStorage.setItem('lawyeon.room-tree.'+staffKey,JSON.stringify({open:[...expanded],selected:scope?.active?.id||virtualKey||null}));} catch {}
   }
-  const byPhase = phase => clients.filter(c=>c.case_phase===phase).sort((a,b)=>collator.compare(a.name,b.name));
+  const byPhase = phase => clients.filter(c=>c.case_phase===phase).sort((a,b)=>collator.compare(a.name,b.name)||a.id.localeCompare(b.id));
+  const caseKey = id => 'matter:' + id;
   const phaseOf = key => Object.keys(phaseKeys).find(phase=>phaseKeys[phase]===key);
   function selectCurrent(id) {
     const room=scope?.channels.find(c=>c.id===id);
@@ -58,17 +61,15 @@
   }
   function kids(key) {return children.get(key)||[];}
   function total(c,collapsedBranch) {
-    const phase = phaseOf(c.nav_id);
     let count = unread(c);
-    if (phase) count += byPhase(phase).reduce((n,item)=>n+unread(item),0);
     if (collapsedBranch) for(const child of kids(c.nav_id)) count+=total(child,true);
     return count;
   }
   function navButton(key) {return tree.querySelector('[role=treeitem][data-nav="'+CSS.escape(key)+'"]');}
   function parents(key) {
     const rows=[],seen=new Set([key]);
-    for(let p=structural.get(key)?.nav_parent;p&&!seen.has(p);) {
-      const row=structural.get(p);if(!row)break;
+    for(let p=treeRooms.get(key)?.nav_parent;p&&!seen.has(p);) {
+      const row=treeRooms.get(p);if(!row)break;
       rows.unshift(row);seen.add(p);p=row.nav_parent;
     }
     return rows;
@@ -94,6 +95,7 @@
         li.setAttribute('role','none');row.setAttribute('role','none');
         const go = button('','nav-item workspace-tree-channel',()=>openRoom(room));
         go.dataset.nav=key;go.title=room.name;go.setAttribute('role','treeitem');go.setAttribute('aria-level',depth);
+        if (key===caseKey(room.id)) {go.classList.add('workspace-tree-client');go.dataset.channel=room.id;}
         go.tabIndex=-1;
         if (key===selectedKey) go.setAttribute('aria-current','page');
         if (children) {
@@ -125,7 +127,8 @@
       return list;
     }
     tree.append(group(null,1));
-    const target=navButton(oldFocus||focusKey||selectedKey||'')||navButton(selectedKey||'')||visible()[0];
+    const target=navButton(oldFocus||'')||navButton(focusKey||'')||navButton(selectedKey||'')||
+      parents(selectedKey).reverse().map(room=>navButton(room.nav_id)).find(Boolean)||visible()[0];
     if (target) {
       target.tabIndex=0;focusKey=target.dataset.nav;
       if(oldFocus) target.focus({preventScroll:true});
@@ -153,7 +156,7 @@
       case 'Home': next=options[0];break;
       case 'End': next=options.at(-1);break;
       case 'ArrowRight': if(isBranch&&!opened) toggleOpen(key);else if(isBranch) next=options[i+1];break;
-      case 'ArrowLeft': if(isBranch&&opened) toggleOpen(key);else next=navButton(structural.get(key)?.nav_parent||'');break;
+      case 'ArrowLeft': if(isBranch&&opened) toggleOpen(key);else next=navButton(treeRooms.get(key)?.nav_parent||'');break;
       default:return;
     }
     event.preventDefault();next?.focus();
@@ -205,7 +208,7 @@
   }
   function drawPanel(room) {
     const phase=phaseOf(room?.nav_id), clientPhase=room?.case_phase;
-    const bucket=clientPhase && structural.get(phaseKeys[clientPhase]);
+    const bucket=clientPhase && treeRooms.get(phaseKeys[clientPhase]);
     const pathLabel=bucket?parents(bucket.nav_id).map(r=>r.name).join(' › '):'';
     const next=JSON.stringify([room?.id,phase,bucket?.name,pathLabel,phase?byPhase(phase).map(c=>[c.id,c.name,c.unread,c.status]):null,collapsed]);
     if(next===panelSignature)return;
@@ -224,8 +227,8 @@
     }
   }
   function clear() {
-    staffKey=scope=selection=selectedKey=focusKey=signature=listKey=virtualKey=null;
-    query='';panelSignature=selectedPath='';collapsed=false;clients=[];structural.clear();children.clear();expanded.clear();
+    staffKey=scope=selection=selectedKey=focusKey=signature=listKey=virtualKey=restoredSelection=null;
+    query='';panelSignature=selectedPath='';collapsed=false;clients=[];treeRooms.clear();children.clear();expanded.clear();
     if(manageButton)manageButton.hidden=true;
     delete document.getElementById('workspace').dataset.directoryOnly;
     navigation.hidden=panel.hidden=true;tree.replaceChildren();panel.replaceChildren();legacy.hidden=false;
@@ -233,46 +236,64 @@
   function render(options) {
     if(!options.enabled) {if(scope)clear();return false;}
     scope=options;
-    if(options.staff.id!==staffKey){staffKey=options.staff.id;expanded=readOpen(staffKey);selectedKey=signature=focusKey=virtualKey=null;panelSignature=selectedPath='';}
+    if(options.staff.id!==staffKey){
+      staffKey=options.staff.id;
+      const stored=readOpen(staffKey);
+      expanded=stored?.open||null;restoredSelection=stored?.selected||null;expandNewCases=stored?.upgrade??true;
+      selectedKey=signature=focusKey=virtualKey=selection=null;panelSignature=selectedPath='';
+    }
     navigation.hidden=false;legacy.hidden=true;
     if (manageButton) manageButton.hidden = !options.canOpenManagement;
     const visible=options.channels.filter(c=>!c.archived_at&&c.kind!=='direct');
-    structural=new Map(visible.filter(c=>options.dynamic ? c.nav_id && c.nav_visible===true : Object.hasOwn(ancestry,c.nav_id)).map(c=>{
+    treeRooms=new Map(visible.filter(c=>options.dynamic ? c.nav_id && c.nav_visible===true : Object.hasOwn(ancestry,c.nav_id)).map(c=>{
       if(options.dynamic)return [c.nav_id,c];
       const [parent,,order]=ancestry[c.nav_id];
       return [c.nav_id,{...c,nav_parent:parent,nav_order:order}];
     }));
-    clients=visible.filter(c=>!c.nav_id && Object.hasOwn(phaseKeys,c.case_phase));
+    clients=visible.filter(c=>c.id && c.kind==='case' && !c.nav_id && Object.hasOwn(phaseKeys,c.case_phase));
     // A member may see a client or structural room without seeing its ancestors' conversations.
     function ensureAncestor(key) {
-      if(!key || structural.has(key) || !Object.hasOwn(ancestry,key)) return;
+      if(!key || treeRooms.has(key) || !Object.hasOwn(ancestry,key)) return;
       const [parent,name,order]=ancestry[key];
-      structural.set(key,{nav_id:key,nav_parent:parent,nav_order:order,name});
+      treeRooms.set(key,{nav_id:key,nav_parent:parent,nav_order:order,name});
       ensureAncestor(parent);
     }
     if(options.dynamic) {
       // An authorized room whose parent is private stays reachable without revealing that parent's title or ID.
-      for(const [key,room] of structural) {
-        if(room.nav_parent&&!structural.has(room.nav_parent))structural.set(key,{...room,nav_parent:null});
+      for(const [key,room] of treeRooms) {
+        if(room.nav_parent&&!treeRooms.has(room.nav_parent))treeRooms.set(key,{...room,nav_parent:null});
       }
       for(const c of clients) {
         const key=phaseKeys[c.case_phase];
-        if(!structural.has(key))structural.set(key,{nav_id:key,nav_parent:null,nav_order:1000,name:phaseNames[c.case_phase]});
+        if(!treeRooms.has(key))treeRooms.set(key,{nav_id:key,nav_parent:null,nav_order:1000,name:phaseNames[c.case_phase]});
       }
     } else {
-      for(const room of [...structural.values()])ensureAncestor(room.nav_parent);
+      for(const room of [...treeRooms.values()])ensureAncestor(room.nav_parent);
       for(const c of clients)ensureAncestor(phaseKeys[c.case_phase]);
     }
+    for(const room of clients){
+      const key=caseKey(room.id);
+      treeRooms.set(key,{...room,nav_id:key,nav_parent:phaseKeys[room.case_phase]});
+    }
     children=new Map();
-    for(const room of structural.values()){
+    for(const room of treeRooms.values()){
       const key=room.nav_parent||null;
       if(!children.has(key))children.set(key,[]);
       children.get(key).push(room);
     }
-    for(const group of children.values())group.sort((a,b)=>a.nav_order-b.nav_order||collator.compare(a.name,b.name));
+    for(const group of children.values())group.sort((a,b)=>{
+      const aClient=a.nav_id===caseKey(a.id),bClient=b.nav_id===caseKey(b.id);
+      if(aClient!==bClient)return aClient?1:-1;
+      return (aClient?0:a.nav_order-b.nav_order)||collator.compare(a.name,b.name)||a.nav_id.localeCompare(b.nav_id);
+    });
     if(!expanded)expanded=options.dynamic?new Set(kids(null).filter(r=>kids(r.nav_id).length).map(r=>r.nav_id)):new Set(defaultOpen);
-    if(options.active || !structural.has(virtualKey))virtualKey=null;
-    const active=options.active || structural.get(virtualKey);
+    if(expandNewCases){
+      for(const key of Object.values(phaseKeys))expanded.add(key);
+      for(const room of parents(phaseKeys.active))expanded.add(room.nav_id);
+      expandNewCases=false;remember();
+    }
+    if(options.active || !treeRooms.has(virtualKey))virtualKey=null;
+    const active=options.active || treeRooms.get(virtualKey);
     const workspace=document.getElementById('workspace');
     if(virtualKey) {
       workspace.dataset.directoryOnly='true';
@@ -281,21 +302,23 @@
       document.title=active.name+' · 로연 팀 메신저';
     }else delete workspace.dataset.directoryOnly;
     const canonical=active?.nav_id;
-    let key=structural.has(canonical)?canonical:phaseKeys[active?.case_phase]||null;
-    if (!key && active?.nav_parent && structural.has(active.nav_parent))key=active.nav_parent;
+    let key=treeRooms.has(canonical)?canonical:(active?.id && treeRooms.has(caseKey(active.id))?caseKey(active.id):null);
+    if (!key && active?.nav_parent && treeRooms.has(active.nav_parent))key=active.nav_parent;
     if (!key && Object.hasOwn(historicalParents,canonical)) {
       for (let parent=historicalParents[canonical];parent;parent=ancestry[parent][0]) {
-        if (structural.has(parent)) {key=parent;break;}
+        if (treeRooms.has(parent)) {key=parent;break;}
       }
     }
     const path=parents(key),pathKey=JSON.stringify(path.map(row=>row.nav_id));
     if(key!==selectedKey || active?.id!==selection || selectedPath!==pathKey){
-      openParents(path);selectedKey=key;selection=active?.id;selectedPath=pathKey;focusKey=key;
+      const currentId=active?.id||virtualKey||null;
+      if(currentId && currentId!==restoredSelection)openParents(path);
+      if(currentId)restoredSelection=null;
+      selectedKey=key;selection=active?.id;selectedPath=pathKey;focusKey=key;
     }
     const pageId=active?.id||virtualKey;
     if(listKey!==pageId){listKey=pageId;query='';collapsed=false;panelSignature='';}
-    const next=JSON.stringify([key,[...structural.values()].map(c=>[c.id,c.nav_id,c.nav_parent,c.nav_order,c.name,c.unread]),
-      clients.map(c=>[c.case_phase,c.unread]),[...expanded]]);
+    const next=JSON.stringify([key,[...treeRooms.values()].map(c=>[c.id,c.nav_id,c.nav_parent,c.nav_order,c.name,c.unread]),[...expanded]]);
     if(signature!==next){signature=next;drawTree();}
     drawPanel(active);return true;
   }

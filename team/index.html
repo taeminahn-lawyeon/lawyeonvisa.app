@@ -11,10 +11,10 @@
   <title>로연 팀 메신저 · 출입국이민법센터</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/team/app.css?v=20261210-28">
+  <link rel="stylesheet" href="/team/app.css?v=20261210-29">
   <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
   <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-2">
-  <link rel="stylesheet" href="/team/workspace-tree.css?v=20261210-28">
+  <link rel="stylesheet" href="/team/workspace-tree.css?v=20261210-29">
   <link rel="stylesheet" href="/team/team-directory.css?v=1">
   <link rel="stylesheet" href="/team/video-clips.css?v=20261210-27">
   <link rel="stylesheet" href="/team/reaction-library.css?v=1">
@@ -23,7 +23,7 @@
   <link rel="stylesheet" href="/team/channel-work.css?v=20261210-1">
   <script src="/team/social.js?v=20261210-3" defer></script>
   <script src="/team/formatting.js?v=20261210-1" defer></script>
-  <script src="/team/workspace-tree.js?v=20261210-28" defer></script>
+  <script src="/team/workspace-tree.js?v=20261210-29" defer></script>
   <script src="/team/navigation-admin.js?v=20261210-28" defer></script>
   <script src="/team/message-actions.js?v=20261210-27" defer></script>
   <script src="/team/channel-work.js?v=20261210-3" defer></script>
@@ -156,9 +156,11 @@
           <div class="section-header"><h2 id="dm-label">개인 메시지</h2><button type="button" id="new-direct" class="icon-button" title="개인 메시지 시작" aria-label="개인 메시지 시작"><svg class="icon"><use href="#i-plus"/></svg></button></div>
           <ul class="rail-list dm-list" id="direct"></ul>
         </section>
-        <button type="button" class="workspace-management-button" id="workspace-tree-manage" aria-haspopup="dialog" hidden>채널 관리</button>
       </div>
-      <button type="button" id="manage-members" hidden>팀원 관리</button>
+      <div class="rail-admin-actions">
+        <button type="button" class="rail-admin-button" id="workspace-tree-manage" aria-haspopup="dialog" hidden>채널 관리</button>
+        <button type="button" class="rail-admin-button" id="manage-members" aria-haspopup="dialog" hidden>팀원 관리</button>
+      </div>
       <footer class="rail-foot">
         <span class="staff-avatar" id="staff-avatar" aria-hidden="true"></span>
         <strong id="staff"></strong>
