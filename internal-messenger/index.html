@@ -1,62 +1,8 @@
-<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<title>로연 사내 메신저</title>
-<style>
-:root{color-scheme:light;--rail:#202523;--rail-line:#39403c;--rail-text:#dde2dd;--paper:#fff;--muted:#515b56;--line:#dde2df;--ink:#171e1a;--select:#333e38;--accent:#285340;font:14px/1.55 system-ui,-apple-system,"Malgun Gothic",sans-serif}
-*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper)}button{font:inherit;cursor:pointer}button:focus-visible{outline:2px solid #6b9c82;outline-offset:3px}button:disabled{cursor:not-allowed}
-.workspace{height:100dvh;display:grid;grid-template-columns:232px minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr);overflow:hidden}
-.rail{background:var(--rail);color:var(--rail-text);min-height:0;overflow:auto}.rail-head{height:54px;border-bottom:1px solid var(--rail-line);padding:0 16px;display:flex;align-items:center;font-weight:650;letter-spacing:-.03em}.rail-section{padding:19px 9px 0}.rail-section h2{font-size:12px;font-weight:520;margin:0 7px 6px;color:#bcc6c0}.rail-list{margin:0;padding:0;list-style:none}.quiet{margin:0 7px;font-size:12px;color:#bcc6c0}
-.pane,.thread{display:grid;grid-template-rows:54px minmax(0,1fr) auto;min-width:0;min-height:0}.pane-header,.thread-header{border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 20px}.pane-header h1,.thread-header h2{font-size:15px;font-weight:650;letter-spacing:-.02em;margin:0}.pane-header button,.thread-header button{margin-left:auto;background:#fff;border:1px solid var(--line);color:var(--muted);padding:4px 9px;border-radius:4px}
-.message-list{overflow:auto;padding:18px 20px}.info{margin:0;max-width:40ch;color:var(--muted);font-size:13px}.composer{padding:12px 20px 16px}.composer textarea{width:100%;min-height:70px;resize:vertical;border:1px solid var(--line);border-radius:5px;padding:10px 12px;font:inherit;color:var(--ink);background:#fafbf9}.thread{width:min(37vw,410px);border-left:1px solid var(--line)}.thread[hidden]{display:none}
-@media(max-width:680px){.workspace{grid-template-columns:144px minmax(0,1fr)}.rail-head,.pane-header,.thread-header{padding-inline:11px}.message-list,.composer{padding-inline:12px}.thread{position:fixed;inset:0 0 0 144px;width:auto;background:var(--paper);z-index:1}}
-</style>
-</head>
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>로연 사내 메신저</title><link rel="stylesheet" href="/app.css"><script src="https://accounts.google.com/gsi/client" defer></script><script src="/app.js" defer></script></head>
 <body>
-<div class="workspace">
-  <nav class="rail" aria-label="사내 메신저 탐색">
-    <header class="rail-head">로연 업무공간</header>
-    <section class="rail-section" aria-labelledby="channel-heading">
-      <h2 id="channel-heading">채널</h2>
-      <ul class="rail-list" id="channel-list"></ul>
-      <p class="quiet">연결된 채널 없음</p>
-    </section>
-    <section class="rail-section" aria-labelledby="direct-heading">
-      <h2 id="direct-heading">개인 메시지</h2>
-      <ul class="rail-list" id="direct-list"></ul>
-      <p class="quiet">연결된 대화 없음</p>
-    </section>
-  </nav>
-  <main class="pane">
-    <header class="pane-header"><h1>대화</h1><button type="button" id="thread-open" aria-controls="thread" aria-expanded="false">스레드</button></header>
-    <section class="message-list" aria-label="대화 내용">
-      <p class="info">화면 검토용입니다. 아직 로그인과 사건 채널을 연결하지 않았습니다.</p>
-    </section>
-    <div class="composer"><textarea aria-label="채널에 메시지 쓰기" placeholder="채널에 메시지 쓰기" disabled></textarea></div>
-  </main>
-  <aside class="thread" id="thread" aria-labelledby="thread-title" hidden>
-    <header class="thread-header"><h2 id="thread-title">스레드</h2><button type="button" id="thread-close" aria-label="스레드 닫기">닫기</button></header>
-    <section class="message-list" aria-label="스레드 내용"><p class="info">메시지를 선택하면 여기에 답글이 표시됩니다.</p></section>
-    <div class="composer"><textarea aria-label="스레드에 답글 쓰기" placeholder="답글 쓰기" disabled></textarea></div>
-  </aside>
-</div>
-<script>
-const thread = document.querySelector("#thread");
-const openButton = document.querySelector("#thread-open");
-const closeButton = document.querySelector("#thread-close");
-function toggleThread(visible) {
-  thread.hidden = !visible;
-  openButton.setAttribute("aria-expanded", String(visible));
-  (visible ? closeButton : openButton).focus();
-}
-openButton.addEventListener("click", () => toggleThread(thread.hidden));
-closeButton.addEventListener("click", () => toggleThread(false));
-thread.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") toggleThread(false);
-});
-</script>
-</body>
-</html>
+<section id="login" class="sign-in" hidden><h1>로연 업무공간</h1><p class="hint">승인된 로연 Google Workspace 계정으로 로그인해 주세요.</p><div id="google-button"></div><p id="login-error" class="local-error" role="alert"></p></section>
+<div id="workspace" class="workspace" hidden>
+<nav class="rail" aria-label="채널 및 개인 메시지"><header class="rail-head">로연 업무공간</header><section class="rail-section"><h2>채널</h2><ul class="rail-list" id="channels"></ul></section><section class="rail-section"><h2>개인 메시지</h2><ul class="rail-list" id="direct"></ul></section><footer class="rail-foot"><span id="staff"></span><br><button type="button" id="sign-out">로그아웃</button></footer></nav>
+<main class="pane"><header class="pane-header"><h1 id="channel-title">대화</h1></header><section id="messages" class="message-list" aria-label="대화 내용"></section><form id="channel-form" class="composer" hidden><textarea name="body" maxlength="12000" aria-label="채널에 메시지 쓰기" placeholder="메시지 쓰기" required></textarea><div class="composer-controls"><label class="relo-option" hidden><input type="checkbox" name="relo"> Relo 작성으로 게시</label><button type="submit">보내기</button></div><p class="local-error" role="alert"></p></form></main>
+<aside id="thread" class="thread" aria-labelledby="thread-title" hidden><header class="thread-header"><h2 id="thread-title">스레드</h2><button id="thread-link" type="button">링크 복사</button><button id="thread-close" type="button" aria-label="스레드 닫기">닫기</button></header><section id="replies" class="message-list" aria-label="스레드 답글"></section><form id="reply-form" class="composer"><textarea name="body" maxlength="12000" aria-label="스레드에 답글 쓰기" placeholder="답글 쓰기" required></textarea><div class="composer-controls"><label class="relo-option" hidden><input type="checkbox" name="relo"> Relo 작성으로 게시</label><button type="submit">보내기</button></div><p class="local-error" role="alert"></p></form></aside></div>
+</body></html>
