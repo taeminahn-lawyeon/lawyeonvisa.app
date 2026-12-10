@@ -74,7 +74,6 @@
     features = {};
     window.MessengerSharing?.configure(false);
     window.MessengerDelivery?.reset();
-    window.MessengerHuddles?.setContext(null,null,false);
     window.MessengerVoice?.cancel();
     window.MessengerDrafts?.reset();
     window.MessengerSocial?.dismiss();
@@ -321,7 +320,6 @@
     if (changed) renderSidebar();
   }
   function updateHeader() {
-    window.MessengerHuddles?.setContext(active,staff?.sessionMarker,features.huddles === true);
     window.MessengerDelivery?.refresh();
     window.MessengerActions?.setEnabled(messageActionsEnabled);
     window.ConversationTabs?.setContext(active, staff?.sessionMarker, conversationFilesEnabled, messageActionsEnabled, channelWorkEnabled);
@@ -1443,7 +1441,6 @@
   });
   window.MessengerWorkItems?.init({api,path,authError,notify,beginDialog,closeDialog,linkText,
     enabled:() => features.workItems === true});
-  window.MessengerHuddles?.init({api,authError});
   window.MessengerActions?.init({api, path, beginDialog, closeDialog, resultButton, notify, sync, refreshView, messageChanged, getChannel: () => active, getSession: () => staff?.sessionMarker, authError});
   function formForDraft(key) { return [channelForm, replyForm].find(form => draftKey(form) === key); }
   window.MessengerDrafts?.init({api,path,beginDialog,closeDialog,authError,formFor:formForDraft,

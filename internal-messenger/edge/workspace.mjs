@@ -8,7 +8,6 @@ import { channelWorkRequest } from './channel-work.mjs';
 
 import { sharingRequest, attachForwarded } from './collaboration-sharing.mjs';
 import { deliveryRequest } from './delivery.mjs';
-import { huddleRequest } from './huddles.mjs';
 import { lifecycleRequest } from './lifecycle.mjs';
 import { handleWorkItems } from './work-items.mjs';
 import { workflowRequest } from './workflows.mjs';
@@ -62,7 +61,7 @@ async function channelList(client, staff, sessionMarker) {
     capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true, conversationFiles: true,
       privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true,
       channelRename: manageChannels, channelDelete: manageChannels,
-      delivery:staff.delivery, sharing:staff.sharing, huddles:staff.huddles, channelLifecycle:staff.channel_lifecycle,
+      delivery:staff.delivery, sharing:staff.sharing, channelLifecycle:staff.channel_lifecycle,
       workItems:staff.work_items, workflows:staff.workflows }
   };
 }
@@ -266,10 +265,9 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   if (route === 'sharing' && staff.sharing && method === 'POST') return sharingRequest(client,payload);
   if (route === 'channel-lifecycle' && staff.channel_lifecycle) return lifecycleRequest(client,method,url,payload);
   if (route === 'work-items' && staff.work_items) return handleWorkItems(client,staff,{method,url,payload});
-  if ((route === 'huddles' && staff.huddles) || (route === 'workflows' && staff.workflows)) {
+  if (route === 'workflows' && staff.workflows) {
     const channel = id(url.searchParams.get('channel'));
     await visibleChannel(client,channel);
-    if (route === 'huddles') return huddleRequest(client,channel,method,url.searchParams,payload);
     return workflowRequest(client,channel,method,url,payload);
   }
   if (route === 'drafts' && staff.private_drafts) return draftRequest(client, method, url, payload);

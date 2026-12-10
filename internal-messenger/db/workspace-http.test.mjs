@@ -95,7 +95,7 @@ test('private workspace requests on PostgreSQL', async t => {
     () => runSqlFixture('./private-message-drafts.test.sql'));
   await t.test('shared canvas and task database permissions and versions', {skip:schemaVersion < 10},
     () => runSqlFixture('./channel-canvas-tasks.test.sql'));
-  const featureFixtures = [[12,"./delivery.test.sql","예약 발송 및 개인 알림"],[13,"./team-sharing.test.sql","그룹 DM과 안전한 전달"],[14,"./huddles.test.sql","허들 참여자와 시그널 접근"],[15,"./channel-lifecycle.test.sql","보관·복원과 참여자 변경"],[16,"./work-items.test.sql","캔버스·업무 목록 공동 편집"],[17,"./workflows.test.sql","워크플로 실행과 권한"]];
+  const featureFixtures = [[12,"./delivery.test.sql","예약 발송 및 개인 알림"],[13,"./team-sharing.test.sql","그룹 DM과 안전한 전달"],[15,"./channel-lifecycle.test.sql","보관·복원과 참여자 변경"],[16,"./work-items.test.sql","캔버스·업무 목록 공동 편집"],[17,"./workflows.test.sql","워크플로 실행과 권한"]];
   for (const [firstSchema,file,description] of featureFixtures) {
     await t.test(description,{skip:schemaVersion < firstSchema},() => runSqlFixture(file));
   }

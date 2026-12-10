@@ -109,7 +109,6 @@ begin
     when 'archive' then
       update lawyeon_messenger.channels set archived_at=clock_timestamp(),archived_by=me,
         lifecycle_version=lifecycle_version+1 where id=p_channel;
-      delete from lawyeon_messenger.huddle_peers where channel_id=p_channel;
     when 'unarchive' then
       update lawyeon_messenger.channels set archived_at=null,archived_by=null,
         lifecycle_version=lifecycle_version+1 where id=p_channel;
