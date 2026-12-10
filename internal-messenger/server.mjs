@@ -119,7 +119,7 @@ export function createApp({pool,google,origin,key,clientId,index,appScript,style
       if(!identity) throw bad(401);
       if(method==='GET'&&u.pathname==='/api/channels') {
         const result=await db(identity,async(client,staff)=>({
-          staff:{name:staff.display_name,canPostAsRelo:staff.can_post_as_relo},
+          staff:{name:staff.display_name,canPostAsRelo:staff.can_post_as_relo,sessionMarker:signature(key,'workspace-session:'+jar[COOKIE]).subarray(0,16).toString('base64url')},
           channels:(await client.query('select id,kind,name from lawyeon_messenger.channels order by kind,name,id')).rows
         }));
         return json(res,200,result);
