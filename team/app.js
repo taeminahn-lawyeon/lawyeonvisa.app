@@ -122,7 +122,7 @@
       let processing = false;
       gis.initialize({
         client_id: result.payload.clientId, nonce: result.payload.nonce,
-        use_fedcm_for_prompt: true, use_fedcm_for_button: true, auto_select: !signedOut,
+        use_fedcm_for_prompt: true, use_fedcm_for_button: false, auto_select: !signedOut,
         callback: async ({ credential }) => {
           if (processing || version !== loginVersion) return;
           processing = true;
