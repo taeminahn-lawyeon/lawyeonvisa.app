@@ -6,6 +6,12 @@ import { listConversationFiles } from './conversation-files.mjs';
 import { draftRequest, readDraft, writeDraft } from './drafts.mjs';
 import { channelWorkRequest } from './channel-work.mjs';
 
+import { sharingRequest, attachForwarded } from './collaboration-sharing.mjs';
+import { deliveryRequest } from './delivery.mjs';
+import { lifecycleRequest } from './lifecycle.mjs';
+import { handleWorkItems } from './work-items.mjs';
+import { workflowRequest } from './workflows.mjs';
+
 const schema = 'lawyeon_messenger';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const statuses = new Set(['진행 중', '자료 대기', '제출 완료', '종결']);
@@ -18,7 +24,7 @@ function id(value) {
 
 function displayName(row, ownId) {
   if (row.kind !== 'direct') return row.name;
-  return row.members?.find(member => member.id !== ownId)?.name || row.name;
+  return row.members?.filter(member => member.id !== ownId).map(member => member.name).join(', ') || row.name;
 }
 
 async function channelManagementEnabled(client) {
@@ -35,6 +41,7 @@ async function channelList(client, staff, sessionMarker) {
   const manageChannels = await channelManagementEnabled(client);
   const result = await client.query(`
     select c.id, c.kind, c.name, info->'members' as members,
+           coalesce((to_jsonb(c)->>'is_group_dm')::boolean,false) as is_group_dm, to_jsonb(c)->>'archived_at' as archived_at,
            (select p.id from ${schema}.channels p where p.id = (to_jsonb(c)->>'parent_id')::uuid) as parent_id,
            to_jsonb(c)->>'sidebar_group' as sidebar_group, (to_jsonb(c)->>'sidebar_order')::int as sidebar_order,
            info->>'status' as status, info->>'next_action' as next_action,
@@ -53,7 +60,9 @@ async function channelList(client, staff, sessionMarker) {
     directory: directory.rows,
     capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true, conversationFiles: true,
       privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true,
-      channelRename: manageChannels, channelDelete: manageChannels }
+      channelRename: manageChannels, channelDelete: manageChannels,
+      delivery:staff.delivery, sharing:staff.sharing, channelLifecycle:staff.channel_lifecycle,
+      workItems:staff.work_items, workflows:staff.workflows }
   };
 }
 
@@ -139,6 +148,7 @@ async function messagePage(client, staff, url, channel, parent) {
   const nextCursor = more ? rows[rows.length - 1].id : null;
   const withReactions = await decorateMessages(client, root ? [...rows, root] : rows);
   const decorated = await attachMetadata(client, withReactions);
+  if (staff.sharing) await attachForwarded(client,decorated);
   return {root: root ? decorated.pop() : null, messages: decorated.reverse(), nextCursor};
 }
 
@@ -158,6 +168,7 @@ async function sendMessage(client, staff, channel, parent, data) {
     if (rows.length) {
       const prior = rows[0];
       if (prior.channel_id !== channel || prior.parent_id !== parent || prior.body !== body || prior.attachment_only !== attachmentOnly) throw invalid(409);
+      if (staff.sharing && (await attachForwarded(client,[prior]))[0].forwarded) throw invalid(409);
       await verifyFileRetry(client, prior.id, files);
       if (staff.private_drafts && data.draft_version !== undefined) {
         // The first transaction already consumed the draft. A retry must preserve subsequent edits.
@@ -250,6 +261,15 @@ async function search(client, staff, url) {
 }
 
 export async function workspaceRequest(client, staff, {method, route, url, payload, sessionMarker}) {
+  if (route === 'delivery' && staff.delivery) return deliveryRequest(client,staff,{method,url,payload});
+  if (route === 'sharing' && staff.sharing && method === 'POST') return sharingRequest(client,payload);
+  if (route === 'channel-lifecycle' && staff.channel_lifecycle) return lifecycleRequest(client,method,url,payload);
+  if (route === 'work-items' && staff.work_items) return handleWorkItems(client,staff,{method,url,payload});
+  if (route === 'workflows' && staff.workflows) {
+    const channel = id(url.searchParams.get('channel'));
+    await visibleChannel(client,channel);
+    return workflowRequest(client,channel,method,url,payload);
+  }
   if (route === 'drafts' && staff.private_drafts) return draftRequest(client, method, url, payload);
   if (method === 'GET' && route === 'channels') return channelList(client, staff, sessionMarker);
   if (method === 'POST' && route === 'channels') return openChannel(client, payload);

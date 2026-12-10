@@ -38,8 +38,8 @@ export async function listMarkedMessages(client, staff, url) {
   const { rows } = await client.query(`select m.id,m.channel_id,m.parent_id,coalesce(m.parent_id,m.id) as root_id,
     m.body,m.attachment_only,m.created_at,m.display_author,${schema}.visible_author(m.channel_id,m.id) as author_name,
     case when c.kind='direct' then coalesce((
-      select person->>'name' from jsonb_array_elements(${schema}.channel_info(c.id)->'members') person
-      where person->>'id'<>$1::uuid::text limit 1
+      select string_agg(person->>'name', ', ' order by person->>'name',person->>'id') from jsonb_array_elements(${schema}.channel_info(c.id)->'members') person
+      where person->>'id'<>$1::uuid::text
     ),c.name) else c.name end as channel_name, k.created_at::text as marked_at
     from ${schema}.${table} k
     join ${schema}.messages m on m.id=k.message_id and m.channel_id=k.channel_id

@@ -17,6 +17,7 @@
   let token = '', challenge = '', loginVersion = 0, rosterRequest = 0, appliedRoster = 0;
   let staff = null, channels = [], directory = [], active = null, threadId = null;
   let fullWorkspace = false;
+  let features = {};
   let fileLimits = null;
   let messageActionsEnabled = false;
   let conversationFilesEnabled = false;
@@ -70,6 +71,9 @@
     return payload;
   }
   function clearPrivateState() {
+    features = {};
+    window.MessengerSharing?.configure(false);
+    window.MessengerDelivery?.reset();
     window.MessengerVoice?.cancel();
     window.MessengerDrafts?.reset();
     window.MessengerSocial?.dismiss();
@@ -209,11 +213,12 @@
     parentUnread.hidden = !unread;
     parentUnread.textContent = unread > 99 ? '99+' : String(unread);
     parentUnread.setAttribute('aria-label', '읽지 않은 메시지 ' + unread + '개');
-    const groups = { announcements: [], 'center-channels': [], channels: [], 'closed-channels': [], 'other-channels': [], direct: [] };
+    const groups = { announcements: [], 'center-channels': [], channels: [], 'closed-channels': [], 'other-channels': [], 'archived-channels': [], direct: [] };
     for (const channel of channels) {
       if (channel.id === caseParent?.id) continue;
       const group = sidebarGroup(channel);
-      if (group === 'direct') groups.direct.push(channel);
+      if (channel.archived_at) groups['archived-channels'].push(channel);
+      else if (group === 'direct') groups.direct.push(channel);
       else if (group === 'announcement') groups.announcements.push(channel);
       else if (group === 'center') groups['center-channels'].push(channel);
       else if (group === 'other') groups['other-channels'].push(channel);
@@ -243,7 +248,7 @@
         return li;
       });
       if (direct) {
-        const known = new Set(rows.flatMap(c => (c.members || []).map(p => p.id)));
+        const known = new Set(rows.filter(row => !row.is_group_dm).flatMap(c => (c.members || []).map(p => p.id)));
         for (const person of directory.filter(p => p.id !== staff.id && !known.has(p.id))) {
           const item = el('li');
           const control = button('', 'nav-item', () => startDirect(person));
@@ -283,6 +288,8 @@
     const visibleIds = new Set(roster.channels.map(c => c.id));
     for (const previous of channels) if (!visibleIds.has(previous.id)) discardChannelData(previous.id);
     staff = roster.staff;
+    features = roster.capabilities || {};
+    window.MessengerSharing?.configure(features.sharing === true);
     channels = roster.channels;
     window.MessengerDrafts?.configure(roster.capabilities?.privateDrafts ? staff.sessionMarker : null, new Set(channels.map(c => c.id)));
     directory = fullWorkspace ? roster.directory : [];
@@ -313,6 +320,7 @@
     if (changed) renderSidebar();
   }
   function updateHeader() {
+    window.MessengerDelivery?.refresh();
     window.MessengerActions?.setEnabled(messageActionsEnabled);
     window.ConversationTabs?.setContext(active, staff?.sessionMarker, conversationFilesEnabled, messageActionsEnabled, channelWorkEnabled);
     $('channel-title').textContent = active?.name || '업무 대화';
@@ -615,6 +623,7 @@
       else appendText(body, row.body || '');
     }
     content.append(meta, body);
+    if (row.forwarded && !row.deleted_at) window.MessengerSharing?.preview(content,row);
     const channel = active.id, session = staff.sessionMarker, version = loginVersion;
     if (!row.deleted_at && fileLimits && row.attachments?.length) {
       const list = el('ul', 'message-files'); list.setAttribute('aria-label', '첨부 파일');
@@ -886,7 +895,7 @@
   }
   async function startDirect(person) {
     if (!staff || !fullWorkspace) return;
-    const existing = channels.find(c => c.kind === 'direct' && c.members?.some(member => member.id === person.id));
+    const existing = channels.find(c => c.kind === 'direct' && !c.is_group_dm && c.members?.some(member => member.id === person.id));
     if (existing) { select(existing); return; }
     const ticket = ++navigationTicket, version = loginVersion;
     const current = () => staff && loginVersion === version && ticket === navigationTicket;
@@ -919,6 +928,7 @@
   }
   function createDirect() {
     if (!fullWorkspace) return;
+    if (features.sharing && window.MessengerSharing) return window.MessengerSharing.groupDialog(directory.filter(p => p.id !== staff.id && p.id !== '626f7400-0000-4000-8000-000000000001'));
     const modal = beginDialog('새 개인 메시지');
     const filter = input('search', 100);
     filter.placeholder = '이름으로 찾기';
@@ -1075,6 +1085,24 @@
     const properties = el('div','channel-properties');
     if (channel.kind !== 'direct') modal.body.append(channelNameControls(modal,channel,properties));
     modal.body.append(properties);
+    if (features.channelLifecycle && window.MessengerLifecycle) {
+      void window.MessengerLifecycle.mount(properties,{
+        channel,staffId:staff.id,isCurrent:modal.current,
+        request:data => api(path('channel-lifecycle',{channel:channel.id}),data),
+        onChanged:async () => {
+          const roster = await api('channels');
+          if (!modal.current()) return;
+          applyRoster(roster);
+          if (modal.current()) closeDialog();
+        }
+      });
+    }
+    if (features.delivery && window.MessengerDelivery) properties.append(button('채널 알림 설정','secondary',() => window.MessengerDelivery.preferences()));
+    if (features.workflows && window.MessengerWorkflows) {
+      properties.append(button('워크플로', 'secondary', () => window.MessengerWorkflows.open({
+        api,path,beginDialog,notify,getChannel:() => active,authError
+      })));
+    }
     if (channel.kind === 'case') {
       const addedMembers = new Set();
       const next = el('textarea'); next.maxLength = 500; next.rows = 3; next.value = channel.next_action || '';
@@ -1380,6 +1408,39 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void sync(); });
   window.addEventListener('online', sync);
   window.addEventListener('offline', () => setConnection(false));
+  function openOriginal(channelId,root,target) {
+    const destination = channels.find(c => c.id === channelId);
+    if (destination) select(destination,{root,target});
+  }
+  window.MessengerSharing?.init({api,beginDialog,closeDialog,getSession:() => staff?.sessionMarker,
+    getChannels:() => channels,getPeople:() => directory.filter(p => p.id !== staff?.id),
+    enterCreated,openOriginal,notify,authError});
+  window.MessengerDelivery?.init({api,path,beginDialog,closeDialog,notify,authError,encodeFile,
+    getContext(form) {
+      const files = form ? fileDrafts.get(draftKey(form)) || [] : [];
+      return {session:staff?.sessionMarker,channel:active?.id,parent:form === replyForm ? threadId : null,
+        canPost:Boolean(staff && active && active.can_post !== false),hasFiles:files.length > 0,files,
+        enabled:features.delivery === true};
+    },
+    onScheduled(form,snapshot) {
+      const key = draftKey(form);
+      if (!key || snapshot.session !== staff?.sessionMarker || snapshot.channel !== active?.id ||
+          snapshot.parent !== (form === replyForm ? threadId : null)) return;
+      if (form.elements.body.value === snapshot.body) {
+        form.elements.body.value = '';
+        drafts.delete(key);
+        window.MessengerDrafts?.typed(key,'');
+        void window.MessengerDrafts?.flushAll();
+      }
+      const files=fileDrafts.get(key) || [];
+      if (files.length === snapshot.files.length && files.every((file,i)=>file === snapshot.files[i])) fileDrafts.delete(key);
+      renderFiles(form);
+      updateSubmit(form);
+    },
+    openMessage:(channelId,messageId,parentId) => openOriginal(channelId,parentId || messageId,messageId)
+  });
+  window.MessengerWorkItems?.init({api,path,authError,notify,beginDialog,closeDialog,linkText,
+    enabled:() => features.workItems === true});
   window.MessengerActions?.init({api, path, beginDialog, closeDialog, resultButton, notify, sync, refreshView, messageChanged, getChannel: () => active, getSession: () => staff?.sessionMarker, authError});
   function formForDraft(key) { return [channelForm, replyForm].find(form => draftKey(form) === key); }
   window.MessengerDrafts?.init({api,path,beginDialog,closeDialog,authError,formFor:formForDraft,

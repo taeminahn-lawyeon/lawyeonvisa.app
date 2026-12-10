@@ -76,7 +76,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok([6,7,8,9,10,11].includes(schemaVersion), 'Choose schema 6, 7, 8, 9, 10 or 11');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 17, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -95,6 +95,10 @@ test('private workspace requests on PostgreSQL', async t => {
     () => runSqlFixture('./private-message-drafts.test.sql'));
   await t.test('shared canvas and task database permissions and versions', {skip:schemaVersion < 10},
     () => runSqlFixture('./channel-canvas-tasks.test.sql'));
+  const featureFixtures = [[12,"./delivery.test.sql","예약 발송 및 개인 알림"],[13,"./team-sharing.test.sql","그룹 DM과 안전한 전달"],[15,"./channel-lifecycle.test.sql","보관·복원과 참여자 변경"],[16,"./work-items.test.sql","캔버스·업무 목록 공동 편집"],[17,"./workflows.test.sql","워크플로 실행과 권한"]];
+  for (const [firstSchema,file,description] of featureFixtures) {
+    await t.test(description,{skip:schemaVersion < firstSchema},() => runSqlFixture(file));
+  }
   const pool = new pg.Pool({ ...localDb, user: 'lawyeon_messenger_edge', password: 'local-runtime-only' });
   t.after(() => pool.end());
   const tokens = new Map();
@@ -185,6 +189,12 @@ test('private workspace requests on PostgreSQL', async t => {
     const partnerRoom = await json(teammate,'channels',{kind:'direct',members:[workspace.staff.id]});
     assert.equal(partnerRoom.id,direct);
     assert.ok((await json(outsider,'channels')).channels.every(c => c.id !== privateCase && c.id !== direct));
+  });
+
+  await t.test('work item HTTP permissions and multi-page results',{skip:schemaVersion < 16},async () => {
+    const {verifyWorkItemsHttp} = await import('./work-items.http.mjs');
+    const room = (await json(manager,'channels',{kind:'case',name:'Work items HTTP fixture',members:[colleague.id]})).id;
+    await verifyWorkItemsHttp({json,manager,teammate,outsider,room,otherRoom:direct});
   });
 
   await t.test('the case hierarchy preserves room-specific membership', {skip:schemaVersion < 8}, async () => {

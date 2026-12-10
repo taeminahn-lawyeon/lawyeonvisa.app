@@ -14,17 +14,24 @@
   <link rel="stylesheet" href="/team/app.css?v=20261210-8">
   <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
   <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-2">
+  <link rel="stylesheet" href="/team/sharing.css?v=1">
+  <link rel="stylesheet" href="/team/work-items.css?v=1">
   <link rel="stylesheet" href="/team/channel-work.css?v=20261210-1">
   <script src="https://accounts.google.com/gsi/client" defer></script>
   <script src="/team/social.js?v=20261210-2" defer></script>
   <script src="/team/formatting.js?v=20261210-1" defer></script>
-  <script src="/team/message-actions.js?v=20261210-5" defer></script>
-  <script src="/team/channel-work.js?v=20261210-2" defer></script>
+  <script src="/team/message-actions.js?v=20261210-6" defer></script>
+  <script src="/team/channel-work.js?v=20261210-3" defer></script>
   <script src="/team/conversation-tabs.js?v=20261210-2" defer></script>
   <script src="/team/drafts.js?v=20261210-2" defer></script>
   <script src="/team/sidebar-width.js?v=1" defer></script>
   <script src="/team/voice-clips.js?v=1" defer></script>
-  <script src="/team/app.js?v=20261210-9" defer></script>
+  <script src="/team/sharing.js?v=20261210-1" defer></script>
+  <script src="/team/delivery.js?v=20261210-1" defer></script>
+  <script src="/team/lifecycle.js?v=20261210-1" defer></script>
+  <script src="/team/work-items.js?v=20261210-1" defer></script>
+  <script src="/team/workflows.js?v=20261210-1" defer></script>
+  <script src="/team/app.js?v=20261210-10" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -116,6 +123,11 @@
           <details class="rail-group" open>
             <summary><h2 id="other-label">기타 채널</h2></summary>
             <ul class="rail-list" id="other-channels"></ul>
+          </details>
+        </section>
+        <section class="rail-section" aria-labelledby="archived-label" hidden>
+          <details class="rail-group"><summary><h2 id="archived-label">보관된 채널</h2></summary>
+            <ul class="rail-list" id="archived-channels"></ul>
           </details>
         </section>
         <section class="rail-section" aria-labelledby="dm-label">
