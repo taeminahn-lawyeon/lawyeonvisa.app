@@ -16,32 +16,23 @@ function showLogin(message='') {
 }
 async function loginForm(message='') {
   showLogin(message);
-  byId('email-login').reset();byId('email-login').hidden=false;
-  byId('otp-login').reset();byId('otp-login').hidden=true;
+  const root=byId('google-button');root.replaceChildren();
+  try {
+    const {clientId,nonce}=await api('sign-in');
+    if(!window.google?.accounts?.id) throw new Error('Google 로그인 화면을 불러오지 못했습니다.');
+    let skipAuto=Boolean(message);
+    try {skipAuto ||= sessionStorage.getItem('lawyeon-signed-out')==='1';}catch{}
+    let processing=false;
+    google.accounts.id.initialize({client_id:clientId,nonce,use_fedcm_for_prompt:true,use_fedcm_for_button:true,auto_select:!skipAuto,callback:async({credential})=>{
+      if(processing)return;
+      processing=true;
+      try{await api('sign-in',{credential});try{sessionStorage.removeItem('lawyeon-signed-out');}catch{} await loadWorkspace();}
+      catch(error){await loginForm(error.message);}
+    }});
+    google.accounts.id.renderButton(root,{theme:'outline',size:'large',text:'signin_with'});
+    if(!skipAuto) google.accounts.id.prompt();
+  }catch(error){byId('login-error').textContent=error.message;}
 }
-const emailForm=byId('email-login'), codeForm=byId('otp-login');
-const showLoginMessage=(message)=>{byId('login-error').textContent=message;};
-emailForm.addEventListener('submit',async(event)=>{
-  event.preventDefault();
-  const button=emailForm.querySelector('button');
-  button.disabled=true;
-  try{
-    await api('sign-in/request',{email:emailForm.elements.email.value});
-    emailForm.hidden=true;codeForm.hidden=false;
-    showLoginMessage('등록된 주소라면 인증번호가 전송됩니다.');
-    codeForm.elements.code.focus();
-  }catch(error){showLoginMessage(error.message);}
-  finally{button.disabled=false;}
-});
-codeForm.addEventListener('submit',async(event)=>{
-  event.preventDefault();
-  const button=codeForm.querySelector('button[type=submit]');
-  button.disabled=true;
-  try{await api('sign-in/verify',{code:codeForm.elements.code.value.trim()});codeForm.reset();await loadWorkspace();}
-  catch(error){showLoginMessage(error.message);}
-  finally{button.disabled=false;}
-});
-byId('restart-login').addEventListener('click',()=>loginForm());
 function textNode(tag,text,className) {
   const node=document.createElement(tag);if(className)node.className=className;node.textContent=text;return node;
 }
@@ -174,7 +165,9 @@ for(const form of forms)form.addEventListener('submit',async(e)=>{
 });
 byId('thread-close').addEventListener('click',()=>{parent=null;selection++;thread.hidden=true;url();});
 byId('thread-link').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(location.href);byId('thread-link').textContent='복사됨';setTimeout(()=>{byId('thread-link').textContent='링크 복사';},1500);}catch{byId('thread-link').textContent='주소창에서 복사';}});
-byId('sign-out').addEventListener('click',async()=>{await api('sign-out',{});window.google?.accounts?.id?.disableAutoSelect();await loginForm();});
+byId('sign-out').addEventListener('click',async()=>{
+  try{sessionStorage.setItem('lawyeon-signed-out','1');}catch{}
+  window.google?.accounts?.id?.disableAutoSelect();await api('sign-out',{});window.google?.accounts?.id?.disableAutoSelect();await loginForm();});
 setInterval(()=>{if(!document.hidden)void refresh();},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
 loadWorkspace().catch(e=>loginForm(e.status===401?'':e.message));
