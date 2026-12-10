@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import pg from 'pg';
-import { createHandler } from '../edge/core.mjs';
+import { createHandler, openCookie, seal } from '../edge/core.mjs';
 
 // This suite bootstraps its own blank cluster. Never consume a production connection string.
 const localDb = { host: '127.0.0.1', port: Number(process.env.TEAM_TEST_PORT), database: 'messenger_ci' };
@@ -81,7 +81,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 28 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 29 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -123,7 +123,8 @@ test('private workspace requests on PostgreSQL', async t => {
     tokens.delete(idToken);
     return { getPayload: () => claims };
   }};
-  const handler = createHandler({pool,google,origin,key:randomBytes(32),clientId:'ci-client'});
+  const key = randomBytes(32);
+  const handler = createHandler({pool,google,origin,key,clientId:'ci-client'});
   const server = createServer(handler);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -145,11 +146,11 @@ test('private workspace requests on PostgreSQL', async t => {
     return body;
   }
 
-  async function login(person, approved = true) {
+  async function login(person, approved = true, proofSeconds = 3600) {
     const challenge = await request(null, 'sign-in');
     const { nonce } = await challenge.json();
     const credential = randomUUID();
-    tokens.set(credential, {...person, nonce, hd:'example.invalid', email_verified:true, exp:Date.now()/1000+3600});
+    tokens.set(credential, {...person, nonce, hd:'example.invalid', email_verified:true, exp:Date.now()/1000+proofSeconds});
     const nonceCookie = challenge.headers.getSetCookie()[0].split(';')[0];
     const response = await request(nonceCookie, 'sign-in', {credential});
     assert.equal(response.status, approved ? 200 : 403);
@@ -207,6 +208,41 @@ test('private workspace requests on PostgreSQL', async t => {
     const partnerRoom = await json(teammate,'channels',{kind:'direct',members:[workspace.staff.id]});
     assert.equal(partnerRoom.id,direct);
     assert.ok((await json(outsider,'channels')).channels.every(c => c.id !== privateCase && c.id !== direct));
+  });
+
+  await t.test('device sessions outlive Google proof and sign-out revokes just one device',{skip:schemaVersion < 29},async () => {
+    const day = 86400000, started = Date.now();
+    const firstDevice = await login(colleague,true,60);
+    const token = firstDevice.split('=')[1];
+    const session = openCookie(key,token,'device-session',started+29*day);
+    assert.ok(session, 'The device session must survive the original Google proof');
+    assert.ok(session.exp >= started+30*day-1000 && session.exp <= Date.now()+30*day+1000);
+    assert.equal(openCookie(key,token,'device-session',session.exp),null);
+    assert.equal(openCookie(key,token,'session'),null, 'Older Edge versions must fail closed');
+    await json(firstDevice,'channels');
+    await json(firstDevice,'sign-out',{},200);
+    await json(firstDevice,'channels',undefined,401);
+    await json(firstDevice,'sign-out',{},200);
+    await json(teammate,'channels');
+
+    const device = await login(colleague);
+    const {sid} = openCookie(key,device.split('=')[1],'device-session');
+    await admin.query(`update ${schema}.device_sessions set expires_at=now()-interval '1 second' where session_key=$1`,['device:'+sid]);
+    await json(device,'channels',undefined,401);
+    const legacy = '__Host-lawyeon_session='+seal(key,{type:'session',sub:colleague.sub,email:colleague.email,exp:Date.now()+60000});
+    await json(legacy,'channels');
+    await json(legacy,'sign-out',{},200);
+    await json(legacy,'channels',undefined,401);
+    await json(teammate,'channels');
+    const oldLegacy = '__Host-lawyeon_session='+seal(key,{type:'session',sub:colleague.sub,email:colleague.email,exp:Date.now()+120000});
+    await admin.query(`update ${schema}.staff set enabled=false where id=$1`,[colleague.id]);
+    await json(teammate,'channels',undefined,403);
+    await admin.query(`update ${schema}.staff set enabled=true where id=$1`,[colleague.id]);
+    await json(teammate,'channels',undefined,401);
+    await json(oldLegacy,'channels',undefined,401);
+    teammate = await login(colleague);
+    await json(teammate,'channels');
+    await json(manager,'channels');
   });
 
   await t.test('default staff membership, room navigation and DM privacy',{skip:schemaVersion < 25},async () => {

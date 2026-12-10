@@ -1,7 +1,9 @@
-// Loaded only by the loopback browser regression server.
+// Only served by the loopback Chrome regression test. No production identity or requests.
 (() => {
+  const scenario = window.qaScenario;
   const channel = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001';
   const thread = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002';
+  const query = '?channel=' + channel + '&thread=' + thread;
   const person = {id:'qa', name:'Test member', sessionMarker:'fixture-session'};
   const room = {id:channel, kind:'case', name:'Test channel', can_post:true, members:[person]};
   const root = {id:thread, body:'Test thread', author_name:person.name, author_id:person.id,
@@ -9,81 +11,183 @@
   const credential = 'qa-google-only', session = 'qa-messenger-only';
   const nativeFetch = window.fetch.bind(window);
   const phaseKey = 'qa.browser.phase';
-  let googleButtons = 0, challenges = 0, rosterChecks = 0;
+  const phase = sessionStorage.getItem(phaseKey);
+  const peer = location.hash === '#second-tab';
+  let offline = scenario === 'offline-and-sign-out' && !peer;
+  let googleButtons = 0, challenges = 0, rosterChecks = 0, signOuts = 0, prompts = 0;
+  if (scenario === 'legacy') sessionStorage.setItem('lawyeon.team.session.v1', session);
 
   window.google = {accounts:{id:{
     initialize(options) { this.login = () => options.callback({credential}); },
     renderButton(container) {
       googleButtons++;
       const button = document.createElement('button');
-      button.id = 'qa-google'; button.onclick = this.login; container.append(button);
+      button.id = 'qa-google';
+      button.onclick = this.login;
+      container.append(button);
     },
-    prompt() {}, disableAutoSelect() {}
+    prompt() { prompts++; },
+    disableAutoSelect() {}
   }}};
 
   window.fetch = async (url, options = {}) => {
     const target = new URL(url, location.href);
-    if (target.origin === location.origin) return nativeFetch(url,options);
+    if (target.origin === location.origin) return nativeFetch(url, options);
     if (!target.pathname.startsWith('/functions/v1/lawyeon-messenger/')) throw Error('Unexpected external request');
     const route = target.pathname.split('/').pop();
     if (route === 'sign-in' && !options.method) {
       challenges++;
-      return Response.json({clientId:'qa',nonce:'qa'},{headers:{'x-messenger-challenge':'fixture-challenge'}});
+      return Response.json({clientId:'qa', nonce:'qa'}, {headers:{'x-messenger-challenge':'fixture-challenge'}});
     }
     if (route === 'sign-in' && JSON.parse(options.body).credential === credential) {
-      return Response.json({ok:true},{headers:{'x-messenger-session':session}});
+      return Response.json({ok:true}, {headers:{'x-messenger-session':session}});
     }
-    if (new Headers(options.headers).get('Authorization') !== 'Bearer '+session) {
-      return Response.json({error:'No valid session'},{status:401});
+    if (new Headers(options.headers).get('Authorization') !== 'Bearer ' + session) {
+      return Response.json({error:'No valid session'}, {status:401});
     }
     if (route === 'channels') {
       rosterChecks++;
+      if (offline) throw new TypeError('Failed to fetch');
+      if (phase === 'deny') return Response.json({error:'Session denied'}, {status:scenario === 'expired' ? 401 : 403});
       return Response.json({staff:person, directory:[person], channels:[room], capabilities:{}});
     }
+    if (route === 'sign-out') signOuts++;
     if (route === 'messages') return Response.json(target.searchParams.has('parent')
-      ? {root,messages:[]} : {root:null,messages:[root]});
+      ? {root, messages:[]} : {root:null, messages:[root]});
     return Response.json({ok:true});
   };
 
   const byId = id => document.getElementById(id);
   async function until(predicate, diagnosis) {
-    for (let attempt = 0; attempt < 160; attempt++) {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
       if (predicate()) return;
-      await new Promise(resolve=>setTimeout(resolve,30));
+      await new Promise(resolve => setTimeout(resolve, 50));
     }
     throw Error(diagnosis);
   }
   function check(ok, diagnosis) { if (!ok) throw Error(diagnosis); }
+  async function signedIn() {
+    await until(() => !byId('workspace').hidden && !byId('thread').hidden
+      && byId('channel-title').textContent === room.name
+      && byId('replies').textContent.includes(root.body), 'Authorized channel and thread did not load');
+    check(location.search === query, 'Private deep link changed');
+    check(rosterChecks > 0, 'Restored private workspace without verifying roster');
+    for (const storage of [localStorage, sessionStorage]) {
+      check(!Object.values(storage).includes(session), 'Bearer was left in plaintext Web Storage');
+    }
+  }
+  function noGoogle() {
+    check(!googleButtons && !challenges && !prompts, 'Existing session initiated Google sign-in');
+  }
+  async function signedOut() {
+    await until(() => byId('qa-google') && byId('workspace').hidden, 'Google sign-in did not appear');
+    check(!byId('channel-title').textContent && !byId('replies').textContent, 'Private conversation was retained');
+  }
+  async function signIn() {
+    await signedOut();
+    byId('qa-google').click();
+    await signedIn();
+  }
+  async function damageStoredSession() {
+    const request = indexedDB.open('lawyeon.team.device.v2');
+    const db = await new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const tx = db.transaction('session', 'readwrite');
+      const store = tx.objectStore('session');
+      const current = store.get('current');
+      current.onsuccess = () => {
+        const record = current.result;
+        if (record?.key?.extractable !== false || !record.ciphertext) { tx.abort(); return; }
+        store.put({...record, ciphertext:new Uint8Array(1)}, 'current');
+      };
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onabort = tx.onerror = () => reject(Error('Expected a protected device credential'));
+      });
+    } finally { db.close(); }
+  }
+  function reloadFor(nextPhase) {
+    sessionStorage.setItem(phaseKey, nextPhase);
+    location.reload();
+  }
+  // Each tab's mock API accepts the credential independently. The peer must sign out locally.
+  async function signOutAcrossTabs() {
+    const bus = new BroadcastChannel('qa.private-session.tabs');
+    try {
+      if (peer) {
+        await signedIn();
+        noGoogle();
+        bus.postMessage('ready');
+        await signedOut();
+        check(!location.search && prompts === 0, 'Peer retained a deep link or automatically signed in');
+        bus.postMessage('signed-out');
+        return;
+      }
+      await until(() => !byId('boot').hidden && !byId('boot-retry').hidden, 'Offline startup lost its retry screen');
+      check(byId('workspace').hidden && rosterChecks > 0, 'Offline startup exposed a private conversation');
+      noGoogle();
+      offline = false;
+      byId('boot-retry').click();
+      await signedIn();
+      noGoogle();
+      let ready = false, cleared = false;
+      bus.onmessage = ({data}) => { if (data === 'ready') ready = true; if (data === 'signed-out') cleared = true; };
+      window.open(location.href + '#second-tab', '_blank', 'noopener');
+      await until(() => ready, 'Independent second tab did not restore its session');
+      byId('sign-out').click();
+      await signedOut();
+      await until(() => cleared, 'Explicit sign-out did not clear the other tab');
+      check(!location.search && signOuts === 1 && prompts === 0, 'Explicit sign-out or server revocation was skipped');
+    } finally { bus.close(); }
+  }
 
   window.addEventListener('load', async () => {
-    let result = 'passed';
     try {
-      const phase = sessionStorage.getItem(phaseKey) || 'first';
-      if (phase === 'first') {
-        await until(()=>byId('qa-google'), 'Initial Google sign-in did not appear');
-        byId('qa-google').click();
-      }
-      if (phase === 'first' || phase === 'restore') {
-        await until(()=>!byId('workspace').hidden && !byId('thread').hidden && byId('channel-title').textContent === room.name,
-          'Authorized workspace and linked thread were not restored');
-        check(location.search === '?channel='+channel+'&thread='+thread,'Channel or thread URL changed');
-        check(rosterChecks > 0,'Workspace was opened without verifying the session with the server');
-        if (phase === 'first') {
-          sessionStorage.setItem(phaseKey,'restore');
-          location.reload(); return;
+      if (scenario === 'sign-in') {
+        if (!phase) { await signIn(); reloadFor('refresh'); return; }
+        check(phase === 'refresh', 'Unexpected tab phase');
+        await signedIn();
+        noGoogle();
+      } else if (scenario === 'cold-restore' || scenario === 'legacy') {
+        check(!phase, 'Restart inherited the previous tab session');
+        await signedIn();
+        noGoogle();
+        sessionStorage.setItem(phaseKey, 'old-document');
+      } else if (scenario === 'offline-and-sign-out') {
+        await signOutAcrossTabs();
+        if (peer) return;
+      } else if (scenario === 'signed-out') {
+        await signedOut();
+        check(rosterChecks === 0 && prompts === 0, 'Restart reused a signed-out credential');
+      } else if (scenario === 'corrupted') {
+        if (!phase) {
+          await signIn();
+          await damageStoredSession();
+          reloadFor('recovery');
+          return;
         }
-        check(googleButtons === 0 && challenges === 0,'Refresh initialized Google or requested a new challenge');
-        byId('sign-out').click();
-        await until(()=>byId('workspace').hidden && byId('qa-google'),'Explicit sign-out failed');
-        sessionStorage.setItem(phaseKey,'signed-out');
-        location.reload(); return;
-      }
-      check(phase === 'signed-out','Unknown browser test phase');
-      await until(()=>byId('qa-google'),'Google sign-in did not appear after explicit sign-out and reload');
-      check(byId('workspace').hidden && rosterChecks === 0,'A logged-out session was reused');
-      check(!location.search,'Explicit sign-out retained the private deep link');
-    } catch (error) { result = error.message; }
-    await nativeFetch('/result',{method:'POST',body:result});
+        await until(() => !byId('boot').hidden && !byId('boot-login').hidden, 'Missing device credential recovery action');
+        check(byId('workspace').hidden && rosterChecks === 0, 'Corrupt credential was accepted');
+        noGoogle();
+        byId('boot-login').click();
+        await signIn();
+      } else if (scenario === 'expired' || scenario === 'access-revoked') {
+        if (!phase) { await signIn(); reloadFor('deny'); return; }
+        await signedOut();
+        if (phase === 'deny') {
+          check(rosterChecks === 1, 'Stored session was not checked before rejection');
+          reloadFor('after-denial');
+          return;
+        }
+        check(phase === 'after-denial' && rosterChecks === 0, 'Rejected credential returned after reload');
+      } else throw Error('Unknown browser scenario');
+      await nativeFetch('/result', {method:'POST', body:'passed'});
+    } catch (error) {
+      await nativeFetch('/result', {method:'POST', body:scenario + ' / ' + (phase || 'startup') + ': ' + error.message});
+    }
   });
 })();
-

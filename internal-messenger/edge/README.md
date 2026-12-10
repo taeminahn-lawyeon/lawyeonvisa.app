@@ -11,6 +11,8 @@ The interface can be published ahead of the backend upgrade. With the earlier AP
 3. For an approved Gmail address or a Google Workspace account carrying a signed hosted-domain claim, the first successful sign-in binds the Google account's numeric subject to that staff record. Future requests must match the enabled employee.
 4. A Google account using an externally managed email is also eligible. The sign-in screen gives the account holder their own numeric Google subject for manager confirmation. The manager verifies the account holder through an existing staff contact, then submits the same approved name and email with that subject. The employee can then sign in. An existing binding can only be changed through a separately reviewed administrative operation.
 
+A successful Google sign-in starts a 30-day messenger session for that browser profile. The deadline is measured from sign-in. The browser restores its credential when a tab or installed app reopens, then the server checks that the session is active and the staff account still has access. Signing out revokes that session and signs out other messenger tabs in the same profile. Credentials issued before migration 029 keep their original expiry.
+
 The browser posts ordinary messages under the signed-in employee's name. New case channels include the creator, the selected staff and Relo. A case creator or a participating manager can add approved staff later. A direct conversation is restricted to its original pair.
 
 ## File attachments
