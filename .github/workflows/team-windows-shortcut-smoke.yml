@@ -1,0 +1,71 @@
+name: One-time installed messenger icon smoke
+
+on:
+  push:
+    branches: ['qa/team-windows-installed-icons-20261210']
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the messenger metadata into a temporary Chrome profile
+        shell: pwsh
+        run: |
+          $qaScript = Join-Path $env:RUNNER_TEMP 'test-installed-team-icon.mjs'
+          @'
+          // One-off smoke test for a disposable GitHub-hosted Windows runner.
+          import {createServer} from 'node:http';
+          import {spawn, execFileSync} from 'node:child_process';
+          import {mkdtempSync, readFileSync, readdirSync, existsSync, copyFileSync} from 'node:fs';
+          import {join, basename, extname, resolve, relative} from 'node:path';
+          import {tmpdir} from 'node:os';
+          import {setTimeout as sleep} from 'node:timers/promises';
+          if(process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||process.platform!=='win32')throw Error('Run only in a disposable GitHub-hosted Windows job.');
+          const root=resolve('team'),profile=mkdtempSync(join(tmpdir(),'lawyeon-icon-')),name='manifest.webmanifest';
+          const head=readFileSync(join(root,'index.html'),'utf8').match(/<head>[\s\S]*?<\/head>/i)[0];
+          const metadata=(head.match(/<link\b[^>]+>/gi)||[]).filter(x=>/\brel=["'](?:manifest|icon|apple-touch-icon)["']/i.test(x)).join('\n');
+          const synthetic='<!doctype html><meta charset=utf-8><title>Icon QA</title>'+metadata+'<h1>Icon QA</h1>';
+          const mime={'.webmanifest':'application/manifest+json','.png':'image/png','.ico':'image/x-icon'};
+          const site=createServer((req,res)=>{const pathname=new URL(req.url,'http://127.0.0.1').pathname;if(pathname==='/team/'||pathname==='/team'){res.writeHead(200,{'Content-Type':'text/html;charset=utf-8'}).end(synthetic);return}
+            const file=resolve('.', '.'+pathname),r=relative(resolve('.'),file); if(r.startsWith('..')||(!mime[extname(file)])||!existsSync(file)){res.writeHead(404).end();return}res.writeHead(200,{'Content-Type':mime[extname(file)]}).end(readFileSync(file));});
+          await new Promise(r=>site.listen(0,'127.0.0.1',r));
+          const start='http://127.0.0.1:'+site.address().port+'/team/';
+          const chrome=process.env.CHROME_PATH||[process.env.PROGRAMFILES,process.env['PROGRAMFILES(X86)'],process.env.LOCALAPPDATA].filter(Boolean).map(x=>join(x,'Google','Chrome','Application','chrome.exe')).find(existsSync);
+          if(!chrome)throw Error('Chrome executable missing');
+          const child=spawn(chrome,['--user-data-dir='+profile,'--remote-debugging-pipe','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update','--disable-default-apps','about:blank'],{windowsHide:true,stdio:['ignore','ignore','ignore','pipe','pipe']});
+          let seq=0,buffer=Buffer.alloc(0);const pending=new Map();child.stdio[4].on('data',part=>{buffer=Buffer.concat([buffer,part]);let i;while((i=buffer.indexOf(0))>=0){const x=JSON.parse(buffer.subarray(0,i).toString());buffer=buffer.subarray(i+1);if(x.id)pending.get(x.id)?.(x)}});
+          const cdp=(method,params={},sessionId)=>new Promise((ok,bad)=>{const id=++seq,t=setTimeout(()=>{pending.delete(id);bad(Error(method+' timed out'))},40000);pending.set(id,v=>{clearTimeout(t);pending.delete(id);if(v.error)bad(Error(method+': '+JSON.stringify(v.error)));else ok(v.result)});child.stdio[3].write(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})})+'\0');});
+          const walk=d=>existsSync(d)?readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(join(d,e.name)):[join(d,e.name)]):[];
+          let installed=false;
+          try {
+           const version=await cdp('Browser.getVersion'); console.log(version.product);
+           const {targetId}=await cdp('Target.createTarget',{url:start});
+           const {sessionId}=await cdp('Target.attachToTarget',{targetId,flatten:true});
+           let meta;for(let i=0;i<16;i++){try{meta=await cdp('Page.getAppManifest',{},sessionId);if(meta.data)break}catch{}await sleep(250)}
+           if(!meta?.data||meta.errors?.length)throw Error('No valid manifest: '+JSON.stringify(meta?.errors));if(new URL(JSON.parse(meta.data).id,meta.url).href!==start)throw Error('Unexpected app identity'); 
+           await cdp('PWA.install',{manifestId:start,installUrlOrBundleUrl:start});installed=true;
+           console.log('Installed',JSON.stringify(await cdp('PWA.getOsAppState',{manifestId:start})));
+           await cdp('PWA.launch',{manifestId:start});
+           let icons=[];for(let i=0;i<30;i++){icons=walk(join(profile,'Default','Web Applications')).filter(p=>p.toLowerCase().endsWith('.ico'));if(icons.length)break;await sleep(400)}
+           if(!icons.length)throw Error('Windows shell produced no ICO under temporary profile');
+           const ico=icons[0],out=join(tmpdir(),'lawyeon-generated-shell-icon.ico');copyFileSync(ico,out);
+           console.log('Generated Windows shell icon:',basename(ico),'bytes:',readFileSync(ico).length);
+           const ps=[
+           '$ErrorActionPreference="Stop"; Add-Type -AssemblyName PresentationCore;',
+           '$stm=[IO.File]::OpenRead($env:QA_GENERATED_ICON); try { $dec=[Windows.Media.Imaging.BitmapDecoder]::Create($stm,0,1);',
+           'foreach($f in $dec.Frames){$c=New-Object Windows.Media.Imaging.FormatConvertedBitmap;$c.BeginInit();$c.Source=$f;$c.DestinationFormat=[Windows.Media.PixelFormats]::Bgra32;$c.EndInit();$w=$c.PixelWidth;$h=$c.PixelHeight;$b=New-Object byte[] ($w*$h*4);$c.CopyPixels($b,$w*4,0);$ctr=([int]($h/2)*$w+[int]($w/2))*4; if($b[$ctr+3] -lt 160){throw "Blank shell icon center at $w"};if($b[3] -gt 5){throw "Opaque Windows shell icon corner at $w px"};Write-Output ("Shell icon {0}px alpha corner {1} center {2}" -f $w,$b[3],$b[$ctr+3]);}} finally {$stm.Dispose()};',
+           '$sh=New-Object -ComObject WScript.Shell;$links=Get-ChildItem -LiteralPath ([Environment]::GetFolderPath("Programs")) -Recurse -Filter *.lnk -ErrorAction SilentlyContinue;foreach($f in $links){$s=$sh.CreateShortcut($f.FullName);if($s.IconLocation -like ("*"+$env:QA_PROFILE+"*")){$iconPath=($s.IconLocation -replace ",-?\\d+$","").Trim([char]34);if(!(Test-Path -LiteralPath $iconPath)){throw "Broken generated link"};Write-Output ("Registered shortcut "+$f.Name+" icon resolved");}}'
+           ].join(' ');
+           console.log(execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(ps,'utf16le').toString('base64')],{env:{...process.env,QA_GENERATED_ICON:out,QA_PROFILE:profile},encoding:'utf8',windowsHide:true}));
+          } finally {
+           if(installed)try{await cdp('PWA.uninstall',{manifestId:start})}catch(e){console.warn(e.message)}
+           try{await cdp('Browser.close')}catch{}
+           child.kill();site.close();
+          }
+          '@ | Set-Content -LiteralPath $qaScript -Encoding utf8NoBOM
+          node $qaScript
