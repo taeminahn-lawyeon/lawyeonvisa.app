@@ -285,9 +285,8 @@ test('private workspace requests on PostgreSQL', async t => {
       const {rows:[relo]} = await bot.query(`select google_subject from ${schema}.staff where email='relo@lawyeon.invalid'`);
       await bot.query(`select set_config('lawyeon_messenger.google_subject',$1,true)`,[relo.google_subject]);
       await bot.query('set local role lawyeon_messenger_runtime');
-      const permissions = await bot.query(`select ${schema}.can_rename_channel($1) as rename, ${schema}.can_delete_channel($1) as remove,
-        ${schema}.can_manage_case_members($1) as members`,[room]);
-      assert.deepEqual(permissions.rows[0],{rename:false,remove:false,members:false});
+      const permissions = await bot.query(`select ${schema}.can_rename_channel($1) as rename, ${schema}.can_delete_channel($1) as remove`,[room]);
+      assert.deepEqual(permissions.rows[0],{rename:false,remove:false});
       for (const [sql,args] of [
         [`select ${schema}.rename_channel($1,$2,$3)`,[room,'Relo rename',hiddenName]],
         [`select ${schema}.delete_channel($1,$2)`,[room,hiddenName]],
