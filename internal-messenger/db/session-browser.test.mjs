@@ -18,7 +18,7 @@ async function runBrowser(profile, url, result) {
     ? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' : 'google-chrome');
   const browser = spawn(binary, ['--headless', '--disable-gpu', '--disable-extensions', '--disable-popup-blocking',
     '--disable-background-networking', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check',
-    '--host-resolver-rules=MAP * ~NOTFOUND', '--remote-debugging-pipe', '--user-data-dir=' + profile,
+    '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1', '--remote-debugging-pipe', '--user-data-dir=' + profile,
     ...(process.platform === 'linux' ? ['--no-sandbox'] : []), url],
   { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true });
   const exited = once(browser, 'close');
