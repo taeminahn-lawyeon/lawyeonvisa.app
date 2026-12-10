@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
@@ -11,7 +11,7 @@
   <title>로연 팀 메신저 · 출입국이민법센터</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/team/app.css?v=20261210-29">
+  <link rel="stylesheet" href="/team/app.css?v=20261210-30">
   <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
   <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-2">
   <link rel="stylesheet" href="/team/workspace-tree.css?v=20261210-29">
@@ -42,7 +42,7 @@
   <script src="/team/lifecycle.js?v=20261210-28" defer></script>
   <script src="/team/work-items.js?v=20261210-1" defer></script>
   <script src="/team/workflows.js?v=20261210-1" defer></script>
-  <script src="/team/app.js?v=20261210-28" defer></script>
+  <script src="/team/app.js?v=20261210-30" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -190,7 +190,7 @@
       <div id="conversation-chat" class="conversation-chat" role="tabpanel" aria-labelledby="tab-messages">
       <section id="messages" class="message-list" aria-label="채널 대화" tabindex="0"></section>
       <form id="channel-form" class="composer" hidden>
-        <textarea name="body" rows="2" maxlength="12000" aria-label="대화에 메시지 쓰기" placeholder="메시지 쓰기"></textarea>
+        <textarea name="body" rows="5" maxlength="12000" aria-label="대화에 메시지 쓰기" placeholder="메시지 쓰기"></textarea>
         <input type="file" name="files" multiple hidden>
         <ul class="attachment-drafts" aria-label="메시지에 첨부할 파일" hidden></ul>
         <div class="composer-controls"><button type="button" class="attach-button"><svg class="icon" aria-hidden="true"><use href="#i-attach"/></svg><span>파일 첨부</span></button><span class="key-hint" aria-hidden="true">Shift + Enter로 줄바꿈</span><span class="upload-status" role="status"></span><button type="submit" class="send-button" aria-label="메시지 보내기" title="메시지 보내기"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>보내기</span></button></div>
@@ -213,7 +213,7 @@
       </header>
       <section id="replies" class="message-list" aria-label="스레드 답글" tabindex="0"></section>
       <form id="reply-form" class="composer">
-        <textarea name="body" rows="2" maxlength="12000" aria-label="스레드에 답글 쓰기" placeholder="답글 쓰기"></textarea>
+        <textarea name="body" rows="5" maxlength="12000" aria-label="스레드에 답글 쓰기" placeholder="답글 쓰기"></textarea>
         <input type="file" name="files" multiple hidden>
         <ul class="attachment-drafts" aria-label="답글에 첨부할 파일" hidden></ul>
         <div class="composer-controls"><button type="button" class="attach-button"><svg class="icon" aria-hidden="true"><use href="#i-attach"/></svg><span>파일 첨부</span></button><span class="key-hint" aria-hidden="true">Shift + Enter로 줄바꿈</span><span class="upload-status" role="status"></span><button type="submit" class="send-button" aria-label="답글 보내기" title="답글 보내기"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>보내기</span></button></div>
