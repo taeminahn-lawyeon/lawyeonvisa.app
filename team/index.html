@@ -16,7 +16,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/team/app.css?v=20261210-32">
+  <link rel="stylesheet" href="/team/app.css?v=20261210-33">
   <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
   <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-32">
   <link rel="stylesheet" href="/team/workspace-tree.css?v=20261210-32">
@@ -47,7 +47,7 @@
   <script src="/team/lifecycle.js?v=20261210-28" defer></script>
   <script src="/team/work-items.js?v=20261210-1" defer></script>
   <script src="/team/workflows.js?v=20261210-1" defer></script>
-  <script src="/team/app.js?v=20261210-32" defer></script>
+  <script src="/team/app.js?v=20261210-33" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -220,7 +220,10 @@
         <textarea name="body" rows="5" maxlength="12000" aria-label="스레드에 답글 쓰기" placeholder="답글 쓰기"></textarea>
         <input type="file" name="files" multiple hidden>
         <ul class="attachment-drafts" aria-label="답글에 첨부할 파일" hidden></ul>
-        <div class="composer-controls"><button type="button" class="attach-button"><svg class="icon" aria-hidden="true"><use href="#i-attach"/></svg><span>파일 첨부</span></button><span class="key-hint" aria-hidden="true">Shift + Enter로 줄바꿈</span><span class="upload-status" role="status"></span><button type="submit" class="send-button" aria-label="답글 보내기" title="답글 보내기"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>보내기</span></button></div>
+        <div class="composer-controls">
+          <label id="reply-author-control" class="reply-author" hidden><span>작성자</span><select id="reply-author" aria-label="답글 작성자" disabled><option value="staff">내 이름</option><option value="relo">Relo</option></select></label>
+          <button type="button" class="attach-button"><svg class="icon" aria-hidden="true"><use href="#i-attach"/></svg><span>파일 첨부</span></button><span class="key-hint" aria-hidden="true">Shift + Enter로 줄바꿈</span><span class="upload-status" role="status"></span><button type="submit" class="send-button" aria-label="답글 보내기" title="답글 보내기"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>보내기</span></button>
+        </div>
         <p class="local-error" role="alert"></p>
       </form>
     </aside>

@@ -81,7 +81,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 27 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 28 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -753,6 +753,10 @@ test('private workspace requests on PostgreSQL', async t => {
   await t.test('invite approved participants without changing channel or case details',{skip:schemaVersion < 27},async () => {
     const {verifyChannelInvites} = await import('./channel-invitations.http.mjs');
     await verifyChannelInvites({admin,json,manager,teammate,outsider,direct});
+  });
+  await t.test('only Ahn may reply as Relo in an eligible shared thread', {skip:schemaVersion < 28}, async () => {
+    const {verifyDelegatedReplies} = await import('./delegated-replies.http.mjs');
+    await verifyDelegatedReplies({admin, json, request, manager, teammate, outsider, direct});
   });
   await t.test('retired manual scheduling rejects new jobs and preserves pending delivery',{skip:schemaVersion < 12},async () => {
     const {verifyRetiredScheduling} = await import('./retired-scheduling.http.mjs');
