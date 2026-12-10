@@ -2,10 +2,9 @@
   'use strict';
   const tree = document.querySelector('#workspace-tree');
   const legacy = document.querySelector('#legacy-room-navigation');
-  const panel = document.querySelector('#workspace-case-context');
   const navigation = document.querySelector('#workspace-navigation');
   const manageButton=document.getElementById('workspace-tree-manage');
-  if (!tree || !legacy || !panel) return;
+  if (!tree || !legacy || !navigation) return;
   const retiredSection=legacy.querySelector('[aria-labelledby="other-label"]');
   if(retiredSection) {
     const hiddenGroup=document.createElement('div');hiddenGroup.hidden=true;
@@ -23,8 +22,8 @@
     sales:['business','영업',4],new_business:['business','신사업',5]
   };
   const historicalParents={cases:'business',center_meeting:'assembly',messenger_qa:'infrastructure'};
-  let staffKey, selectedKey, signature, scope, listKey, virtualKey, query = '', collapsed = false;
-  let treeRooms = new Map(), children = new Map(), clients = [], expanded = new Set(), focusKey, selection, restoredSelection, expandNewCases, selectedPath='';
+  let staffKey, selectedKey, signature, scope;
+  let treeRooms = new Map(), children = new Map(), expanded = new Set(), focusKey, selection, restoredSelection, expandNewCases, selectedPath='';
   function node(tag,cls,text) {
     const item = document.createElement(tag);
     if (cls) item.className = cls;
@@ -44,9 +43,8 @@
     return null;
   }
   function remember() {
-    if (staffKey) try {localStorage.setItem('lawyeon.room-tree.'+staffKey,JSON.stringify({open:[...expanded],selected:scope?.active?.id||virtualKey||null}));} catch {}
+    if (staffKey) try {localStorage.setItem('lawyeon.room-tree.'+staffKey,JSON.stringify({open:[...expanded],selected:scope?.active?.id||null}));} catch {}
   }
-  const byPhase = phase => clients.filter(c=>c.case_phase===phase).sort((a,b)=>collator.compare(a.name,b.name)||a.id.localeCompare(b.id));
   const caseKey = id => 'matter:' + id;
   const phaseOf = key => Object.keys(phaseKeys).find(phase=>phaseKeys[phase]===key);
   function selectCurrent(id) {
@@ -86,7 +84,7 @@
         const key=room.nav_id, children=kids(key).length>0, isExpanded=expanded.has(key);
         const li=node('li','workspace-tree-branch'),row=node('div','workspace-tree-row');
         li.setAttribute('role','none');row.setAttribute('role','none');
-        const go = button('','nav-item workspace-tree-channel',()=>openRoom(room));
+        const go = button('','nav-item workspace-tree-channel',()=>room.id?selectCurrent(room.id):toggleOpen(key));
         go.dataset.nav=key;go.title=room.name;go.setAttribute('role','treeitem');go.setAttribute('aria-level',depth);
         if (key===caseKey(room.id)) {go.classList.add('workspace-tree-client');go.dataset.channel=room.id;}
         go.tabIndex=-1;
@@ -154,77 +152,11 @@
     }
     event.preventDefault();next?.focus();
   });
-  function caseList(room,phase) {
-    const rooms=byPhase(phase);
-    const head=node('div','case-directory-heading'), heading=node('h2','', '참여 중인 사건');
-    heading.append(node('span','case-directory-count',String(rooms.length)));
-    head.append(heading);
-    const collapse=button(collapsed?'사건 목록 열기':'채널 대화','case-directory-switch',()=>{
-      collapsed=!collapsed;panelSignature='';drawPanel(room);
-      if (collapsed) {
-        window.ConversationTabs?.messages();document.getElementById('messages')?.focus({preventScroll:true});
-      } else panel.querySelector('.case-directory-search')?.focus({preventScroll:true});
-    });
-    collapse.setAttribute('aria-expanded',String(!collapsed));collapse.setAttribute('aria-controls','case-directory-results');
-    if (room.id) head.append(collapse);
-    panel.append(head);
-    if(collapsed)return;
-    const list=node('ul','case-directory-list');list.id='case-directory-results';
-    const search=node('input','case-directory-search');search.type='search';search.placeholder='사건명으로 찾기';search.setAttribute('aria-label','참여 중인 사건 찾기');search.value=query;
-    const empty=node('p','case-directory-empty');
-    function filter() {
-      const term=query.trim().toLocaleLowerCase('ko');
-      const filtered=rooms.filter(c=>c.name.toLocaleLowerCase('ko').includes(term));
-      const fragment=document.createDocumentFragment();
-      for(const client of filtered) {
-        const li=node('li'),go=button('','case-directory-channel',()=>selectCurrent(client.id));go.title=client.name;
-        go.append(node('span','case-directory-name',client.name));
-        if(client.status)go.append(node('span','case-directory-status',client.status));
-        if(unread(client))go.append(badge(unread(client)));li.append(go);fragment.append(li);
-      }
-      list.replaceChildren(fragment);empty.hidden=filtered.length>0;
-      empty.textContent=term?'검색 결과가 없습니다.':'이 단계에서 참여 중인 사건이 없습니다.';
-    }
-    search.addEventListener('input',()=>{query=search.value;filter();});
-    if(rooms.length>1 || query) panel.append(search);
-    panel.append(list,empty);filter();
-  }
-  let panelSignature='';
-  function openRoom(room) {
-    if(room.id) {selectCurrent(room.id);return;}
-    const phase=phaseOf(room.nav_id);
-    if(!phase){toggleOpen(room.nav_id);return;}
-    // Keep an inaccessible bucket's conversation off-screen; only its directory is navigable.
-    scope.select(null);
-    virtualKey=room.nav_id;render(scope);
-    panel.focus({preventScroll:true});
-  }
-  function drawPanel(room) {
-    const phase=phaseOf(room?.nav_id), clientPhase=room?.case_phase;
-    const bucket=clientPhase && treeRooms.get(phaseKeys[clientPhase]);
-    const pathLabel=bucket?parents(bucket.nav_id).map(r=>r.name).join(' › '):'';
-    const next=JSON.stringify([room?.id,phase,bucket?.name,pathLabel,phase?byPhase(phase).map(c=>[c.id,c.name,c.unread,c.status]):null,collapsed]);
-    if(next===panelSignature)return;
-    panelSignature=next;
-    const searchFocused=panel.querySelector('.case-directory-search')===document.activeElement;
-    const caret=searchFocused?document.activeElement.selectionStart:0;
-    panel.replaceChildren();panel.hidden=!phase&&!bucket;
-    if (phase) {
-      caseList(room,phase);
-      if(searchFocused){const input=panel.querySelector('.case-directory-search');if(input){input.focus({preventScroll:true});input.setSelectionRange(caret,caret);}}
-    } else if (bucket) {
-      const back=button(bucket.name+' 목록','case-directory-back',()=>openRoom(bucket));
-      const path=node('span','case-directory-path',pathLabel);
-      path.hidden=!pathLabel;
-      panel.append(path,back);
-    }
-  }
   function clear() {
-    staffKey=scope=selection=selectedKey=focusKey=signature=listKey=virtualKey=restoredSelection=null;
-    query='';panelSignature=selectedPath='';collapsed=false;clients=[];treeRooms.clear();children.clear();expanded.clear();
+    staffKey=scope=selection=selectedKey=focusKey=signature=restoredSelection=null;
+    selectedPath='';treeRooms.clear();children.clear();expanded.clear();
     if(manageButton)manageButton.hidden=true;
-    delete document.getElementById('workspace').dataset.directoryOnly;
-    navigation.hidden=panel.hidden=true;tree.replaceChildren();panel.replaceChildren();legacy.hidden=false;
+    navigation.hidden=true;tree.replaceChildren();legacy.hidden=false;
   }
   function render(options) {
     if(!options.enabled) {if(scope)clear();return false;}
@@ -233,7 +165,7 @@
       staffKey=options.staff.id;
       const stored=readOpen(staffKey);
       expanded=stored?.open||null;restoredSelection=stored?.selected||null;expandNewCases=stored?.upgrade??true;
-      selectedKey=signature=focusKey=virtualKey=selection=null;panelSignature=selectedPath='';
+      selectedKey=signature=focusKey=selection=null;selectedPath='';
     }
     navigation.hidden=false;legacy.hidden=true;
     if (manageButton) manageButton.hidden = !options.canOpenManagement;
@@ -243,7 +175,7 @@
       const [parent,,order]=ancestry[c.nav_id];
       return [c.nav_id,{...c,nav_parent:parent,nav_order:order}];
     }));
-    clients=visible.filter(c=>c.id && c.kind==='case' && !c.nav_id && Object.hasOwn(phaseKeys,c.case_phase));
+    const clients=visible.filter(c=>c.id && c.kind==='case' && !c.nav_id && Object.hasOwn(phaseKeys,c.case_phase));
     // A member may see a client or structural room without seeing its ancestors' conversations.
     function ensureAncestor(key) {
       if(!key || treeRooms.has(key) || !Object.hasOwn(ancestry,key)) return;
@@ -285,15 +217,7 @@
       for(const room of parents(phaseKeys.active))expanded.add(room.nav_id);
       expandNewCases=false;remember();
     }
-    if(options.active || !treeRooms.has(virtualKey))virtualKey=null;
-    const active=options.active || treeRooms.get(virtualKey);
-    const workspace=document.getElementById('workspace');
-    if(virtualKey) {
-      workspace.dataset.directoryOnly='true';
-      document.getElementById('channel-title').textContent=active.name;
-      document.getElementById('channel-subtitle').textContent='참여 중인 사건';
-      document.title=active.name+' · 로연 팀 메신저';
-    }else delete workspace.dataset.directoryOnly;
+    const active=options.active;
     const canonical=active?.nav_id;
     let key=treeRooms.has(canonical)?canonical:(active?.id && treeRooms.has(caseKey(active.id))?caseKey(active.id):null);
     if (!key && active?.nav_parent && treeRooms.has(active.nav_parent))key=active.nav_parent;
@@ -304,7 +228,7 @@
     }
     const path=parents(key),pathKey=JSON.stringify(path.map(row=>row.nav_id));
     if(key!==selectedKey || active?.id!==selection || selectedPath!==pathKey){
-      const currentId=active?.id||virtualKey||null;
+      const currentId=active?.id||null;
       if(currentId && currentId!==restoredSelection){
         for(const room of path)expanded.add(room.nav_id);
         remember();
@@ -312,11 +236,9 @@
       if(currentId)restoredSelection=null;
       selectedKey=key;selection=active?.id;selectedPath=pathKey;focusKey=key;
     }
-    const pageId=active?.id||virtualKey;
-    if(listKey!==pageId){listKey=pageId;query='';collapsed=false;panelSignature='';}
     const next=JSON.stringify([key,[...treeRooms.values()].map(c=>[c.id,c.nav_id,c.nav_parent,c.nav_order,c.name,c.unread]),[...expanded]]);
     if(signature!==next){signature=next;drawTree();}
-    drawPanel(active);return true;
+    return true;
   }
   function phaseSelect(value) {
     const field=node('select');field.name='casePhase';
@@ -325,7 +247,7 @@
   }
   manageButton?.addEventListener('click', () => {
     if (!scope?.canOpenManagement) return;
-    const phase = phaseOf(scope.active?.nav_id || virtualKey) || scope.active?.case_phase || 'active';
+    const phase = phaseOf(scope.active?.nav_id) || scope.active?.case_phase || 'active';
     scope.manage(null, phase);
   });
   window.WorkspaceTree={render,clear,phaseSelect,phaseOf};
