@@ -229,7 +229,6 @@
       const follow = !row.deleted_at && window.PersonalWorkspace?.followLabel(row);
       if (follow) item(follow, () => window.PersonalWorkspace.toggleFollow(row,channel));
       if (!row.deleted_at && window.MessengerSharing?.enabled()) item('메시지 전달', () => window.MessengerSharing.forward(row,channel));
-      if (!row.deleted_at && window.MessengerDelivery?.enabled?.()) item('나중에 알림', () => window.MessengerDelivery.remind(channel.id,row.id));
       item('메시지 링크 복사', () => copyLink(row, channel));
       if (enabled && Number.isInteger(row.revision)) {
         item(row.saved ? '저장 취소' : '나중을 위해 저장', () => toggle(ctx, 'save', !row.saved));

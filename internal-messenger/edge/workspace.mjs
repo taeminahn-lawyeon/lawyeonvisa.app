@@ -56,7 +56,7 @@ async function channelList(client, staff, sessionMarker) {
            (to_jsonb(c)->>'nav_visible')::boolean as nav_visible,
            (to_jsonb(c)->>'nav_order')::int as nav_order, to_jsonb(c)->>'case_phase' as case_phase,
            info->>'status' as status, info->>'next_action' as next_action,
-           coalesce((info->>'can_manage_members')::boolean, false) as can_add_members,
+           ${staff.channel_invites ? schema+'.can_rename_channel(c.id) and '+schema+'.is_member(c.id,true)' : "coalesce((info->>'can_manage_members')::boolean, false)"} as can_add_members,
            ${manageChannels ? schema+'.can_rename_channel(c.id)' : 'false'} as can_rename,
            ${manageChannels ? schema+'.can_delete_channel(c.id)' : 'false'} as can_delete,
            ${schema}.is_member(c.id, true) as can_post
@@ -76,7 +76,7 @@ async function channelList(client, staff, sessionMarker) {
       privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true,
       channelRename: manageChannels, channelDelete: manageChannels,
       channelNavigation: staff.channel_navigation === true, defaultChannelMembers: automaticMembers,
-      editableNavigation: staff.editable_navigation === true,
+      editableNavigation: staff.editable_navigation === true, channelInvites: staff.channel_invites === true,
       delivery:staff.delivery, sharing:staff.sharing, channelLifecycle:staff.channel_lifecycle,
       workItems:staff.work_items, workflows:staff.workflows, governance:staff.governance,
       teamDirectory:staff.team_directory, pushNotifications:staff.push_notifications, personalWorkspace:staff.personal_workspace, advancedSearch:staff.advanced_search, reactionLibrary:await getReactionLibrary(client) }
@@ -325,6 +325,13 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   await visibleChannel(client, channel);
   if (route === 'channel-info' && method === 'POST' && (payload?.action === 'rename' || payload?.action === 'delete')) {
     return manageChannel(client, channel, payload);
+  }
+  if (route === 'channel-info' && method === 'POST' && payload?.action === 'invite') {
+    if (!staff.channel_invites) throw invalid(404);
+    if (!Array.isArray(payload.members) || payload.members.length < 1 || payload.members.length > 200) throw invalid();
+    const members = [...new Set(payload.members.map(id))];
+    const {rows} = await client.query(`select ${schema}.invite_channel_members($1,$2::uuid[]) as added`,[channel,members]);
+    return {ok:true,added:rows[0].added};
   }
   if (route === 'channel-info' && method === 'POST' && payload?.action === 'phase') {
     if (!staff.channel_navigation) throw invalid(404);

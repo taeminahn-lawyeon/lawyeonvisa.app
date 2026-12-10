@@ -90,6 +90,7 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.open_case_channel(text,uuid[],text)'),'EXECUTE'),false) as channel_navigation,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.default_channel_members()'),'EXECUTE'),false) as team_enrollment,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.create_navigation_channel(text,uuid,uuid,bigint,uuid)'),'EXECUTE'),false) as editable_navigation,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.invite_channel_members(uuid,uuid[])'),'EXECUTE'),false) as channel_invites,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.team_directory_profiles()'),'EXECUTE'),false) as team_directory,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.read_notifications(uuid)'),'EXECUTE'),false) as push_notifications
         from lawyeon_messenger.staff where email=$1`,[identity.email])).rows[0];
@@ -175,7 +176,7 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
     } catch(error) {
       const dbErrors = {'42501':403,'22023':400,'23514':400,'23505':409,'23503':404,'P0002':404,'P0001':400};
       const status=error.status??dbErrors[error.code]??500;
-      return json(res,status,{error:({400:'입력값을 확인해 주세요.',401:'로그인이 필요합니다.',403:'접근 권한이 없습니다.',404:'이 대화에 접근할 수 없습니다.',405:'지원하지 않는 요청입니다.',409:'이미 등록되었거나 기존 정보와 일치하지 않습니다.',413:'내용이 너무 깁니다.',415:'지원하지 않는 요청 형식입니다.'})[status]??'서버에서 요청을 처리하지 못했습니다.'});
+      return json(res,status,{error:({400:'입력값을 확인해 주세요.',401:'로그인이 필요합니다.',403:'접근 권한이 없습니다.',404:'이 대화에 접근할 수 없습니다.',405:'지원하지 않는 요청입니다.',409:'이미 등록되었거나 기존 정보와 일치하지 않습니다.',410:'예약 기능이 종료되었습니다.',413:'내용이 너무 깁니다.',415:'지원하지 않는 요청 형식입니다.'})[status]??'서버에서 요청을 처리하지 못했습니다.'});
     }
   };
 }

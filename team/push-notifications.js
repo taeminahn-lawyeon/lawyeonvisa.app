@@ -137,7 +137,6 @@
               await request({action:'read',id:item.id});
               if(!same(marker)||!modal.current())return;
               if(item.message_id){app.closeDialog();app.openMessage(item.channel_id,item.message_id,item.parent_id);}
-              else if(item.reminder)await window.MessengerDelivery?.dashboard();
               void update();
             }catch(e){if(modal.current()&&!app.authError(e))status.textContent=e.message;}
           },'picker-item search-result');
