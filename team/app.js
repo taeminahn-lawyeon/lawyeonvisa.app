@@ -29,7 +29,7 @@
   let messageActionsEnabled = false;
   let conversationFilesEnabled = false;
   let channelWorkEnabled = false;
-  let timeline = null, discussion = null, polling = false, dialogVersion = 0;
+  let timeline = null, discussion = null, polling = null, dialogVersion = 0;
   let openTarget = null, navigationTicket = 0;
 
   function el(tag, className, text) {
@@ -298,6 +298,14 @@
       $('boot').hidden = $('login').hidden = true;
       $('workspace').hidden = false;
       navigateFromUrl();
+      const priorTab = history.state?.erpTab;
+      if (priorTab) {
+        history.replaceState(null, '', location.href);
+        if (!inFeed() && active) {
+          const tab = [...$('conversation-tabs').querySelectorAll('[data-view]')].find(b => b.dataset.view === priorTab);
+          if (tab && !tab.hidden) tab.click();
+        }
+      }
       if (location.search && !active) writeUrl('replace');
     } catch (error) {
       if (version !== loginVersion) return;
@@ -552,6 +560,7 @@
     if (active) {
       const updated = channels.find(c => c.id === active.id);
       if (!updated) {
+        renderSidebar();
         closeDialog(); select(safeChannel(), { history: 'replace' });
         return;
       }
@@ -563,6 +572,11 @@
     }
     if (filesChanged || switched) for (const form of [channelForm, replyForm]) renderFiles(form);
     if (changed) renderSidebar();
+    // A newly added child turns the current room into a folder. Allow the
+    // channel editor to finish opening a newly created child first.
+    if (active && !isChannel(active) && !threadId && !inFeed() && !dialog.open) {
+      select(safeChannel(), {history:'replace'});
+    }
   }
   function updateHeader() {
     window.MessengerDelivery?.refresh();
@@ -1163,9 +1177,12 @@
     status.textContent = connected ? '' : '연결을 다시 시도하고 있습니다.';
     status.dataset.state = connected ? 'online' : 'offline';
   }
-  async function sync() {
-    if (!staff || signingOut || polling || document.hidden || !$('boot').hidden) return;
-    polling = true;
+  function sync() {
+    if (!staff || signingOut || document.hidden || !$('boot').hidden) return;
+    if (!polling) polling = syncWorkspace().finally(() => { polling = null; });
+    return polling;
+  }
+  async function syncWorkspace() {
     const version = loginVersion;
     try {
       const roster = await api('channels');
@@ -1181,8 +1198,39 @@
     } catch (e) {
       if (version !== loginVersion || !staff || authError(e)) return;
       setConnection(false);
-    } finally { polling = false; }
+    }
   }
+
+  const refreshControls = [$('workspace-refresh'), $('thread-refresh')];
+  async function refreshWorkspace() {
+    if (!staff || signingOut || dialog.open || refreshControls[0].disabled) return;
+    if (!navigator.onLine) { notify('인터넷 연결을 확인한 뒤 다시 시도해 주세요.'); return; }
+    const version = loginVersion;
+    for (const control of refreshControls) { control.disabled = true; control.setAttribute('aria-busy','true'); }
+    try {
+      // A page reload picks up new releases. Files and open editors, unlike
+      // synced message drafts, are held only in memory and cannot be restored.
+      const saved = features.privateDrafts && window.MessengerDrafts
+        ? await window.MessengerDrafts.flushAll() : drafts.size === 0;
+      if (!staff || version !== loginVersion || signingOut || dialog.open) return;
+      if (!saved || fileDrafts.size || [...deliveries.values()].some(d => d.sending) ||
+          document.querySelector('.message-inline-editor') || window.ChannelWork?.hasDrafts?.()) {
+        await Promise.all([sync(), inFeed() && feed.refresh(true)]);
+        if (version === loginVersion && staff) notify($('connection').dataset.state === 'offline'
+          ? '연결을 확인해 주세요. 작성 중인 내용은 유지했습니다.'
+          : '작성 중인 내용을 유지하고 대화와 채널을 새로고침했습니다.');
+        return;
+      }
+      const tab = $('conversation-tabs').querySelector('[aria-selected="true"]')?.dataset.view;
+      if (tab && tab !== 'messages') history.replaceState({erpTab:tab}, '', location.href);
+      location.reload();
+    } catch {
+      if (version === loginVersion && staff) notify('새로고침하지 못했습니다. 다시 시도해 주세요.');
+    } finally {
+      for (const control of refreshControls) { control.disabled = false; control.removeAttribute('aria-busy'); }
+    }
+  }
+  for (const control of refreshControls) control.addEventListener('click', refreshWorkspace);
 
   function beginDialog(title) {
     navigationTicket++;
@@ -1328,8 +1376,8 @@
     appliedRoster = ++rosterRequest;
     channels = channels.filter(c => c.id !== id);
     discardChannelData(id);
+    renderSidebar();
     if (active?.id === id) select(safeChannel(), {history:'replace'});
-    else renderSidebar();
   }
   function mountChannelLifecycle(channel, modal, container, selfOnly) {
     if (!features.channelLifecycle || !window.MessengerLifecycle) return;

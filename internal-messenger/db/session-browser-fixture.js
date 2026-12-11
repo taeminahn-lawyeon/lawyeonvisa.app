@@ -171,7 +171,12 @@
         await signIn();
         await preview.exercise({until, check});
       } else if (scenario === 'sign-in') {
-        if (!phase) { await signIn(); reloadFor('refresh'); return; }
+        if (!phase) {
+          await signIn();
+          sessionStorage.setItem(phaseKey, 'refresh');
+          byId('workspace-refresh').click();
+          return;
+        }
         check(phase === 'refresh', 'Unexpected tab phase');
         await signedIn();
         noGoogle();
