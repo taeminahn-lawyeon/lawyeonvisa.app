@@ -174,7 +174,8 @@ function inboxBrowserFixture(person, room, root) {
       members:[person,relo]};
     const sibling={...child,id:id(53),name:'Team travel',nav_id:'travel',nav_order:2};
     const otherCase={...state,id:id(54),name:'Another case',case_order:2};
-    const activeFolder={...folder,id:id(55),name:'Current matters',nav_id:'active_cases',nav_order:2};
+    const activeFolder={...folder,id:id(55),name:'Current matters',nav_id:'active_cases',nav_order:1};
+    folder.nav_order=2;
     const dm={id:id(56),kind:'direct',name:teammate.name,members:[person,teammate],unread:1};
     roster.channels.push(folder,child,sibling,otherCase,activeFolder,dm,
       {...dm,id:id(57),name:relo.name,members:[person,relo],unread:0},
@@ -185,6 +186,11 @@ function inboxBrowserFixture(person, room, root) {
     await until(()=>!management.hidden,'Admin had no channel management');
     check(activeDot()?.closest('button')?.querySelector('.unread-dot') && byId('direct').querySelectorAll('.presence-dot').length===1,
       'DM unread status hid the activity dot or the bot or group had a personal status');
+    const green=activeDot(),red=green.closest('button').querySelector('.unread-dot');
+    const badge=green.getBoundingClientRect(),unread=red.getBoundingClientRect();
+    check(badge.width>0 && badge.width===badge.height && badge.width===unread.width &&
+      badge.right<unread.left && getComputedStyle(green).backgroundColor!==getComputedStyle(red).backgroundColor,
+      'Active and unread badges must be distinct and the same size');
     teammate.away=true;
     window.dispatchEvent(new Event('online'));
     await until(()=>!activeDot(),'Away teammate still appeared active');
@@ -201,8 +207,14 @@ function inboxBrowserFixture(person, room, root) {
     const action=key=>dialog.querySelector('button[data-action="'+key+'"]');
     const result=channel=>dialog.querySelector('.navigation-admin-result[data-channel="'+channel.id+'"]');
     const info=channel=>dialog.querySelector('.navigation-admin-info[data-channel="'+channel.id+'"]');
+    const orderMatches=(...channels)=>[...dialog.querySelectorAll('.navigation-admin-result')]
+      .map(button=>button.dataset.channel).join()===channels.map(channel=>channel.id).join();
     await until(()=>info(room) && action('create') && action('archive'),'Lost the active channel or management shortcuts');
     check(!/업무 채널|사건 채널/.test(dialog.textContent) && fitsDialog(),'Channel management retained split labels or horizontal overflow');
+    check(orderMatches(activeFolder,state,otherCase,folder,child,sibling),'Channel management split off the cases instead of following the sidebar');
+    action('move').click();
+    check(field('casePhase')?.selectedOptions[0].textContent===activeFolder.name,'Move ignored the current folder name');
+    action('overview').click();
     result(folder).click();
     check(info(folder) && action('rename') && !action('notify') && !action('invite') && !action('lifecycle'),
       'A folder offered conversation actions or could not be renamed');
@@ -278,6 +290,7 @@ function inboxBrowserFixture(person, room, root) {
       await until(()=>action('archive'),'Archive unavailable in channel management');
       action('archive').click();
       check(!result(folder) && !result(activeFolder),'A parent or a phase heading could be archived');
+      check(orderMatches(otherCase,state,sibling,...(restoring?[]:[child])),'Archive selection lost the channel order after dragging');
       if (restoring) {
         check(!result(child),'Archived channel remained eligible for archive');
         action('archived').click();

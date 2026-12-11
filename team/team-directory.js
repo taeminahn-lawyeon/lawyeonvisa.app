@@ -65,7 +65,7 @@
   function timezone() { try{return Intl.DateTimeFormat().resolvedOptions().timeZone||null;}catch{return null;} }
   async function heartbeat(force=false) {
     const own=epoch, now=Date.now();
-    if (!staff || document.hidden || beating || now-activity>300000 || (!force&&now-lastBeat<30000)) return;
+    if (!staff || document.hidden || navigator.onLine===false || beating || now-activity>300000 || (!force&&now-lastBeat<30000)) return;
     lastBeat=now; beating=true;
     try {
       await hooks.api(endpoint,{action:'heartbeat',time_zone:timezone()});
@@ -242,14 +242,18 @@
   function init(options) {
     if(hooks)return;
     hooks=options;
-    const mark=()=>{activity=Date.now();};
+    const mark=()=>{
+      activity=Date.now();
+      // Publish a return from idle on the first interaction, without waiting for the next poll.
+      if (activity-lastBeat>60000) void heartbeat();
+    };
     document.addEventListener('pointerdown',mark,{passive:true});document.addEventListener('keydown',mark,{passive:true});
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){invalidatePresence();return;}
       mark();void heartbeat();if(view)void load(view);refreshPresence();
     });
     window.addEventListener('offline',invalidatePresence);
-    window.addEventListener('online',()=>refreshPresence(true));
+    window.addEventListener('online',()=>{void heartbeat();refreshPresence(true);});
   }
   function configure(enabled,person) {
     if(!hooks)return;
