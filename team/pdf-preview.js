@@ -99,13 +99,11 @@ export async function renderPdfThumbnail(blob, signal) {
   }
 }
 
-export async function renderPdf(container, blob, signal) {
+export async function renderPdf(container, blob, signal, controls) {
   const { doc, close } = await openPdf(blob, signal);
   const section = document.createElement('section');
   section.className = 'pdf-preview';
   section.setAttribute('aria-label', 'PDF 미리보기');
-  const controls = document.createElement('div');
-  controls.className = 'pdf-preview-nav';
   const status = document.createElement('span');
   status.className = 'pdf-preview-position';
   status.setAttribute('role', 'status');
@@ -126,11 +124,11 @@ export async function renderPdf(container, blob, signal) {
   const previous = turn('이전 페이지', -1);
   const next = turn('다음 페이지', 1);
   controls.append(previous, status, next);
-  section.append(controls);
   container.replaceChildren(section);
 
   function dispose() {
     if (canvas) canvas.width = canvas.height = 0;
+    controls.replaceChildren();
     section.remove();
     void close();
   }

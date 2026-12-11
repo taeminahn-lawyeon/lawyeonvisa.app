@@ -47,6 +47,19 @@ function attachmentFixture(samples, room, root) {
       const [r,g,b] = context.getImageData(0,0,1,1).data;
       return color === 'red' ? r > 180 && g < 50 && b < 50 : g > 80 && r < 50 && b < 50;
     }
+    function checkPageFit() {
+      const area = stage();
+      const bounds = area.getBoundingClientRect();
+      const page = area.querySelector('canvas').getBoundingClientRect();
+      check(page.left >= Math.max(0, bounds.left) - 1 && page.right <= Math.min(innerWidth, bounds.right) + 1 &&
+        page.top >= Math.max(0, bounds.top) - 1 && page.bottom <= Math.min(innerHeight, bounds.bottom) + 1,
+        'A4 page is clipped by the preview or viewport');
+      check(area.scrollHeight <= area.clientHeight + 1 && area.scrollWidth <= area.clientWidth + 1,
+        'A4 preview requires scrolling');
+      check(Math.abs(page.width / page.height - 595 / 842) < 0.005, 'A4 preview distorted the page');
+      check(page.height >= 0.9 * Math.min(bounds.height, bounds.width * 842 / 595),
+        'A4 page does not use the available preview area');
+    }
     const downloadButton = () => [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === '다운로드');
     async function open(area, name) {
       const trigger = area.querySelector('button[aria-label="' + name + ' 미리보기"]');
@@ -79,12 +92,15 @@ function attachmentFixture(samples, room, root) {
       if (dialog.open) close();
       await open(replies, 'form.pdf');
       await until(() => centerIs(stage()?.querySelector('canvas')), 'PDF worker did not render the expected page');
-      const pageButton = label => [...stage().querySelectorAll('button')].find(b => b.textContent === label);
+      const pageButton = label => [...dialog.querySelectorAll('button')].find(b => b.textContent === label);
       await until(() => pageButton('다음 페이지') && !pageButton('다음 페이지').disabled, 'Missing next page control');
+      checkPageFit();
       pageButton('다음 페이지').click();
       await until(() => centerIs(stage()?.querySelector('canvas'), 'red') && !pageButton('이전 페이지').disabled, 'Next PDF page was not rendered');
+      checkPageFit();
       pageButton('이전 페이지').click();
       await until(() => centerIs(stage()?.querySelector('canvas')), 'Previous PDF page was not restored');
+      checkPageFit();
       close();
 
       view('tab-files').click();

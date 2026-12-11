@@ -1,6 +1,6 @@
 function samplePdf() {
-  const page = content => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents ' + content + ' 0 R >>';
-  const drawing = rgb => { const stream = rgb + ' rg 0 0 100 100 re f\n'; return '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream'; };
+  const page = content => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << >> /Contents ' + content + ' 0 R >>';
+  const drawing = rgb => { const stream = rgb + ' rg 0 0 595 842 re f\n'; return '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream'; };
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>',
     page(4), drawing('0 0.7 0'), page(6), drawing('1 0 0')
@@ -14,7 +14,7 @@ function samplePdf() {
   return Buffer.from(source + 'xref\n0 7\n' + xref + 'trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n' + offset + '\n%%EOF');
 }
 export function previewSamples() {
-  // A one-pixel PNG and a PDF with green and red pages.
+  // A one-pixel PNG and a PDF with green and red A4 portrait pages.
   const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgWMUAAAFYAKtetXYTAAAAAElFTkSuQmCC', 'base64');
   const content = {'scan.png': image, 'form.pdf': samplePdf(), 'other.bin':Buffer.from([0,1,2]),
     'damaged.png':Buffer.from('invalid image'), 'blocked.png':image, 'slow.png':image};
