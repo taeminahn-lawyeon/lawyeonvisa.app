@@ -28,7 +28,7 @@ Deno.serve(async(request:Request)=>{
   if(!routes.has(route))return resp(404,'요청 경로가 올바르지 않습니다.');
   if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
   if(!['GET','POST'].includes(request.method))return resp(405,'지원하지 않는 요청입니다.');
-  if(!handler)return resp(503,'메신저의 운영 설정을 확인하고 있습니다.');
+  if(!handler)return resp(503,'로연 ERP의 운영 설정을 확인하고 있습니다.');
   const session=decode((request.headers.get('authorization')??'').match(/^Bearer (.+)$/i)?.[1]??'');
   const nonce=decode(request.headers.get('x-messenger-challenge')??'');
   const req={method:request.method,url:'/api/'+route+url.search,headers:{origin,'content-type':request.headers.get('content-type')??'',cookie:`__Host-lawyeon_session=${session}; __Host-lawyeon_nonce=${nonce}`},async *[Symbol.asyncIterator](){if(request.body)for await(const part of request.body)yield part;}};

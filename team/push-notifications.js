@@ -96,7 +96,7 @@
             knownDevice=answer.subscribed;
           }
           if(modal.current()){
-            status.textContent=knownDevice?'메신저 창을 닫아도 새 알림이 표시됩니다.':'이 기기의 백그라운드 알림을 껐습니다.';
+            status.textContent=knownDevice?'로연 ERP 창을 닫아도 새 알림이 표시됩니다.':'이 기기의 백그라운드 알림을 껐습니다.';
             toggle.textContent=knownDevice?'이 기기 백그라운드 알림 끄기':'이 기기 백그라운드 알림 켜기';
           }
         }catch(e){

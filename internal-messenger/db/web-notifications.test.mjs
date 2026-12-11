@@ -72,6 +72,10 @@ test('device worker never displays payload details or follows a URL from the pay
   handlers.push({data:{json:()=>({type:'notification',body:'private fixture',url:'https://example.invalid/untrusted'})},waitUntil:x=>{done=x;}});
   await done;
   assert.equal(shown.length,1);
+  const manifest=JSON.parse(await readFile(new URL('../../team/manifest.webmanifest',import.meta.url),'utf8'));
+  assert.equal(manifest.name,'로연 ERP');
+  assert.equal(manifest.short_name,manifest.name);
+  assert.equal(shown[0][0],manifest.name);
   assert.ok(!JSON.stringify(shown[0]).includes('private fixture'));assert.ok(!JSON.stringify(shown[0]).includes('example.invalid'));
   handlers.notificationclick({notification:{close(){},data:{url:'https://example.invalid/untrusted'}},waitUntil:x=>{done=x;}});
   await done;assert.deepEqual(opened,[origin+'/team/?notifications=1']);

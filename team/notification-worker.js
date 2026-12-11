@@ -3,8 +3,8 @@
 self.addEventListener('push', event => {
   let value;try{value=event.data?.json();}catch{return;}
   if(value?.type!=='notification')return;
-  event.waitUntil(self.registration.showNotification('로연 팀 메신저',{
-    body:'메신저에서 새 알림을 확인해 주세요.',icon:'/favicon.png',tag:'lawyeon-team-notifications'
+  event.waitUntil(self.registration.showNotification('로연 ERP',{
+    body:'로연 ERP에서 새 알림을 확인해 주세요.',icon:'/favicon.png',tag:'lawyeon-team-notifications'
   }));
 });
 self.addEventListener('notificationclick',event=>{

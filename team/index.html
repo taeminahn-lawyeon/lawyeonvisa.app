@@ -8,11 +8,11 @@
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' https://accounts.google.com/gsi/client; font-src 'self'; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; connect-src https://gqistzsergddnpcvuzba.supabase.co https://accounts.google.com; img-src 'self' data:; media-src blob:; worker-src 'self'; manifest-src 'self'; form-action 'none';">
-  <title>로연 팀 메신저 · 출입국이민법센터</title>
+  <title>로연 ERP · 출입국이민법센터</title>
   <link rel="icon" type="image/x-icon" href="/team/mark-v2.ico">
   <link rel="manifest" href="/team/manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="/team/mark-v2-touch-180.png">
-  <meta name="apple-mobile-web-app-title" content="로연 메신저">
+  <meta name="apple-mobile-web-app-title" content="로연 ERP">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
@@ -37,17 +37,17 @@
   <script src="/team/sidebar-width.js?v=20261210-32" defer></script>
   <script src="/team/video-clips.js?v=20261210-27" defer></script>
   <script src="/team/voice-clips.js?v=20261210-27" defer></script>
-  <script src="/team/push-notifications.js?v=20261210-27" defer></script>
+  <script src="/team/push-notifications.js?v=20261211-2" defer></script>
   <script src="/team/team-directory.js?v=1" defer></script>
   <script src="/team/advanced-search.js?v=1" defer></script>
   <script src="/team/personal-workspace.js?v=1" defer></script>
-  <script src="/team/governance.js?v=1" defer></script>
+  <script src="/team/governance.js?v=20261211-2" defer></script>
   <script src="/team/sharing.js?v=20261210-1" defer></script>
-  <script src="/team/delivery.js?v=20261210-27" defer></script>
+  <script src="/team/delivery.js?v=20261211-2" defer></script>
   <script src="/team/lifecycle.js?v=20261210-28" defer></script>
   <script src="/team/work-items.js?v=20261210-1" defer></script>
   <script src="/team/workflows.js?v=20261210-1" defer></script>
-  <script src="/team/app.js?v=20261211-1" defer></script>
+  <script src="/team/app.js?v=20261211-2" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -65,11 +65,11 @@
       <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 5H5v14h5m5-11 4 4-4 4m4-4H9"/></symbol>
     </defs>
   </svg>
-  <section id="boot" class="sign-in" aria-label="메신저 연결">
-    <div class="session-boot"><p id="boot-message" role="status">메신저에 연결하고 있습니다.</p>
+  <section id="boot" class="sign-in" aria-label="로연 ERP 연결">
+    <div class="session-boot"><p id="boot-message" role="status">로연 ERP에 연결하고 있습니다.</p>
       <button id="boot-retry" class="secondary" type="button" hidden>다시 시도</button>
       <button id="boot-login" class="secondary" type="button" hidden>Google 계정으로 다시 로그인</button>
-      <noscript>메신저를 이용하려면 JavaScript를 허용해 주세요.</noscript>
+      <noscript>로연 ERP를 이용하려면 JavaScript를 허용해 주세요.</noscript>
     </div>
   </section>
   <section id="login" class="sign-in" aria-labelledby="login-title" hidden>
@@ -81,11 +81,11 @@
       </div>
       <div class="login-main">
         <div class="login-content">
-          <h1 id="login-title">팀 메신저</h1>
+          <h1 id="login-title">로연 ERP</h1>
           <p>승인된 Google 계정으로 로그인해 주세요.</p>
           <div id="google-button" class="google-button"></div>
           <p id="login-error" class="local-error" role="alert"></p>
-          <noscript><p>메신저를 이용하려면 브라우저에서 JavaScript를 허용해 주세요.</p></noscript>
+          <noscript><p>로연 ERP를 이용하려면 브라우저에서 JavaScript를 허용해 주세요.</p></noscript>
         </div>
       </div>
     </div>
@@ -93,12 +93,12 @@
 
   <div id="workspace" class="workspace" hidden>
     <header class="workspace-bar">
-      <button type="button" id="search-open" class="rail-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>로연 팀 메신저에서 검색</span><kbd class="search-shortcut" aria-hidden="true">Ctrl / ⌘ K</kbd></button>
+      <button type="button" id="search-open" class="rail-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>로연 ERP에서 검색</span><kbd class="search-shortcut" aria-hidden="true">Ctrl / ⌘ K</kbd></button>
     </header>
     <nav id="team-sidebar" class="rail" aria-label="채널 및 개인 메시지">
       <div class="rail-brand">
         <img class="brand-mark" src="/favicon.png" alt="">
-        <div><strong>로연 팀 메신저</strong><span>출입국이민법센터</span></div>
+        <div><strong>로연 ERP</strong><span>출입국이민법센터</span></div>
         <button type="button" class="icon-button mobile-only" id="nav-close" aria-label="채널 목록 닫기"><svg class="icon"><use href="#i-close"/></svg></button>
       </div>
 

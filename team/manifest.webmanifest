@@ -1,7 +1,7 @@
 {
   "id": "/team/",
-  "name": "로연 팀 메신저",
-  "short_name": "로연 메신저",
+  "name": "로연 ERP",
+  "short_name": "로연 ERP",
   "lang": "ko",
   "start_url": "/team/",
   "scope": "/team/",
