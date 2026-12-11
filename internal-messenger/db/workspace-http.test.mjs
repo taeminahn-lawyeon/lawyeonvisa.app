@@ -97,7 +97,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 32 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 33 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -120,6 +120,7 @@ test('private workspace requests on PostgreSQL', async t => {
     [18,"./matter-governance.test.sql","사건 기록 보존"],
     [19,"./reaction-library.test.sql","이모지 반응"],
     [20,"./personal-workspace.test.sql","개인 섹션과 북마크"],
+    [33,"./relo-channel-membership.test.sql","업무·사건 채널 Relo 자동 참여 및 DM 분리"],
     [31,"./notification-preferences.test.sql","계정별 메시지 알림 및 미리보기"],
     [21,"./web-notifications.test.sql","개인 알림과 기기 등록"],
     [22,"./advanced-search.test.sql","권한을 적용한 첨부 검색"],
@@ -257,12 +258,25 @@ test('private workspace requests on PostgreSQL', async t => {
     await json(teammate,'delivery',set('all',false),200);
     assert.equal((await settings()).alert_mode,'all');
     assert.equal((await json(manager,'delivery?view=settings')).show_preview,true);
+    const override=mode=>json(teammate,'delivery',{action:'settings',channel:room,mode},200);
+    await override('mentions');
+    assert.deepEqual((await settings()).overrides.filter(r=>r.channel_id===room),[{channel_id:room,mode:'mentions'}]);
+    assert.equal((await json(teammate,'delivery?view=settings&channel='+room)).mode,'mentions');
+    const independent=await json(manager,'delivery?view=settings&channel='+room);
+    assert.equal(independent.mode,'default');
+    assert.ok(!independent.overrides.some(r=>r.channel_id===room));
+    await override('default');
+    assert.ok(!(await settings()).overrides.some(r=>r.channel_id===room));
+    assert.equal((await settings()).alert_mode,'all');
     const feed=since=>json(teammate,'delivery?view=feed'+(since?'&since='+encodeURIComponent(since):''));
     const start=(await feed()).cursor;
     const root=await json(manager,messages(room),{request_id:randomUUID(),body:'Preview fixture'});
     const reply=await json(manager,messages(room,root.id),{request_id:randomUUID(),body:'Reply fixture'});
     const hidden=(await feed(start)).messages.find(m=>m.id===root.id);
     assert.equal(hidden.sender,null);assert.equal(hidden.label,null);
+    await override('mute');
+    assert.ok(!(await feed(start)).messages.some(m=>m.id===root.id));
+    await override('default');
     assert.equal((await rosterRoom(teammate,room)).unread,2);
     assert.equal((await rosterRoom(manager,room)).unread,0);
     await json(teammate,'read?channel='+room,{messageId:root.id},200);

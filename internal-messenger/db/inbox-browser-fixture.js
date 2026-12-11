@@ -4,7 +4,7 @@ function inboxBrowserFixture(person, room, root) {
   const teammate = {id:id(10), name:'Other member', title:'Staff', emoji:'', status:'', away:false, revision:4};
   const roster = {
     staff:{...person, canManageStaff:true}, directory:[person,{id:teammate.id,name:teammate.name}],
-    channels:[{...room, members:[person,teammate]}],
+    channels:[{...room, case_phase:'active', members:[person,teammate]}],
     capabilities:{delivery:true,notificationPreferences:true,pushNotifications:true,teamDirectory:true, privateDrafts:true, messageActions:true}
   };
   const roots = [root, {...root,id:id(11),body:'Saved conversation'}].map(row => ({...row, channel_id:room.id, replies:1}));
@@ -16,6 +16,8 @@ function inboxBrowserFixture(person, room, root) {
   const state = roster.channels[0];
   let rejectReceipt = false, attempted = false, seenReply = null;
   const prefs = {alert_mode:'default',show_preview:true,desktop:false,dnd_until:null};
+  let override = 'default', rejectSetting = false;
+  const preferenceWrites = [];
   const activity = {id:id(81),channel_id:room.id,message_id:root.id,created_at:root.created_at};
   function response(route, params, options) {
     if (route === 'inbox' && params.get('view') === 'mentions') {
@@ -59,11 +61,23 @@ function inboxBrowserFixture(person, room, root) {
     if (route === 'delivery') {
       if (options.method === 'POST') {
         const update=JSON.parse(options.body);
-        if (update.action !== 'preferences') return Response.json({error:'Unexpected action'},{status:400});
-        prefs.alert_mode=update.alert_mode; prefs.show_preview=update.show_preview;
+        if (rejectSetting) {
+          rejectSetting = false;
+          return Response.json({error:'Setting rejected'},{status:400});
+        }
+        if (update.action === 'preferences') {
+          preferenceWrites.push(update);
+          prefs.alert_mode=update.alert_mode; prefs.show_preview=update.show_preview;
+        } else if (update.action === 'settings' && update.mode === 'dnd') {
+          prefs.dnd_until=update.until;
+        } else if (update.action === 'settings' && update.channel === room.id) {
+          override=update.mode;
+        } else return Response.json({error:'Unexpected action'},{status:400});
         return Response.json({ok:true});
       }
-      if(params.get('view')==='settings') return Response.json({...prefs,mode:'default'});
+      if(params.get('view')==='settings') return Response.json({...prefs,
+        mode:params.get('channel')===room.id ? override : 'default',
+        overrides:override==='default' ? [] : [{channel_id:room.id,mode:override}]});
       return Response.json({prefs,messages:[],reminders:[],cursor:new Date().toISOString(),more:false});
     }
     if (route === 'push-notifications') return Response.json({unread:1,items:[{...activity,
@@ -139,7 +153,8 @@ function inboxBrowserFixture(person, room, root) {
     const options=async()=>{
       check(!byId('notification-settings').hidden, 'Member cannot access personal notification settings');
       byId('notification-settings').click();
-      await until(()=>dialog.open && byId('notification-save'), 'No personal settings');
+      await until(()=>dialog.open && dialog.querySelector('[name=alert_mode]') && dialog.querySelector('[name=show_preview]'),
+        'No personal settings');
       return [dialog.querySelector('[name=alert_mode]'),dialog.querySelector('[name=show_preview]')];
     };
     const close=()=>dialog.querySelector('.dialog-close').click();
@@ -152,10 +167,47 @@ function inboxBrowserFixture(person, room, root) {
     check(shown.includes('Fixture Sender') && shown.includes('Sample text'),'Missing default preview');close();
     const [mode,preview]=await options();
     check(preview.checked && mode.value==='default','Wrong default alert choice');
-    mode.value='mentions';preview.click();byId('notification-save').click();
-    await until(()=>!prefs.show_preview && prefs.alert_mode==='mentions' && !byId('notification-save').disabled,'Preference not saved');close();
+    const choose=(select,value)=>{
+      check(select && !select.disabled,'Missing or disabled alert control');
+      select.value=value;
+      check(select.value===value,'Missing alert option');
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+    choose(mode,'mentions');
+    await until(()=>prefs.alert_mode==='mentions' && !mode.disabled,'Account mode did not save immediately');
+    preview.click();
+    await until(()=>!prefs.show_preview && !preview.disabled,'Preview did not save immediately');
+    check(preferenceWrites.length===2 && preferenceWrites[0].show_preview && preferenceWrites[1].alert_mode==='mentions',
+      'Account settings were duplicated or overwritten');
+    const picker=()=>dialog.querySelector('[name=notification_channel]');
+    const exception=()=>dialog.querySelector('.notification-overrides select[data-channel="'+room.id+'"]');
+    choose(picker(),room.id);
+    choose(dialog.querySelector('[name=mode]'),'all');
+    await until(()=>override==='all' && exception()?.value==='all','New channel exception not listed');
+    close();
     const [saved,hidden]=await options();
-    check(!hidden.checked && saved.value==='mentions','Lost account preference');close();
+    check(!hidden.checked && saved.value==='mentions' && exception()?.value==='all','Lost account or channel preference');
+    rejectSetting=true;
+    choose(exception(),'mute');
+    await until(()=>dialog.querySelector('.notification-status[data-state=error]') && exception()?.value==='all' &&
+      !exception().disabled && override==='all','Failed change was not reported and rolled back');
+    choose(exception(),'default');
+    await until(()=>override==='default' && !exception() && !picker().hidden,'Reset did not restore channel inheritance');
+    const quiet=duration=>dialog.querySelector('.notification-quiet button[data-duration="'+duration+'"]');
+    quiet(30).click();
+    await until(()=>Date.parse(prefs.dnd_until)>Date.now() && !quiet(0).hidden && !quiet(0).disabled,'Could not start quiet time');
+    quiet(0).click();
+    await until(()=>prefs.dnd_until===null && quiet(0).hidden,'Could not stop quiet time');
+    check(preferenceWrites.length===2 && prefs.alert_mode==='mentions' && !prefs.show_preview,
+      'Changing channel or quiet time modified the account defaults');
+    close();
+    byId('channel-details').click();
+    const channelAlerts=[...dialog.querySelectorAll('.channel-properties button')].find(button=>button.textContent.includes('알림'));
+    check(channelAlerts,'A member cannot change their own alerts from channel details');
+    channelAlerts.click();
+    await until(()=>dialog.querySelector('[name=mode]')?.value==='default' && dialog.textContent.includes(room.name),
+      'Channel details lost the selected conversation or failed to reflect reset');
+    close();
     const masked=await inbox();
     check(!masked.includes('Fixture Sender') && !masked.includes('Sample text'),'Notification leaked hidden details');close();
 

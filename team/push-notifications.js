@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  let app,registration,session,knownDevice=false,openAfterLogin=false;
+  let app,registration,session,knownDevice=false,openAfterLogin=false,deviceVersion=0,changingDevice;
   const supported=()=>Boolean('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && isSecureContext);
   const ownsWorker=worker=>worker?.scriptURL===new URL('/team/notification-worker.js',location.origin).href;
   const ownsRegistration=reg=>reg?.scope===new URL('/team/',location.origin).href && ownsWorker(reg.active);
@@ -24,17 +24,18 @@
   const same=marker=>marker && marker===session && marker===context()?.session;
   const el=(tag,text='',cls='')=>{const x=document.createElement(tag);x.textContent=text;x.className=cls;return x;};
   function control(text,onClick,cls='secondary'){const b=el('button',text,cls);b.type='button';b.addEventListener('click',onClick);return b;}
-  function reset(){session=null;registration=null;knownDevice=false;}
+  function reset(){deviceVersion++;session=null;registration=null;knownDevice=false;changingDevice=null;}
   async function restoreDevice(marker) {
     if(!supported())return;
+    const version=deviceVersion;
     try{
       const reg=await navigator.serviceWorker.getRegistration('/team/');
-      if(!ownsRegistration(reg))return;
+      if(!same(marker)||version!==deviceVersion || !ownsRegistration(reg))return;
       if(reg.update)void reg.update().catch(()=>{});
       const sub=await reg.pushManager.getSubscription();
-      if(!same(marker)||!sub)return;
+      if(!same(marker)||version!==deviceVersion || !sub)return;
       const status=await request({action:'status',endpoint:sub.endpoint});
-      if(same(marker)){registration=reg;knownDevice=status.subscribed;}
+      if(same(marker) && version===deviceVersion){registration=reg;knownDevice=status.subscribed;}
     }catch{/* The inbox remains available when the device does not support background notifications. */}
   }
   async function update() {
@@ -51,10 +52,21 @@
   async function forget(sub) {
     if(!sub)return;
     const results=await Promise.allSettled([request({action:'remove',endpoint:sub.endpoint}),sub.unsubscribe()]);
-    if(results.every(r=>r.status==='rejected'))throw Error('기기 알림 해제를 완료하지 못했습니다.');
+    if(results[0].status==='rejected' && results[1].value!==true)throw Error('기기 알림 해제를 완료하지 못했습니다. 다시 시도해 주세요.');
+  }
+  async function clearNotices(){
+    if(!supported())return;
+    try{
+      const reg=registration || await navigator.serviceWorker.getRegistration('/team/');
+      if(!ownsRegistration(reg) || !reg.getNotifications)return;
+      const notices=await reg.getNotifications({tag:'lawyeon-team-notifications'});
+      notices.forEach(notice=>notice.close());
+    }catch{/* The browser can restrict access to notifications that were already shown. */}
   }
   async function signOut() {
     if(!supported() || !context()?.session)return;
+    deviceVersion++;
+    void clearNotices();
     try{
       const reg=registration || await navigator.serviceWorker.getRegistration('/team/');
       if(!ownsRegistration(reg))return;
@@ -62,63 +74,112 @@
     }catch{/* Sign-out proceeds even if the device is offline. */}
     finally{knownDevice=false;}
   }
-  async function deviceOptions(container,modal,marker) {
-    if(!supported()){
-      container.append(el('p','이 환경에서는 알림함에서 확인할 수 있습니다. iPhone과 iPad의 웹 푸시는 지원 버전에서 홈 화면에 추가한 웹 앱으로 이용하세요.','field-note'));return;
+  async function addDeviceSettings(modal,container,desktop) {
+    const marker=context()?.session;
+    const alive=()=>modal.current() && marker && marker===context()?.session;
+    if(!alive())return;
+    const row=el('div','','notification-row'),status=el('p','기기 상태 확인 중…','field-note');
+    const error=el('p','','dialog-error');error.setAttribute('role','alert');
+    status.setAttribute('role','status');row.append(status);container.append(row,error);
+    const blocked='차단됨 · 브라우저의 사이트 설정에서 알림을 허용한 뒤 다시 열어 주세요.';
+    if(!window.Notification || !isSecureContext){
+      status.textContent='이 브라우저는 기기 알림을 지원하지 않습니다. iPhone·iPad는 홈 화면에 추가한 ERP에서 확인해 주세요.';
+      return;
     }
-    const status=el('p','','field-note');container.append(status);
-    try {
-      const config=await get({view:'config'});
-      if(!modal.current()||!same(marker))return;
-      if(!config.ready){status.textContent='백그라운드 알림 작업이 비활성 상태입니다. 알림함은 사용할 수 있습니다.';return;}
-      // Registering an empty-scope-of-data worker never requests permission. The opt-in button does.
-      const reg=await activateRegistration();
-      if(!modal.current()||!same(marker))return;
-      registration=reg;
-      let subscription=await reg.pushManager.getSubscription();
-      if(!modal.current()||!same(marker))return;
-      if(subscription){
-        const state=await request({action:'status',endpoint:subscription.endpoint});
-        if(!modal.current()||!same(marker))return;
-        knownDevice=state.subscribed;
-      } else knownDevice=false;
-      const toggle=control(knownDevice?'이 기기 백그라운드 알림 끄기':'이 기기 백그라운드 알림 켜기', async()=>{
-        toggle.disabled=true;
-        try {
-          if(knownDevice){await forget(subscription);subscription=null;knownDevice=false;}
-          else {
-            if(Notification.permission==='denied')throw Error('브라우저의 사이트 설정에서 알림을 허용해 주세요.');
-            // subscribe is invoked directly from the user's click, including on Safari.
-            if(!subscription)subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes(config.publicKey)});
-            if(!same(marker)){await subscription.unsubscribe();return;}
-            const saved=subscription.toJSON();
-            const answer=await request({action:'register',endpoint:subscription.endpoint,p256dh:saved.keys?.p256dh,auth:saved.keys?.auth});
-            if(!same(marker)){await subscription.unsubscribe();return;}
-            knownDevice=answer.subscribed;
-          }
-          if(modal.current()){
-            status.textContent=knownDevice?'로연 ERP 창을 닫아도 새 알림이 표시됩니다.':'이 기기의 백그라운드 알림을 껐습니다.';
-            toggle.textContent=knownDevice?'이 기기 백그라운드 알림 끄기':'이 기기 백그라운드 알림 켜기';
-          }
-        }catch(e){
-          if(!knownDevice && subscription){await subscription.unsubscribe().catch(()=>{});subscription=null;}
-          if(modal.current()&&same(marker)&&!app.authError(e))status.textContent=e.name==='NotAllowedError'?'브라우저에서 알림 권한을 허용해야 합니다.':e.message;
-        }finally{toggle.disabled=false;}
-      });
-      container.append(toggle);
-    }catch(e){if(modal.current()&&same(marker)&&!app.authError(e))status.textContent='기기 알림 설정을 가져올 수 없습니다. 알림함은 사용할 수 있습니다.';}
-  }
-  function addDeviceSettings(modal){
-    if(!context()?.enabled || !session)return;
-    const marker=session;
-    const settings=el('details','', 'advanced');settings.append(el('summary','기기 알림 설정'));
-    settings.addEventListener('toggle',()=>{if(settings.open && !settings.dataset.started){settings.dataset.started='1';void deviceOptions(settings,modal,marker);}});
-    modal.body.append(settings);
+    let reg,subscription,key,ready=false;
+    const button=control('',()=>void change(false));
+    const upgrade=control('창을 닫아도 받기',()=>void change(true));
+    const permission=()=>window.Notification.permission;
+    function render(){
+      const local=desktop.enabled() && permission()==='granted';
+      const on=knownDevice || local;
+      button.textContent=on?'이 기기 알림 끄기':'이 기기 알림 켜기';
+      button.hidden=permission()==='denied' && !on;
+      upgrade.hidden=!ready || !local || knownDevice;
+      if(permission()==='denied')status.textContent=blocked;
+      else if(knownDevice)status.textContent=ready?'켜짐 · ERP 창을 닫아도 알림을 받습니다.':'등록됨 · 현재 백그라운드 알림을 사용할 수 없습니다.';
+      else if(local)status.textContent='켜짐 · ERP를 열어 둔 동안만 알림을 받습니다.';
+      else status.textContent=ready?'꺼짐 · 켜면 ERP 창을 닫아도 알림을 받습니다.':'꺼짐 · 현재는 ERP를 열어 둔 동안만 기기 알림을 받을 수 있습니다.';
+    }
+    async function enablePush(version){
+      // Safari requires subscription to start directly in the click handler.
+      const sub=subscription || await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes(key)});
+      try{
+        if(!same(marker) || version!==deviceVersion)return;
+        const saved=sub.toJSON();
+        const answer=await request({action:'register',endpoint:sub.endpoint,p256dh:saved.keys?.p256dh,auth:saved.keys?.auth});
+        if(!same(marker) || version!==deviceVersion)return;
+        if(!answer.subscribed)throw Error('기기를 등록하지 못했습니다. 다시 시도해 주세요.');
+        subscription=sub;knownDevice=true;
+      }finally{
+        if(!subscription)await sub.unsubscribe().catch(()=>{});
+      }
+    }
+    async function apply(upgrading,version){
+      if(knownDevice || (!upgrading && desktop.enabled() && permission()==='granted')){
+        // An old shared desktop preference must not re-enable OS alerts on this browser.
+        desktop.set(false);
+        if(knownDevice){
+          await forget(subscription);
+          if(same(marker) && version===deviceVersion){knownDevice=false;subscription=null;}
+        }
+      }else if(ready)await enablePush(version);
+      else{
+        if(permission()!=='granted' && await window.Notification.requestPermission()!=='granted'){
+          throw Error('기기 알림을 켜려면 브라우저에서 알림을 허용해 주세요.');
+        }
+        if(marker===context()?.session && version===deviceVersion)desktop.set(true);
+      }
+    }
+    async function change(upgrading){
+      if(!alive() || changingDevice)return;
+      button.disabled=upgrade.disabled=true;error.textContent='';status.textContent='기기 설정 저장 중…';
+      const version=++deviceVersion;
+      try{
+        changingDevice=apply(upgrading,version);await changingDevice;
+      }catch(e){
+        if(marker===context()?.session && version===deviceVersion && !app.authError(e)){
+          const message=e.name==='NotAllowedError'?'브라우저에서 알림 권한을 허용해 주세요.':
+            e.name==='Error'?e.message:'기기 알림을 설정하지 못했습니다. 브라우저의 알림 권한을 확인해 주세요.';
+          if(alive())error.textContent=message;else app.notify(message);
+        }
+      }finally{
+        if(version===deviceVersion)changingDevice=null;
+        if(alive()){button.disabled=upgrade.disabled=false;render();}
+      }
+    }
+    try{
+      if(changingDevice)await changingDevice.catch(()=>{});
+      if(!alive())return;
+      if(supported() && context()?.enabled){
+        const config=await get({view:'config'});
+        if(!alive())return;
+        key=config.publicKey;ready=Boolean(config.ready && key);
+        // Only the button above may request permission. Preparing the worker does not.
+        reg=ready && permission()!=='denied'?await activateRegistration():await navigator.serviceWorker.getRegistration('/team/');
+        if(!alive())return;
+        if(ownsRegistration(reg)){
+          registration=reg;
+          subscription=await reg.pushManager.getSubscription();
+          if(!alive())return;
+          const state=subscription && await request({action:'status',endpoint:subscription.endpoint});
+          if(!alive())return;
+          deviceVersion++;knownDevice=Boolean(state?.subscribed);
+        }else ready=false;
+      }
+      row.append(button,upgrade);render();
+    }catch(e){
+      if(!alive() || app.authError(e))return;
+      status.textContent=permission()==='denied'?blocked:'기기 알림 상태를 확인하지 못했습니다.';
+      row.append(control('다시 확인',()=>{row.remove();error.remove();void addDeviceSettings(modal,container,desktop);}));
+    }
   }
   async function inbox() {
     if(!context()?.enabled || !session)return;
     const marker=session,modal=app.beginDialog('알림함');
-    addDeviceSettings(modal);
+    const settings=document.getElementById('notification-settings');
+    if(window.MessengerDelivery && settings && !settings.hidden)
+      modal.body.append(control('알림 설정',()=>void window.MessengerDelivery.preferences(true)));
     const status=el('p','','search-status');status.setAttribute('role','status');
     const list=el('div','','picker-list');
     const cancel=control('모두 읽음',async()=>{
@@ -163,5 +224,6 @@
     observer.observe(document.getElementById('workspace'),{attributes:true,attributeFilter:['hidden']});
     window.addEventListener('focus',()=>void update());void update();
   }
-  window.MessengerPush={init,reset,refresh:update,signOut,addDeviceSettings,subscribed:()=>knownDevice,inbox};
+  window.MessengerPush={init,reset,refresh:update,signOut,addDeviceSettings,clearNotices,
+    subscribed:()=>knownDevice && window.Notification?.permission==='granted',inbox};
 })();
