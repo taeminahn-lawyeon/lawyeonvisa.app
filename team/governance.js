@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const eventLabels = {
-    room_created:'채널 개설',room_renamed:'채널 이름 변경',room_deleted:'채널 영구 삭제',
+    message_purged:'메시지 영구 삭제',room_created:'채널 개설',room_renamed:'채널 이름 변경',room_deleted:'채널 영구 삭제',
     room_archived:'채널 보관',room_unarchived:'채널 보관 해제',member_added:'참여자 추가',
     member_removed:'참여자 제외',member_left:'채널 나가기',member_post_enabled:'게시 권한 부여',
     member_post_disabled:'게시 권한 해제',staff_added:'팀원 등록',staff_enabled:'팀원 활성화',
@@ -144,5 +144,92 @@
     select.addEventListener('change',refreshEvents);
     void refreshEvents();
   }
-  window.MessengerGovernance = Object.freeze({open});
+  async function deleted({api,path,beginDialog,notify,authError,channel,canManage}) {
+    if(!canManage())return;
+    const modal=beginDialog('삭제한 메시지');
+    const current=()=>modal.current() && canManage();
+    modal.body.dataset.deletedChannel=channel.id;
+    const title=el('strong','channel-display-name',channel.name);
+    const note=el('p','field-note','관리자만 볼 수 있습니다. 원문은 표시하지 않습니다.');
+    const status=el('p','field-note','목록을 불러오는 중…');
+    status.setAttribute('role','status');
+    const list=el('ul','deleted-messages');
+    const more=button('더 보기',()=>void load(next));more.hidden=true;
+    const retry=button('목록 새로고침',()=>void load(null));retry.hidden=true;
+    modal.body.append(title,note,status,list,more,retry);
+    let next=null,busy=false,held=false;
+    function failure(e) {
+      if(!current() || authError(e))return;
+      if([403,404,409].includes(e.status)){
+        list.replaceChildren();more.hidden=true;
+        status.textContent='권한이나 기록 상태가 바뀌었습니다. 목록을 새로고침해 주세요.';
+      }else status.textContent='처리 결과를 확인하지 못했습니다. 목록을 새로고침해 주세요.';
+      status.className='dialog-error';retry.hidden=false;
+    }
+    function entry(item) {
+      const li=el('li','deleted-entry'),meta=el('div','deleted-meta');
+      const kind=item.parent_id?'답글':'메시지';
+      const summary=[item.replies?'답글 '+item.replies+'개':'',item.files?'첨부파일 '+item.files+'개':''].filter(Boolean).join(' · ');
+      const author=item.author_name || '팀원';
+      const sent=dateFormat.format(new Date(item.created_at));
+      const name=el('strong','',author+' · '+kind);
+      meta.append(name,el('span','field-note','작성 '+sent),el('span','field-note','삭제 '+dateFormat.format(new Date(item.deleted_at))));
+      if(summary)meta.append(el('span','field-note',summary));
+      li.append(meta);
+      if(held)return li;
+      const openConfirm=button('영구 삭제',()=>{
+        if(!current() || busy)return;
+        const prompt=el('div','deleted-confirm');
+        const warning=el('p','',summary ? '이 '+kind+'와 연결된 '+summary+'를 모두 영구 삭제합니다. 복구할 수 없습니다.' :
+          '이 '+kind+'를 영구 삭제합니다. 복구할 수 없습니다.');
+        const actions=el('div','dialog-actions');
+        const back=button('취소',()=>{if(!busy){prompt.remove();openConfirm.hidden=false;openConfirm.focus();}});
+        const purge=button('영구 삭제 확인',async()=>{
+          if(busy || !current() || !li.isConnected || held)return;
+          busy=true;
+          modal.body.querySelectorAll('button').forEach(n=>n.disabled=true);
+          status.className='field-note';status.textContent='삭제 중…';
+          try{
+            const result=await api(path('message-action',{channel:channel.id}),{action:'purge',messageId:item.id,revision:item.revision});
+            if(!current())return;
+            if(!result.ok)throw Error();
+            li.remove();
+            status.textContent=list.childElementCount || next?'영구 삭제했습니다.':'더 이상 삭제한 메시지가 없습니다.';
+            notify(item.files?'영구 삭제했습니다. 저장된 첨부파일은 순차적으로 삭제됩니다.':'영구 삭제했습니다.');
+            (list.querySelector('button') || (!more.hidden && more) || modal.body.parentElement.querySelector('.dialog-close'))?.focus();
+          }catch(e){failure(e);}
+          finally{
+            busy=false;
+            if(current()){
+              modal.body.querySelectorAll('button').forEach(n=>n.disabled=false);
+              if(!retry.hidden)retry.focus();
+            }
+          }
+        },'message-delete-confirm');
+        actions.append(back,purge);prompt.append(warning,actions);
+        openConfirm.hidden=true;li.append(prompt);back.focus();
+      },'deleted-open');
+      openConfirm.setAttribute('aria-label',author+' · '+sent+' '+kind+' 영구 삭제');
+      li.append(openConfirm);return li;
+    }
+    async function load(cursor){
+      if(busy || !current())return;
+      busy=true;more.disabled=true;retry.hidden=true;
+      status.className='field-note';status.textContent='목록을 불러오는 중…';
+      try{
+        const result=await api(path('message-list',{view:'deleted',channel:channel.id,before:cursor?.before,before_id:cursor?.before_id}));
+        if(!current())return;
+        if(!cursor)list.replaceChildren();
+        else if(held!==result.held)throw Object.assign(Error(),{status:409});
+        held=result.held;
+        note.textContent=held?'이 사건은 기록 보존 중이므로 영구 삭제할 수 없습니다.':'관리자만 볼 수 있습니다. 원문은 표시하지 않습니다.';
+        for(const item of result.items)list.append(entry(item));
+        next=result.next;more.hidden=!next;
+        status.textContent=list.childElementCount?'':'삭제한 메시지가 없습니다.';
+      }catch(e){failure(e);}
+      finally{busy=false;more.disabled=false;}
+    }
+    await load(null);
+  }
+  window.MessengerGovernance = Object.freeze({open,deleted});
 })();

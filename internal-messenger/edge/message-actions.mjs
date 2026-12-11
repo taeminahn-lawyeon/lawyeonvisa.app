@@ -1,5 +1,5 @@
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const invalid = () => Object.assign(new Error('Invalid message action'), { status: 400 });
+const invalid = (status=400) => Object.assign(new Error('Invalid message action'), { status });
 const schema = 'lawyeon_messenger';
 
 export const actionFields = `m.edited_at, m.deleted_at, m.revision,
@@ -11,6 +11,14 @@ export async function handleMessageAction(client, staff, url, payload) {
   const channel = url.searchParams.get('channel');
   if (!staff?.id || !uuid.test(channel) || !uuid.test(payload?.messageId)) throw invalid();
   const { action, body, revision, active } = payload;
+  if (action === 'purge') {
+    if (!staff.deleted_messages) throw invalid(404);
+    if (staff.can_manage_staff !== true) throw invalid(403);
+    if (Object.keys(payload).some(k=>!['action','messageId','revision'].includes(k)) ||
+        !Number.isInteger(revision) || revision<1 || revision>2147483647) throw invalid();
+    await client.query(`select ${schema}.purge_deleted_message($1,$2,$3)`,[channel,payload.messageId,revision]);
+    return {ok:true};
+  }
   const changesMessage = action === 'edit' || action === 'delete';
   if (changesMessage) {
     if (!Number.isSafeInteger(revision) || revision < 0 || revision > 2147483647) throw invalid();
@@ -27,11 +35,17 @@ export async function handleMessageAction(client, staff, url, payload) {
 export async function listMarkedMessages(client, staff, url) {
   const view = url.searchParams.get('view');
   const channel = url.searchParams.get('channel');
-  if (!staff?.id || !['pins', 'saved'].includes(view) || (view === 'pins' && !uuid.test(channel))) throw invalid();
+  if (!staff?.id || !['pins', 'saved', 'deleted'].includes(view) || (view !== 'saved' && !uuid.test(channel))) throw invalid();
   const before = url.searchParams.get('before');
   const beforeId = url.searchParams.get('before_id');
   if (before !== null || beforeId !== null) {
     if (!uuid.test(beforeId) || typeof before !== 'string' || before.length > 48 || !Number.isFinite(Date.parse(before))) throw invalid();
+  }
+  if (view === 'deleted') {
+    if (!staff.deleted_messages) throw invalid(404);
+    if (staff.can_manage_staff !== true) throw invalid(403);
+    const {rows} = await client.query(`select ${schema}.deleted_messages($1,$2,$3) as result`,[channel,before,beforeId]);
+    return rows[0].result;
   }
   const table = view === 'pins' ? 'message_pins' : 'message_saves';
   const filter = view === 'pins' ? 'k.channel_id=$2::uuid' : 'k.staff_id=$2::uuid';

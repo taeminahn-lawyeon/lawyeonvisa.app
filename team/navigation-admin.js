@@ -4,6 +4,8 @@
   const phaseKeys = { inquiry: 'inquiries', active: 'active_cases', closed: 'closed_cases' };
   const serviceAuthor = '626f7400-0000-4000-8000-000000000001';
   const maxLevels = 3;
+  const collator = new Intl.Collator('ko', {numeric: true});
+  let savingMove = false;
   let app;
 
   function element(tag, className, text) {
@@ -53,7 +55,8 @@
       paths.set(room.id, { path, complete: !parent });
     }
     const matters = app.getChannels().filter(room => room.id && room.kind === 'case' && !room.nav_id &&
-      !room.archived_at && Object.hasOwn(phaseKeys, room.case_phase)).sort((a,b) => a.name.localeCompare(b.name, 'ko'));
+      !room.archived_at && Object.hasOwn(phaseKeys, room.case_phase)).sort((a,b) =>
+        (a.case_order ?? Infinity) - (b.case_order ?? Infinity) || collator.compare(a.name,b.name) || a.id.localeCompare(b.id));
     const archived = app.getChannels().filter(room => room.id && room.kind === 'case' && room.archived_at &&
       (room.nav_visible === true || (!room.nav_id && Object.hasOwn(phaseKeys,room.case_phase))));
     for (const room of [...matters,...archived]) byId.set(room.id, room);
@@ -122,14 +125,98 @@
     return false;
   }
 
-  function open(channel = null, initialPhase = 'active') {
+  const nextId = (rows, room) => rows[rows.indexOf(room) + 1]?.id || '';
+  const casesIn = (tree, phase) => tree.matters.filter(room => room.case_phase === phase);
+
+  // Always describe the final position using stable channel IDs, never row indexes.
+  function planMove(tree, id, targetId, zone) {
+    const room = tree.byId.get(id), target = tree.byId.get(targetId);
+    if (!permitted(tree, 'move', room) || !target || room === target || target.archived_at) return null;
+    const inside = zone === 'inside';
+    let parent, peers, previous, phase = '';
+    if (!room.nav_id) {
+      phase = inside ? window.WorkspaceTree.phaseOf(target.nav_id) : target.case_phase;
+      if (!phase || (!app.canOrderCases?.() && (!inside || phase === room.case_phase))) return null;
+      parent = tree.byKey.get(phaseKeys[phase]);
+      previous = casesIn(tree, room.case_phase);
+      peers = casesIn(tree, phase);
+    } else {
+      if (!target.nav_id) return null;
+      parent = inside ? target : tree.byKey.get(target.nav_parent);
+      if ((!inside && target.nav_parent && !parent) || (parent && !tree.parents(room).includes(parent))) return null;
+      previous = tree.siblings(tree.byKey.get(room.nav_parent)?.id, null);
+      peers = tree.siblings(parent?.id, null);
+    }
+    const remaining = peers.filter(row => row !== room);
+    const before = inside ? '' : zone === 'before' ? target.id : nextId(remaining, target);
+    const from = nextId(previous, room);
+    if (previous.includes(target) || inside) {
+      const sameParent = phase ? phase === room.case_phase : (parent?.nav_id || null) === (room.nav_parent || null);
+      if (sameParent && before === from) return null;
+    }
+    return { targetId, zone, phase, parent: parent?.id || '', before, from,
+      origin: room.nav_parent || room.case_phase || '', convert: Boolean(parent && !tree.isFolder(parent)) };
+  }
+
+  function moveRequest(room, phase, parent, before, version) {
+    if (!room.nav_id) {
+      const transition = {phase, expectedPhase:room.case_phase};
+      if (!app.canOrderCases?.()) return [app.path('channel-info',{channel:room.id}), {action:'phase', ...transition}];
+      return [app.path('navigation'), {action:'move_case',channel:room.id,...transition,before:before || null,version}];
+    }
+    return [app.path('navigation'), {action:'move',channel:room.id,parent:parent || null,before:before || null,version}];
+  }
+
+  function beginMove(id) {
+    const session = app?.getSession();
+    const current = () => session && app.getSession() === session && app.canManage() && (!app.canOpen || app.canOpen());
+    if (savingMove || !current()) return null;
+    const tree = layout(), room = tree.byId.get(id);
+    if (!permitted(tree, 'move', room)) return null;
+    const preview = (targetId, zone) => current() && planMove(tree, id, targetId, zone);
+    async function drop(targetId, zone) {
+      const plan = preview(targetId, zone);
+      if (!plan || savingMove) return;
+      if (plan.convert) return open(room, 'active', 'move', plan);
+      savingMove = true;
+      let saved = false;
+      try {
+        const info = await app.api(app.path('navigation'));
+        if (!current()) return;
+        await app.refresh();
+        if (!current()) return;
+        const live = layout();
+        if (!info.can_manage || !Number.isSafeInteger(info.version) ||
+            JSON.stringify(planMove(live, id, targetId, zone)) !== JSON.stringify(plan)) {
+          app.notify('채널 목록이 바뀌었습니다. 위치를 다시 확인해 주세요.'); return;
+        }
+        const response = await app.api(...moveRequest(live.byId.get(id), plan.phase, plan.parent, plan.before, info.version));
+        if (!current()) return;
+        if (response.conflict || response.id !== id) throw Object.assign(new Error(), {status:409});
+        saved = true;
+        await app.refresh();
+        if (!current()) return;
+        window.WorkspaceTree.reveal?.(id);
+        app.notify(response.changed === false ? '채널 위치가 같습니다.' : '채널을 이동했습니다.');
+      } catch (error) {
+        if (!current() || app.authError(error)) return;
+        if (!saved && [403,404,409].includes(error.status)) {
+          await app.refresh().catch(() => {});
+          if (current()) app.notify('채널 목록이나 권한이 바뀌었습니다. 위치를 다시 확인해 주세요.');
+        } else app.notify(saved ? '이동했습니다. 목록을 다시 불러와 주세요.' : '채널을 이동하지 못했습니다. 위치를 확인해 주세요.');
+      } finally { savingMove = false; }
+    }
+    return {preview, drop};
+  }
+
+  function open(channel = null, initialPhase = 'active', action = 'overview', plan = null) {
     const session = app?.getSession();
     const canOpen = () => app.canManage() && (!app.canOpen || app.canOpen());
     if (!session || !canOpen()) return;
-    const active = channel || app.getActive?.();
+    const active = app.getActive?.(), selected = channel || active;
     const modal = app.beginDialog('채널 관리');
     const state = {
-      mode: 'overview', target: active?.kind === 'direct' ? '' : active?.id || '', kind: 'work',
+      mode: action, target: selected?.kind === 'direct' ? '' : selected?.id || '', kind: 'work',
       name: '', expected: '', parent: '', before: '', phase: initialPhase, expectedPhase: '', version: null
     };
     const selectedPeople = new Set();
@@ -173,6 +260,9 @@
         const peers = tree.siblings(state.parent, null);
         state.before = peers[peers.indexOf(room) + 1]?.id || '';
       }
+      if (state.mode === 'move' && room?.case_phase && app.canOrderCases?.()) {
+        state.before = nextId(casesIn(tree, room.case_phase), room);
+      }
     }
     async function reload(initial, notice = '') {
       if (!current()) return;
@@ -190,7 +280,18 @@
           state.target = '';
           if (state.mode !== 'create') state.mode = 'overview';
         }
-        if (initial) initialValues();
+        if (initial) {
+          initialValues();
+          if (plan) {
+            if (JSON.stringify(planMove(tree, state.target, plan.targetId, plan.zone)) === JSON.stringify(plan)) {
+              state.before = plan.before;
+              if (plan.phase) state.phase = plan.phase;
+              else state.parent = plan.parent;
+            } else {
+              notice = '채널 목록이 바뀌었습니다. 위치를 다시 확인해 주세요.';
+            }
+          }
+        }
         else {
           state.expected = tree.byId.get(state.target)?.name || '';
           state.expectedPhase = tree.byId.get(state.target)?.case_phase || '';
@@ -294,6 +395,11 @@
         if (canNotify(live, selected)) window.MessengerDelivery.preferences(false, selected);
         else void reload(false, '알림 설정을 변경할 채널을 다시 확인해 주세요.');
       }));
+      if (app.canPurge?.() && app.openDeleted) quick.append(button('삭제한 메시지', () => {
+        if (busy || !current() || !app.canPurge()) return;
+        const selected = layout().byId.get(room.id);
+        if (selected) app.openDeleted(selected);
+      }));
       if (quick.childElementCount) info.append(quick);
       fields.append(info);
     }
@@ -365,6 +471,16 @@
         confirmation.addEventListener('input', updateSave);
       }
       let validPosition = true, folderConsent = null;
+      function confirmConversion(destination) {
+        if (!destination || tree.isFolder(destination)) return;
+        const warning = element('label', 'navigation-admin-warning');
+        folderConsent = element('input');
+        folderConsent.name = 'confirmFolder'; folderConsent.type = 'checkbox';
+        folderConsent.addEventListener('change', updateSave);
+        warning.append(folderConsent, element('span', '',
+          '‘' + destination.name + '’을 폴더로 전환합니다. 기존 대화와 초안은 삭제되지 않지만 목록에서 열 수 없게 됩니다.'));
+        fields.append(warning);
+      }
       if (hierarchy) {
         const parentRows = tree.parents(moving ? room : null);
         const parentOptions = [['', '최상위'], ...parentRows.map(row =>
@@ -375,15 +491,6 @@
         if (!hasParent) parent.options[0].disabled = true;
         fields.append(field('상위 채널', parent));
         const destination = tree.byId.get(state.parent);
-        if (hasParent && destination && !tree.isFolder(destination)) {
-          const warning = element('label', 'navigation-admin-warning');
-          folderConsent = element('input');
-          folderConsent.name = 'confirmFolder'; folderConsent.type = 'checkbox';
-          folderConsent.addEventListener('change', updateSave);
-          warning.append(folderConsent, element('span', '',
-            '‘' + destination.name + '’을 폴더로 전환합니다. 기존 대화와 초안은 삭제되지 않지만 목록에서 열 수 없게 됩니다.'));
-          fields.append(warning);
-        }
         const peers = hasParent ? tree.siblings(state.parent, moving ? room : null) : [];
         const beforeOptions = [['', '맨 뒤'], ...peers.map(row => [row.id, row.name + ' 앞'])];
         const hasBefore = beforeOptions.some(([id]) => id === state.before);
@@ -391,6 +498,7 @@
         const before = select('before', beforeOptions, state.before);
         if (!hasBefore) before.options[0].disabled = true;
         fields.append(field('표시 순서', before));
+        if (hasParent) confirmConversion(destination);
         validPosition = hasParent && hasBefore;
         if (moving && validPosition && (room.nav_parent || '') === (destination?.nav_id || '')) {
           const siblings = tree.siblings(state.parent, null);
@@ -406,8 +514,18 @@
       if (movingMatter) {
         const phase = window.WorkspaceTree.phaseSelect(state.phase);
         fields.append(field('이동할 사건 목록',phase));
-        phase.addEventListener('change',() => { state.phase = phase.value; render('', 'casePhase'); });
+        phase.addEventListener('change',() => { state.phase = phase.value; state.before = ''; render('', 'casePhase'); });
         validPosition = state.phase !== state.expectedPhase;
+        if (app.canOrderCases?.()) {
+          const rows = casesIn(tree, state.phase);
+          const choices = [['', '맨 뒤'], ...rows.filter(row => row !== room).map(row => [row.id, row.name + ' 앞'])];
+          const before = select('before', choices, state.before);
+          before.addEventListener('change', () => { state.before = before.value; render('', 'before'); });
+          fields.append(field('표시 순서', before));
+          validPosition = choices.some(([id]) => id === state.before) &&
+            (validPosition || state.before !== nextId(rows,room));
+        }
+        confirmConversion(tree.byKey.get(phaseKeys[state.phase]));
       }
       if (creatingMatter) fields.append(element('p','field-note','사건 이름과 문의·진행·종결 중 어느 목록에 둘지 다음 화면에서 정합니다.'));
       if (inviting && validTarget) {
@@ -456,16 +574,20 @@
       bar.append(cancel, save); fields.append(error, bar); form.append(fields);
       modal.body.replaceChildren(form);
       (form.elements.namedItem(focusName || (moving ? 'parent' : 'name')) || mode).focus();
+      if (renaming && !focusName) form.elements.namedItem('name').select();
       async function submit(event) {
         event.preventDefault();
         if (busy || fields.hidden || save.disabled || composing || compositionEnter || !form.isConnected || !current()) return;
         if (deleting && (!confirmation || confirmation.value !== state.expected)) return;
         if (creatingMatter) { app.createCase(state.phase); return; }
         const live = layout(), liveRoom = live.byId.get(state.target);
+        const bucket = movingMatter && live.byKey.get(phaseKeys[state.phase]);
         if ((hierarchy && (!app.canManage() || !Number.isSafeInteger(state.version))) ||
             !permitted(live, state.mode, liveRoom) ||
             ((renaming || deleting) && liveRoom.name !== state.expected) ||
-            (movingMatter && liveRoom.case_phase !== state.expectedPhase) ||
+            (movingMatter && (liveRoom.case_phase !== state.expectedPhase ||
+              (bucket && !live.isFolder(bucket) && !folderConsent?.checked) ||
+              (state.before && (!app.canOrderCases?.() || !casesIn(live,state.phase).some(c => c.id === state.before))))) ||
             (hierarchy && ((state.parent && !live.parents(moving ? liveRoom : null).some(row => row.id === state.parent)) ||
               (state.parent && !live.isFolder(live.byId.get(state.parent)) && !folderConsent?.checked) ||
               (state.before && !live.siblings(state.parent, moving ? liveRoom : null).some(row => row.id === state.before))))) {
@@ -483,9 +605,8 @@
         if (renaming || deleting) {
           route = app.path('channel-info', { channel: state.target });
           payload = deleting ? {action:'delete',expectedName:state.expected} : {action:'rename',expectedName:state.expected,name};
-        } else if (movingMatter) {
-          route = app.path('channel-info', { channel: state.target });
-          payload = { action: 'phase', phase: state.phase, expectedPhase: state.expectedPhase };
+        } else if (moving) {
+          [route,payload] = moveRequest(liveRoom,state.phase,state.parent,state.before,state.version);
         } else if (inviting) {
           const approved = new Set(invitees(liveRoom).map(person => person.id));
           const members = [...selectedPeople];
@@ -498,7 +619,7 @@
           const draft = JSON.stringify([name, state.parent, state.before]);
           if (createAttempt?.draft !== draft) createAttempt = { draft, id: crypto.randomUUID() };
           Object.assign(payload, { name, requestId: createAttempt.id });
-        } else payload.channel = state.target;
+        }
         busy = true; error.textContent = '';
         for (const control of form.elements) control.disabled = true;
         try {
@@ -550,6 +671,7 @@
           return;
         }
         app.closeDialog(); app.notify(completed.note);
+          if (state.mode === 'move' && savedRoom) window.WorkspaceTree.reveal?.(savedRoom.id);
         if (completed.created && savedRoom && (!app.isChannel || app.isChannel(savedRoom))) app.openChannel(savedRoom);
       } catch (e) {
         if (current() && !app.authError(e)) message(completed.note + ' 채널 목록을 다시 불러와 주세요.', () => void finish());
@@ -557,5 +679,5 @@
     }
     void reload(true);
   }
-  window.MessengerNavigationAdmin = { init(hooks) { app = hooks; }, open };
+  window.MessengerNavigationAdmin = { init(hooks) { app = hooks; }, open, beginMove };
 })();

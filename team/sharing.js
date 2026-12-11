@@ -104,6 +104,8 @@
       if (current()) { app.closeDialog(); app.notify('메시지를 전달했습니다.'); }
     });
     const original = node('blockquote','sharing-origin');
+    original.dataset.sourceMessage=row.id;
+    original.dataset.sourceRoot=row.parent_id || row.id;
     original.append(node('strong','',row.author_name || '팀원'),node('p','',row.body || (row.attachments || []).map(f=>f.name).join(', ')));
     form.prepend(original,labelled('받을 대화',destination),labelled('덧붙일 메시지 (선택)',comment),
       node('p','search-status','원본 대화의 참여자만 전달된 본문과 첨부파일을 열 수 있습니다.'));
@@ -113,15 +115,14 @@
     if (!active || row.deleted_at || !row.forwarded) return;
     const source = row.forwarded, card = node('section','forward-preview');
     card.setAttribute('aria-label','전달된 원본 메시지');
-    const channel = source.available && app.getChannels().find(c=>c.id===source.channel_id);
-    if (!channel) {
-      card.append(node('span','search-status','원본 메시지를 볼 수 없습니다.'));
-    } else {
-      card.append(node('strong','',source.author_name || '팀원'));
-      if (source.body) card.append(node('p','',source.body + (source.truncated ? '…' : '')));
-      for (const name of source.files || []) card.append(node('span','forward-file',name));
-      card.append(button(channel.name+'에서 원본 열기',()=>app.openOriginal(source.channel_id,source.root_id,source.id),'forward-open'));
-    }
+    const channel = source.available && !source.deleted_at && app.getChannels().find(c=>c.id===source.channel_id);
+    if (!channel) return;
+    card.dataset.sourceMessage=source.id;
+    card.dataset.sourceRoot=source.root_id || source.parent_id || source.id;
+    card.append(node('strong','',source.author_name || '팀원'));
+    if (source.body) card.append(node('p','',source.body + (source.truncated ? '…' : '')));
+    for (const name of source.files || []) card.append(node('span','forward-file',name));
+    card.append(button(channel.name+'에서 원본 열기',()=>app.openOriginal(source.channel_id,source.root_id,source.id),'forward-open'));
     content.append(card);
   }
   window.MessengerSharing={init(hooks){app=hooks;},configure(value){active=value===true;},enabled:()=>active,groupDialog,forward,preview};

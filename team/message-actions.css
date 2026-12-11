@@ -81,3 +81,19 @@
 @media (prefers-color-scheme: dark) {
   .message-menu, .message-inline-editor { background-color: var(--surface-subtle); }
 }
+.deleted-messages { list-style:none; padding:0; margin:0; }
+.deleted-messages:empty, [data-deleted-channel] [role="status"]:empty { display:none; }
+.deleted-entry {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.55rem;
+  padding:.8rem 0; align-items:center; border-top:1px solid var(--line); font-size:.9rem;
+}
+.deleted-meta { display:grid; overflow-wrap:anywhere; }
+.deleted-meta .field-note { margin:.12rem 0 0; }
+.deleted-open {
+  min-height:2.65rem; padding:.4rem .65rem; color:var(--danger); font-weight:600;
+  background:var(--surface); border:1px solid var(--control-line); border-radius:.5rem;
+}
+.deleted-open:hover { background:var(--surface-subtle); }
+.deleted-confirm { grid-column:1 / -1; display:grid; gap:.6rem; }
+.deleted-confirm p { color:var(--danger); line-height:1.55; word-break:keep-all; margin:0; }
+.deleted-confirm button { min-height:2.65rem; }

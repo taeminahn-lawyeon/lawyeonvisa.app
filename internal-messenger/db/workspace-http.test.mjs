@@ -97,7 +97,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 33 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 35 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -120,6 +120,8 @@ test('private workspace requests on PostgreSQL', async t => {
     [18,"./matter-governance.test.sql","사건 기록 보존"],
     [19,"./reaction-library.test.sql","이모지 반응"],
     [20,"./personal-workspace.test.sql","개인 섹션과 북마크"],
+    [34,"./hidden-message-threads.test.sql","삭제한 메시지와 스레드 숨김 및 관리자 영구 삭제"],
+    [35,"./case-order.test.sql","관리자 사건 목록 순서 변경"],
     [33,"./relo-channel-membership.test.sql","업무·사건 채널 Relo 자동 참여 및 DM 분리"],
     [31,"./notification-preferences.test.sql","계정별 메시지 알림 및 미리보기"],
     [21,"./web-notifications.test.sql","개인 알림과 기기 등록"],
@@ -224,6 +226,8 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.equal(Boolean(workspace.capabilities.channelRename),schemaVersion >= 11);
     assert.equal(Boolean(workspace.capabilities.channelDelete),schemaVersion >= 11);
     assert.equal(workspace.capabilities.editableNavigation,schemaVersion >= 26);
+    assert.equal(workspace.capabilities.deletedMessages,schemaVersion >= 34);
+    assert.equal(workspace.capabilities.caseOrder,schemaVersion >= 35);
     assert.equal(workspace.capabilities.channelInvites,schemaVersion >= 27);
     if (schemaVersion < 26) await json(manager,'navigation',undefined,404);
     if (schemaVersion < 25) assert.deepEqual(workspace.capabilities.defaultChannelMembers,[]);
@@ -813,11 +817,72 @@ test('private workspace requests on PostgreSQL', async t => {
     const updated = (await json(manager,messages(direct))).messages[0];
     assert.equal(updated.body,'Updated attachment caption');
     await action(teammate,{action:'delete',revision:updated.revision});
-    const removed = (await json(manager,messages(direct))).messages[0];
-    assert.ok(removed.deleted_at);
-    assert.deepEqual(removed.attachments,[]);
+    const remaining = (await json(manager,messages(direct))).messages;
+    if (schemaVersion >= 34) {
+      assert.ok(!remaining.some(m=>m.id===message.id));
+      assert.ok((await json(manager,'message-list?view=deleted&channel='+direct)).items.some(m=>m.id===message.id));
+    } else {
+      assert.ok(remaining[0].deleted_at);
+      assert.deepEqual(remaining[0].attachments,[]);
+    }
     assert.equal((await request(manager,download(direct,message.attachments[0].id))).status,404);
     assert.equal((await json(manager,'message-list?view=saved')).messages.length,0);
+  });
+
+  await t.test('deleted threads leave no stub or accessible replies and only a joined administrator can purge',
+    {skip:schemaVersion < 34},async()=>{
+    const name='Thread cleanup QA';
+    const {id:room}=await json(manager,'channels',{kind:'case',name,members:[colleague.id]});
+    const route='message-action?channel='+room, bin='message-list?view=deleted&channel='+room;
+    const marker='threadremoved'+randomBytes(5).toString('hex');
+    const post=await json(teammate,messages(room),{body:marker,request_id:randomUUID()});
+    const reply=await json(manager,messages(room,post.id),{body:marker+' child',request_id:randomUUID(),attachments:[file]});
+    const thread=await json(manager,messages(room,post.id));
+    const fileId=thread.messages[0].attachments[0].id;
+    await json(manager,route,{messageId:reply.id,action:'save',active:true},200);
+    await json(manager,route,{messageId:post.id,action:'purge',revision:1},400);
+    await json(teammate,route,{messageId:post.id,action:'delete',revision:thread.root.revision},200);
+    assert.equal((await json(teammate,'channels')).capabilities.deletedMessages,false);
+    await json(teammate,bin,undefined,403);
+    await json(manager,bin+'&before_id='+post.id,undefined,400);
+    for(const who of [manager,teammate]){
+      assert.equal((await json(who,messages(room))).messages.length,0);
+      await json(who,messages(room,post.id),undefined,404);
+      assert.equal((await request(who,download(room,fileId))).status,404);
+      assert.equal((await json(who,'search?q='+marker)).messages.length,0);
+      assert.ok(!(await json(who,'message-list?view=saved')).messages.some(m=>m.id===reply.id));
+      assert.equal((await rosterRoom(who,room)).unread,0);
+    }
+    const deleted=await json(manager,bin);
+    assert.equal(deleted.items.length,1);
+    const item=deleted.items[0];
+    assert.equal(item.id,post.id);
+    assert.equal(item.replies,1);assert.equal(item.files,1);
+    assert.ok(!JSON.stringify(deleted).includes(marker));
+    const purge={action:'purge',messageId:post.id,revision:item.revision};
+    await json(teammate,route,purge,403);
+    await json(manager,route,{...purge,revision:purge.revision+1},409);
+    await json(manager,route,purge,200);
+    assert.equal((await json(manager,bin)).items.length,0);
+    await json(manager,route,purge,404);
+    await deleteRoom(manager,room,name);
+  });
+
+  await t.test('admin can position matters and change phase without opening a conversation',
+    {skip:schemaVersion < 35},async()=>{
+    const create=async name=>(await json(manager,'channels',{kind:'case',name,members:[colleague.id],casePhase:'active'})).id;
+    const a=await create('Sort alpha'), b=await create('Sort beta');
+    const version=(await json(manager,'navigation')).version;
+    const params={action:'move_case',channel:b,phase:'active',expectedPhase:'active',before:a,version};
+    await json(teammate,'navigation',params,403);
+    await json(manager,'navigation',{...params,phase:'other'},400);
+    const result=await json(manager,'navigation',params,200);
+    assert.equal(result.id,b);
+    assert.ok((await rosterRoom(teammate,b)).case_order<(await rosterRoom(teammate,a)).case_order);
+    await json(manager,'navigation',params,409);
+    await json(manager,'navigation',{...params,version:result.version,phase:'closed',before:null},200);
+    assert.equal((await rosterRoom(manager,b)).case_phase,'closed');
+    await deleteRoom(manager,a,'Sort alpha');await deleteRoom(manager,b,'Sort beta');
   });
 
   await t.test('cloud author has an independent identity in member channels', async () => {

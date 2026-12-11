@@ -82,6 +82,8 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
           to_regprocedure('lawyeon_messenger.post_delegated_relo_reply(uuid,uuid,text,uuid,boolean,text[],bytea[])'), 'EXECUTE'), false) as relo_replies,
         coalesce(has_function_privilege(current_user,
           to_regprocedure('lawyeon_messenger.change_message(uuid,uuid,text,text,integer,boolean)'), 'EXECUTE'), false) as message_actions,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.purge_deleted_message(uuid,uuid,integer)'),'EXECUTE'),false) as deleted_messages,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.move_case_channel(uuid,text,text,uuid,bigint)'),'EXECUTE'),false) as case_order,
         coalesce(has_function_privilege(current_user,
           to_regprocedure('lawyeon_messenger.save_draft(uuid,uuid,text,bigint)'), 'EXECUTE'), false) as private_drafts,
         coalesce(has_function_privilege(current_user,
