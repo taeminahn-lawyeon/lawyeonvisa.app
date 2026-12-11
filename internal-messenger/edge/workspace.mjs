@@ -71,14 +71,14 @@ async function channelList(client, staff, sessionMarker) {
     : [];
   return {
     staff: {id: staff.id, name: staff.display_name, canPostAsRelo: channels.some(room => room.can_reply_as_relo), canManageStaff: staff.can_manage_staff, sessionMarker},
-    channels: await decorateChannels(client, channels, staff.message_actions),
+    channels: await decorateChannels(client, channels, staff.message_actions, staff.notification_preferences),
     directory: directory.rows,
     capabilities: { attachments: fileLimits, messageActions: staff.message_actions === true, conversationFiles: true,
       privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true,
       channelRename: manageChannels, channelDelete: manageChannels,
       channelNavigation: staff.channel_navigation === true, defaultChannelMembers: automaticMembers,
       editableNavigation: staff.editable_navigation === true, channelInvites: staff.channel_invites === true,
-      delivery:staff.delivery, sharing:staff.sharing, channelLifecycle:staff.channel_lifecycle,
+      notificationPreferences:staff.notification_preferences, delivery:staff.delivery, sharing:staff.sharing, channelLifecycle:staff.channel_lifecycle,
       workItems:staff.work_items, workflows:staff.workflows, governance:staff.governance,
       teamDirectory:staff.team_directory, pushNotifications:staff.push_notifications, personalWorkspace:staff.personal_workspace, advancedSearch:staff.advanced_search, reactionLibrary:await getReactionLibrary(client) }
   };
@@ -376,7 +376,7 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   if (route === 'conversation-files' && method === 'GET') return listConversationFiles(client, channel, url.searchParams, staff.message_actions);
   if (route === 'file' && method === 'GET') return downloadFile(client, channel, id(url.searchParams.get('id')), staff.message_actions);
   if (route === 'channel-info' && method === 'POST') return updateCase(client, staff, channel, payload);
-  if (route === 'reaction' || route === 'read') return handleActivity(client, {method, route, channel, payload, messageActions: staff.message_actions});
+  if (route === 'reaction' || route === 'read') return handleActivity(client, {method, route, channel, payload, replyReads:staff.notification_preferences, messageActions: staff.message_actions});
   if (route !== 'messages') throw invalid(405);
   const parent = url.searchParams.has('parent') ? id(url.searchParams.get('parent')) : null;
   if (method === 'GET') return messagePage(client, staff, url, channel, parent);

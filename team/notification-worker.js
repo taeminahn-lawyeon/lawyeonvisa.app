@@ -1,10 +1,18 @@
 'use strict';
-// No fetch event handler or cache. Messages, attachments and credentials stay outside this worker.
+// No fetch interception or cache. Adopt notification-only updates even with a tab open.
+self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
+function previewText(value,limit) {
+  if(typeof value!=='string')return '';
+  const line=value.replace(/[\p{Bidi_Control}\u200B\uFEFF]/gu,'').replace(/[\p{Cc}\s]+/gu,' ').trim();
+  return Array.from(line).slice(0,limit).join('');
+}
 self.addEventListener('push', event => {
   let value;try{value=event.data?.json();}catch{return;}
   if(value?.type!=='notification')return;
-  event.waitUntil(self.registration.showNotification('로연 ERP',{
-    body:'로연 ERP에서 새 알림을 확인해 주세요.',icon:'/favicon.png',tag:'lawyeon-team-notifications'
+  const sender=previewText(value.preview?.sender,80), body=previewText(value.preview?.body,140);
+  const show=Boolean(sender && body);
+  event.waitUntil(self.registration.showNotification(show?'로연 ERP · '+sender:'로연 ERP',{
+    body:show?body:'로연 ERP에서 새 알림을 확인해 주세요.',icon:'/favicon.png',tag:'lawyeon-team-notifications'
   }));
 });
 self.addEventListener('notificationclick',event=>{

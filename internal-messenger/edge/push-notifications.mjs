@@ -50,8 +50,19 @@ async function signingKey(record,pool) {
     await wrappingKey(pool),wrapped.subarray(12));
   return subtle.importKey('jwk',JSON.parse(Buffer.from(raw).toString('utf8')),{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
 }
+function previewText(value,limit) {
+  if(typeof value!=='string') return '';
+  const line=value.replace(/[\p{Bidi_Control}\u200B\uFEFF]/gu,'').replace(/[\p{Cc}\s]+/gu,' ').trim();
+  return Array.from(line).slice(0,limit).join('');
+}
+function notificationPayload(job) {
+  // Only the leased, preference-filtered fields may enter a provider payload.
+  const sender=previewText(job.preview_sender,80),body=previewText(job.preview_body,140);
+  if(!sender||!body)return {type:'notification'};
+  return {type:'notification',preview:{sender,body}};
+}
 // RFC 8291 ECDH, auth-secret HKDF, and RFC 8188 single final aes128gcm record.
-async function envelope(point,auth) {
+async function envelope(point,auth,payload) {
   const subscriber=decode(point);
   const receiver=await subtle.importKey('raw',subscriber,{name:'ECDH',namedCurve:'P-256'},false,[]);
   const pair=await subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
@@ -62,7 +73,7 @@ async function envelope(point,auth) {
   const contentKey=await derive(ikm,salt,text('Content-Encoding: aes128gcm\0'),16);
   const nonce=await derive(ikm,salt,text('Content-Encoding: nonce\0'),12);
   const aes=await subtle.importKey('raw',contentKey,'AES-GCM',false,['encrypt']);
-  const ciphertext=await subtle.encrypt({name:'AES-GCM',iv:nonce},aes,join(text('{"type":"notification"}'),[2]));
+  const ciphertext=await subtle.encrypt({name:'AES-GCM',iv:nonce},aes,join(text(JSON.stringify(payload)),[2]));
   return join(salt,[0,0,16,0,65],ephemeral,ciphertext);
 }
 async function sendWebPush(job,key,pub,send) {
@@ -75,7 +86,7 @@ async function sendWebPush(job,key,pub,send) {
   const signature=b64(await subtle.sign({name:'ECDSA',hash:'SHA-256'},key,text(input)));
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5500);
   try {
-    const res=await send(endpoint,{method:'POST',body:await envelope(job.p256dh,job.auth),redirect:'error',
+    const res=await send(endpoint,{method:'POST',body:await envelope(job.p256dh,job.auth,notificationPayload(job)),redirect:'error',
       credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,
       headers:{Authorization:'vapid t='+input+'.'+signature+', k='+pub,TTL:'300',Urgency:'normal',
         'Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream'}});
@@ -113,15 +124,27 @@ export async function pushRequest(client,staff,{method,url,payload}) {
     if(view==='count')return {unread};
     const before=url.searchParams.get('before'),beforeId=url.searchParams.get('id');
     if((before||beforeId)&&(!id.test(beforeId)||!before||!Number.isFinite(Date.parse(before))))throw bad();
+    const configurable=staff.notification_preferences===true;
+    const previewColumns=configurable ? `
+      case when n.reminder_id is null and coalesce(p.show_preview,true)
+        then ${schema}.visible_author(n.channel_id,n.message_id) end as sender,
+      case when n.reminder_id is not null then coalesce(nullif(q.body,''),nullif(m.body,''),'메시지')
+        when not coalesce(p.show_preview,true) then '새 메시지가 있습니다.'
+        when m.attachment_only then '첨부파일'
+        else coalesce(nullif(m.body,''),'메시지') end as label`
+      : "coalesce(nullif(q.body,''),nullif(m.body,''),'메시지') as label";
     const {rows}=await client.query(`select n.id,n.channel_id,n.message_id,m.parent_id,n.read_at,
-      n.reminder_id is not null as reminder,coalesce(nullif(q.body,''),nullif(m.body,''),'메시지') as label,
+      n.reminder_id is not null as reminder, ${previewColumns},
       to_char(n.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at
       from ${schema}.notification_inbox n left join ${schema}.messages m on m.id=n.message_id and m.channel_id=n.channel_id
       left join ${schema}.delivery_queue q on q.id=n.reminder_id
+      ${configurable ? `left join ${schema}.delivery_preferences p on p.staff_id=n.staff_id` : ''}
       where ($1::timestamptz is null or (n.created_at,n.id)<($1,$2::uuid))
       order by n.created_at desc,n.id desc limit 41`,[before||null,beforeId||null]);
     const more=rows.length>40;if(more)rows.pop();
-    return {unread,items:rows.map(row=>({...row,label:row.label.slice(0,240)})),next:more?{before:rows.at(-1).created_at,id:rows.at(-1).id}:null};
+    const items=rows.map(row=>({...row,label:previewText(row.label,240)||'메시지',
+      ...(configurable ? {sender:previewText(row.sender,80)||null} : {})}));
+    return {unread,items,next:more?{before:rows.at(-1).created_at,id:rows.at(-1).id}:null};
   }
   if(method!=='POST')throw bad(405);
   if(payload?.action==='read') {

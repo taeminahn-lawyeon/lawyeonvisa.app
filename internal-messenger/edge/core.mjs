@@ -85,6 +85,7 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
           to_regprocedure('lawyeon_messenger.save_draft(uuid,uuid,text,bigint)'), 'EXECUTE'), false) as private_drafts,
         coalesce(has_function_privilege(current_user,
           to_regprocedure('lawyeon_messenger.delete_channel_task(uuid,uuid,bigint)'), 'EXECUTE'), false) as channel_work,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.notification_settings(text,boolean)'),'EXECUTE'),false) as notification_preferences,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.delivery_settings(uuid,text,timestamptz,boolean)'),'EXECUTE'),false) as delivery,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.forward_message(uuid,uuid,uuid,text,uuid)'),'EXECUTE'),false) as sharing,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.change_channel_lifecycle(uuid,text,uuid,bigint)'),'EXECUTE'),false) as channel_lifecycle,

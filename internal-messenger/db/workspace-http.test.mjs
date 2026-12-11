@@ -81,7 +81,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 30 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 31 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -104,6 +104,7 @@ test('private workspace requests on PostgreSQL', async t => {
     [18,"./matter-governance.test.sql","사건 기록 보존"],
     [19,"./reaction-library.test.sql","이모지 반응"],
     [20,"./personal-workspace.test.sql","개인 섹션과 북마크"],
+    [31,"./notification-preferences.test.sql","계정별 메시지 알림 및 미리보기"],
     [21,"./web-notifications.test.sql","개인 알림과 기기 등록"],
     [22,"./advanced-search.test.sql","권한을 적용한 첨부 검색"],
     [23,schemaVersion >= 30 ? "./admin-team-profiles.test.sql" : "./team-directory.test.sql","팀 디렉터리와 상태"],
@@ -208,6 +209,35 @@ test('private workspace requests on PostgreSQL', async t => {
     const partnerRoom = await json(teammate,'channels',{kind:'direct',members:[workspace.staff.id]});
     assert.equal(partnerRoom.id,direct);
     assert.ok((await json(outsider,'channels')).channels.every(c => c.id !== privateCase && c.id !== direct));
+  });
+
+  await t.test('per-user previews and independent thread receipts',{skip:schemaVersion<31},async()=>{
+    const room=(await json(manager,'channels',{kind:'case',name:'Notification QA',members:[colleague.id]})).id;
+    const set=(mode,preview)=>({action:'preferences',alert_mode:mode,show_preview:preview});
+    const settings=()=>json(teammate,'delivery?view=settings');
+    assert.equal((await settings()).show_preview,true);
+    await json(teammate,'delivery',{...set('mute',false),staff_id:operator.id},400);
+    await json(teammate,'delivery',set('mentions','false'),400);
+    await json(teammate,'delivery',set('all',false));
+    assert.equal((await settings()).alert_mode,'all');
+    assert.equal((await json(manager,'delivery?view=settings')).show_preview,true);
+    const feed=since=>json(teammate,'delivery?view=feed'+(since?'&since='+encodeURIComponent(since):''));
+    const start=(await feed()).cursor;
+    const root=await json(manager,messages(room),{request_id:randomUUID(),body:'Preview fixture'});
+    const reply=await json(manager,messages(room,root.id),{request_id:randomUUID(),body:'Reply fixture'});
+    const hidden=(await feed(start)).messages.find(m=>m.id===root.id);
+    assert.equal(hidden.sender,null);assert.equal(hidden.label,null);
+    assert.equal((await rosterRoom(teammate,room)).unread,2);
+    assert.equal((await rosterRoom(manager,room)).unread,0);
+    await json(teammate,'read?channel='+room,{messageId:root.id});
+    const pending=await rosterRoom(teammate,room);
+    assert.equal(pending.unread,1);assert.equal(pending.unread_root,root.id);assert.equal(pending.unread_reply,reply.id);
+    await json(teammate,'read?channel='+room,{messageId:reply.id,parentId:root.id});
+    assert.equal((await rosterRoom(teammate,room)).unread,0);
+    await json(teammate,'delivery',set('default',true));
+    const shown=(await json(teammate,'push-notifications?view=inbox')).items.find(m=>m.message_id===root.id);
+    assert.equal(shown.label,'Preview fixture');assert.ok(shown.sender);
+    await deleteRoom(manager,room,'Notification QA');
   });
 
   await t.test('device sessions outlive Google proof and sign-out revokes just one device',{skip:schemaVersion < 29},async () => {

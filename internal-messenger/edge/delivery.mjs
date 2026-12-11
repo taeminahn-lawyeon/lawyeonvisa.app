@@ -8,8 +8,11 @@ function time(value) {
       !Number.isFinite(Date.parse(value))) throw bad();
   return value;
 }
-async function settings(client) {
-  const {rows} = await client.query(`select coalesce(p.desktop,false) as desktop,p.dnd_until,
+async function settings(client,staff) {
+  const options=staff.notification_preferences
+    ? "coalesce(p.alert_mode,'default') as alert_mode,coalesce(p.show_preview,true) as show_preview,"
+    : '';
+  const {rows} = await client.query(`select ${options} coalesce(p.desktop,false) as desktop,p.dnd_until,
     false as scheduled, clock_timestamp() as now
     from (select ${schema}.actor() as id) a left join ${schema}.delivery_preferences p on p.staff_id=a.id`);
   return rows[0];
@@ -24,7 +27,7 @@ async function list(client, params) {
   return {items:rows.slice(0,50),next:rows.length>50?offset+50:null};
 }
 async function feed(client,staff,params) {
-  const prefs=await settings(client);
+  const prefs=await settings(client,staff);
   const since=params.get('since');
   const {rows:reminders}=await client.query(`select q.id,q.revision,q.channel_id,q.message_id,m.parent_id as target_parent
     from ${schema}.delivery_queue q left join ${schema}.messages m on m.id=q.message_id and m.channel_id=q.channel_id
@@ -32,6 +35,26 @@ async function feed(client,staff,params) {
     order by q.due_at desc limit 100`,[prefs.now]);
   if (!since || (prefs.dnd_until && new Date(prefs.dnd_until)>new Date(prefs.now))) {
     return {prefs,reminders:since?[]:reminders,messages:[],cursor:prefs.now,cursorId:emptyId,more:false};
+  }
+  // Use the authenticated inbox as the source of newly delivered events.
+  // It already applies the recipient's exact mention, DM and channel rules.
+  if (staff.notification_preferences) {
+    const {rows}=await client.query(`
+      select n.id as event_id,m.id,m.channel_id,m.parent_id,
+        to_char(n.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor,
+        case when $4 then ${schema}.visible_author(m.channel_id,m.id) end as sender,
+        case when $4 then case when m.attachment_only then '첨부파일' else left(m.body,140) end end as label
+      from ${schema}.notification_inbox n
+      join ${schema}.messages m on m.channel_id=n.channel_id and m.id=n.message_id
+      where n.reminder_id is null and n.read_at is null and m.deleted_at is null
+        and (n.created_at,n.id)>($1::timestamptz,$2::uuid) and n.created_at<=$3
+      order by n.created_at,n.id limit 101`,
+      [time(since),id(params.get('cursor_id')||emptyId),prefs.now,prefs.show_preview]);
+    const more=rows.length>100;
+    if (more) rows.pop();
+    const end=rows.at(-1);
+    return {prefs,reminders,messages:rows.map(({cursor,event_id,...item})=>item),
+      cursor:more?end.cursor:prefs.now,cursorId:more?end.event_id:emptyId,more};
   }
   const {rows}=await client.query(`select m.id,m.channel_id,m.parent_id,
     to_char(m.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor,
@@ -59,7 +82,7 @@ export async function deliveryRequest(client, staff, {method,url,payload}) {
   if(method==='GET') {
     if(params.get('view')==='feed') return feed(client,staff,params);
     if(params.get('view')==='settings') {
-      const prefs=await settings(client), channel=params.get('channel');
+      const prefs=await settings(client,staff), channel=params.get('channel');
       const result=channel?await client.query(`select mode from ${schema}.channel_alerts where channel_id=$1`,[id(channel)]):{rows:[]};
       return {...prefs,mode:result.rows[0]?.mode||'default'};
     }
@@ -74,6 +97,13 @@ export async function deliveryRequest(client, staff, {method,url,payload}) {
     case 'cancel': {
       if (!Number.isSafeInteger(payload.revision) || payload.revision < 1) throw bad();
       await client.query(`select ${schema}.change_delivery($1,$2,'cancel',null,null)`, [id(payload.id),payload.revision]);
+      return {ok:true};
+    }
+    case 'preferences': {
+      if (!staff.notification_preferences) throw bad(404);
+      if (Object.keys(payload).some(k=>!['action','alert_mode','show_preview'].includes(k)) ||
+          !['default','all','mentions','mute'].includes(payload.alert_mode) || typeof payload.show_preview!=='boolean') throw bad();
+      await client.query(`select ${schema}.notification_settings($1,$2)`,[payload.alert_mode,payload.show_preview]);
       return {ok:true};
     }
     case 'settings': {

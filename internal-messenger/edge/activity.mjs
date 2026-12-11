@@ -41,8 +41,27 @@ export async function decorateMessages(client, messages) {
   return messages.map(message => ({ ...message, reactions: byMessage.get(message.id) ?? [] }));
 }
 
-export async function decorateChannels(client, channels, messageActions) {
+export async function decorateChannels(client, channels, messageActions, replyReads=false) {
   if (!channels.length) return channels;
+  if (replyReads) {
+    // Notification choices never mark a conversation read. Count roots and
+    // replies independently and keep an exact destination for older threads.
+    const {rows}=await client.query(`
+      select m.channel_id, count(*)::int as unread,
+        count(m.parent_id)::int as unread_replies,
+        (array_agg(m.id order by m.created_at,m.id) filter(where m.parent_id is null))[1] as first_unread_id,
+        (array_agg(m.parent_id order by m.created_at,m.id) filter(where m.parent_id is not null))[1] as unread_root,
+        (array_agg(m.id order by m.created_at,m.id) filter(where m.parent_id is not null))[1] as unread_reply
+      from lawyeon_messenger.messages m
+      left join lawyeon_messenger.channel_reads cr on cr.channel_id=m.channel_id and cr.staff_id=(select lawyeon_messenger.actor())
+      left join lawyeon_messenger.reply_reads tr on tr.channel_id=m.channel_id and tr.root_id=m.parent_id and tr.staff_id=(select lawyeon_messenger.actor())
+      where m.channel_id=any($1::uuid[]) and m.deleted_at is null and m.actor_id<>(select lawyeon_messenger.actor())
+        and case when m.parent_id is null then cr.read_at is null or (m.created_at,m.id)>(cr.read_at,cr.read_id)
+          else tr.read_at is null or (m.created_at,m.id)>(tr.read_at,tr.read_id) end
+      group by m.channel_id`,[channels.map(c=>c.id)]);
+    const counts=new Map(rows.map(({channel_id,...data})=>[channel_id,data]));
+    return channels.map(c=>({...c,...(counts.get(c.id) || {unread:0,unread_replies:0})}));
+  }
   const { rows } = await client.query(`
     select m.channel_id, count(*)::int as unread
       from lawyeon_messenger.messages m
@@ -56,11 +75,16 @@ export async function decorateChannels(client, channels, messageActions) {
   return channels.map(channel => ({ ...channel, unread: unread.get(channel.id) ?? 0 }));
 }
 
-export async function handleActivity(client, { route, method, channel, payload, messageActions }) {
+export async function handleActivity(client, { route, method, channel, payload, messageActions, replyReads }) {
   if (method !== 'POST') throw rejected(405);
   if (!uuid.test(channel) || !uuid.test(payload?.messageId)) throw rejected(400);
   const id = payload.messageId;
   if (route === 'read') {
+    if (payload.parentId != null) {
+      if (!replyReads || !uuid.test(payload.parentId)) throw rejected(400);
+      await client.query('select lawyeon_messenger.mark_replies_read($1,$2,$3)', [channel,payload.parentId,id]);
+      return {ok:true};
+    }
     const target = await client.query(`
       select created_at from lawyeon_messenger.messages
        where channel_id = $1 and id = $2 and parent_id is null`, [channel, id]);
