@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { spawnSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const IGNORE_DIRS = ['node_modules', '.git', 'dist', 'build', '.temp'];
@@ -39,15 +40,17 @@ function validateJSFile(filePath) {
     const relPath = path.relative(ROOT, filePath);
     try {
         const code = fs.readFileSync(filePath, 'utf-8');
-        // ES 모듈 (import/export) 파일은 sourceType 감지하여 처리
-        const hasESM = /\b(import\s+|export\s+)/.test(code);
+        // 모듈은 import.meta와 압축된 export 구문까지 원문 그대로 검사한다.
+        const hasESM = /\b(?:import\.meta\b|(?:import|export)\s+|export\{)/.test(code);
         if (hasESM) {
-            // import/export를 제거한 후 나머지 구문만 검증
-            const stripped = code
-                .replace(/^\s*export\s+\{[^}]*\};?\s*$/gm, '')
-                .replace(/^\s*export\s+(default\s+)?/gm, '')
-                .replace(/^\s*import\s+.*$/gm, '');
-            new vm.Script(stripped, { filename: relPath });
+            const check = spawnSync(process.execPath, ['--check', '--input-type=module'], {
+                input: code, encoding: 'utf8'
+            });
+            if (check.status !== 0) {
+                const line = check.stderr?.match(/\[stdin\]:(\d+)/)?.[1];
+                const message = check.stderr?.match(/SyntaxError: (.+)/)?.[1] || check.error?.message || '모듈 구문 검사 실패';
+                log('ERROR', relPath, line, message);
+            }
         } else {
             new vm.Script(code, { filename: relPath });
         }
