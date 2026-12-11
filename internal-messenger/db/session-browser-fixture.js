@@ -111,10 +111,13 @@
     byId('qa-google').click();
     await signedIn();
   }
-  function mobileBrand(selector) {
-    const name = document.querySelector(selector + ' .erp-name');
-    const title = name.querySelector('b'), subtitle = name.querySelector('span');
-    check(title.textContent === 'ERP' && subtitle.textContent === 'IMMIGRATION LAW CENTER', 'Wrong identity in ' + selector);
+  function mobileBrand(selector, launch = false) {
+    const name = document.querySelector(selector + (launch ? ' .erp-name' : ' .workspace-name'));
+    const title = name.querySelector(launch ? 'b' : 'strong'), subtitle = name.querySelector('span');
+    check(title.textContent === (launch ? 'ERP' : '로연 ERP') &&
+      subtitle.textContent === (launch ? 'IMMIGRATION LAW CENTER' : '출입국이민법센터'), 'Wrong identity in ' + selector);
+    check(document.body.innerText.includes('IMMIGRATION LAW CENTER') === launch, 'Unexpected launch branding in ' + selector);
+    check(title.getBoundingClientRect().bottom <= subtitle.getBoundingClientRect().top, 'Identity is not stacked in ' + selector);
     for (const label of [title, subtitle]) {
       const box = label.getBoundingClientRect();
       check(box.width && box.height && box.left >= 0 && box.right <= innerWidth &&
@@ -200,7 +203,7 @@
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         check(!byId('boot').hidden && byId('workspace').hidden && byId('login').hidden,
           'A different screen appeared during session restore');
-        mobileBrand('.entry-brand');
+        mobileBrand('.entry-brand', true);
         const theme = document.querySelector('meta[name="theme-color"]');
         check(theme.media === '(display-mode: standalone)' && theme.content === '#000000',
           'Wrong installed launch theme');
