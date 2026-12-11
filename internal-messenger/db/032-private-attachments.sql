@@ -160,6 +160,8 @@ revoke all on function lawyeon_messenger.prepare_attachment(),lawyeon_messenger.
   lawyeon_messenger.attachment_tick(integer),lawyeon_messenger.take_attachment(text),
   lawyeon_messenger.finish_attachment(uuid,uuid),lawyeon_messenger.storage_usage()
   from public,anon,authenticated,service_role,lawyeon_messenger_runtime,lawyeon_messenger_edge;
+-- The hosted Edge login is NOINHERIT. Worker calls do not assume the staff runtime role.
+grant usage on schema lawyeon_messenger to lawyeon_messenger_edge;
 grant execute on function lawyeon_messenger.take_attachment(text),lawyeon_messenger.finish_attachment(uuid,uuid)
   to lawyeon_messenger_edge;
 grant execute on function lawyeon_messenger.storage_usage() to lawyeon_messenger_runtime;

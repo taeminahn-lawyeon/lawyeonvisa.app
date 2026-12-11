@@ -56,7 +56,8 @@ async function prepareDatabase(admin) {
     create role lawyeon_messenger_edge login password 'local-runtime-only';`);
   if (schemaVersion >= 32) {
     // Only the metadata that the disposable database would receive from the Storage service.
-    await admin.query(`create schema storage;
+    await admin.query(`alter role lawyeon_messenger_edge noinherit;
+      create schema storage;
       create table storage.buckets(id text primary key, public boolean, file_size_limit bigint);
       create table storage.objects(bucket_id text, name text, metadata jsonb, primary key(bucket_id,name));
       insert into storage.buckets values ('erp-attachments',false,10485760), ('other',false,null);
