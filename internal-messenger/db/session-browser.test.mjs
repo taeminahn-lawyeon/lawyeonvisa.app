@@ -50,6 +50,7 @@ test('a real Chrome profile retains only authorized messenger sessions across re
   const fixtureSource = await readFile(fixture, 'utf8');
   const previewFixture = await readFile(new URL('./file-preview-browser-fixture.js', import.meta.url), 'utf8');
   const feedFixture = await readFile(new URL('./thread-feed-browser-fixture.js', import.meta.url), 'utf8');
+  const inboxFixture = await readFile(new URL('./inbox-browser-fixture.js', import.meta.url), 'utf8');
   let scenario, finish;
   const server = createServer(async (req, res) => {
     try {
@@ -73,7 +74,7 @@ test('a real Chrome profile retains only authorized messenger sessions across re
       if (pathname === '/fixture.js') {
         res.writeHead(200, {'Content-Type':'text/javascript', 'Cache-Control':'no-store'});
         const attachments = scenario === 'attachments' ? 'window.qaSamples = ' + JSON.stringify(previewSamples()) + ';\n' + previewFixture + '\n' : '';
-        const threads = scenario === 'threads' ? feedFixture + '\n' : '';
+        const threads = scenario === 'threads' ? feedFixture + '\n' : scenario === 'inbox' ? inboxFixture + '\n' : '';
         res.end('window.qaScenario = ' + JSON.stringify(scenario) + ';\n' + attachments + threads + fixtureSource);
         return;
       }
@@ -104,6 +105,7 @@ test('a real Chrome profile retains only authorized messenger sessions across re
   try {
     await t.test('attachments show thumbnails, preview in the workspace and download only when chosen', () => launch('files','attachments'));
     await t.test('thread feed, replies, reactions and the active case folder work together', () => launch('feed','threads'));
+    await t.test('personal lists use the workspace and team profiles require administrator access', () => launch('personal','inbox'));
     await t.test('same-tab reload, full browser restart and protected channel/thread', async () => {
       await launch('continuity', 'sign-in');
       await launch('continuity', 'cold-restore');

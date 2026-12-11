@@ -8,12 +8,25 @@
   const date = new Intl.DateTimeFormat('ko-KR', {timeZone:'Asia/Seoul', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
   const entries = new Map(), pending = new Set();
   let app, observer, life, selected = null, lastFetch = 0, busy = false;
-  let inbox = [], followed = [], next = null;
+  let inbox = [], followed = [], next = null, mode = 'threads';
+  const navigation = Object.freeze({'inbox-threads':'threads', 'inbox-mentions':'mentions', 'saved-open':'saved', 'drafts-open':'drafts'});
+  const nav = () => $(Object.keys(navigation).find(id => navigation[id] === mode));
+  const title = () => nav().textContent.trim();
+  const empty = () => ({threads:'참여하거나 팔로우한 스레드가 없습니다.', mentions:'아직 받은 멘션이 없습니다.',
+    saved:'저장한 메시지가 없습니다.', drafts:'저장된 초안이 없습니다.'})[mode];
+  // Several individual replies can match a single conversation.
+  const keyOf = row => mode === 'threads' ? row.root_id || row.id : row.id;
+
+  function timestamp(value, fallback) {
+    // Preserve the original timestamp and its precision in pagination cursors.
+    const iso = String(value || '').replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00');
+    return Number.isFinite(Date.parse(iso)) ? iso : fallback;
+  }
 
   function init(hooks) {
     app = hooks;
     reload.addEventListener('click', () => refresh(true));
-    more.addEventListener('click', () => refresh(true, true));
+    more.addEventListener('click', () => { if (mode !== 'drafts') void refresh(true, true); });
     observer = new IntersectionObserver(changes => {
       for (const change of changes) {
         const item = entries.get(change.target.dataset.root);
@@ -25,16 +38,23 @@
     }, {root:list.parentElement, rootMargin:'160px 0px'});
   }
 
-  function show(root) {
+  function show(root, view = mode, target = null) {
+    if (mode !== view) hide();
+    mode = view;
     const first = pane.hidden;
     const previous = entries.get(selected);
-    selected = root;
+    selected = mode === 'threads' ? root : (target || root);
     pane.hidden = false;
     $('channel-pane').hidden = true;
-    $('inbox-threads').setAttribute('aria-current','page');
+    nav().setAttribute('aria-current','page');
     previous?.node.removeAttribute('aria-current');
-    entries.get(root)?.node.setAttribute('aria-current','true');
+    entries.get(selected)?.node.setAttribute('aria-current','true');
     if (first) {
+      $('thread-feed-title').textContent = title();
+      list.parentElement.setAttribute('aria-label', title() + ' 목록');
+      reload.title = title() + ' 새로고침';
+      reload.setAttribute('aria-label',reload.title);
+      more.textContent = title() + ' 더 보기';
       life = new AbortController();
       list.parentElement.scrollTop = 0;
       void refresh(true);
@@ -53,7 +73,8 @@
     status.textContent = '';
     more.hidden = pane.hidden = true;
     $('channel-pane').hidden = false;
-    $('inbox-threads').removeAttribute('aria-current');
+    more.disabled = reload.disabled = false;
+    nav().removeAttribute('aria-current');
   }
 
   function unavailable(row) {
@@ -66,13 +87,14 @@
     for (const row of item.rows) unavailable(row);
     item.node.remove();
     entries.delete(item.key);
+    if (!list.childElementCount) status.textContent = empty();
   }
   function discard(channel) {
     if (pane.hidden) return;
     inbox = inbox.filter(row => row.channel_id !== channel);
     followed = followed.filter(row => row.channel_id !== channel);
     for (const item of entries.values()) if (item.channel === channel) remove(item);
-    if (!list.childElementCount) status.textContent = '표시할 스레드가 없습니다.';
+    if (!list.childElementCount) status.textContent = empty();
   }
   function checkAccess(filesChanged) {
     for (const item of entries.values()) {
@@ -91,7 +113,7 @@
 
   function create(row) {
     const {el, button} = app;
-    const key = row.root_id || row.id, channel = row.channel_id;
+    const key = keyOf(row), channel = row.channel_id, root = row.root_id || row.parent_id || row.id;
     const node = el('section','thread-entry');
     node.dataset.root = key;
     const head = el('div','thread-entry-head');
@@ -106,13 +128,31 @@
     const count = button('', 'thread-entry-count', () => visit('detail'));
     foot.append(count, open);
     node.append(head, body, foot);
-    const item = {key, channel, node, link, badge, time, open, count, body, rows:[], loaded:false, visible:false};
+    const item = {key, root, channel, node, link, badge, time, open, count, body, rows:[], loaded:false, visible:false};
     entries.set(key, item);
+    if (mode === 'saved') {
+      const unsave = button('저장 취소', 'thread-entry-unsave', async () => {
+        if (unsave.disabled || entries.get(key) !== item) return;
+        unsave.disabled = true;
+        try {
+          await app.api(app.path('message-action',{channel}), {action:'save',messageId:key,active:false});
+          if (entries.get(key) !== item) return;
+          inbox = inbox.filter(message => message.id !== key);
+          remove(item);
+          app.notify('저장 목록에서 제거했습니다.');
+          void app.sync();
+        } catch (err) {
+          if (entries.get(key) === item && !app.authError(err)) app.notify('저장을 취소하지 못했습니다. 다시 시도해 주세요.');
+        } finally { unsave.disabled = false; }
+      });
+      foot.append(unsave);
+    }
     function visit(where) {
       const room = app.getChannel(channel);
       if (!room) return;
-      if (where === 'channel') app.original(room, key);
-      else app.open(room, key, where === 'compose');
+      const target = mode === 'threads' ? null : key;
+      if (where === 'channel') app.original(room, root, target);
+      else app.open(room, root, where === 'compose', target);
     }
     node.addEventListener('click', event => {
       if (event.target.closest('a,button,input,textarea,audio,video') || !window.getSelection()?.isCollapsed) return;
@@ -136,12 +176,13 @@
     const icon = $('inbox-threads').querySelector('.icon');
     if (icon) item.open.prepend(icon.cloneNode(true));
     item.open.setAttribute('aria-label', room.name + ' 스레드 ' + item.open.textContent);
-    item.count.textContent = '답글 ' + item.total + '개';
+    item.count.textContent = item.total == null ? '스레드 보기' : '답글 ' + item.total + '개';
     item.count.title = '전체 스레드 열기';
     const nodes = [];
     for (const [i,row] of item.rows.entries()) {
       const article = app.messageNode(row, i === 0, false, room);
-      if (i === 1 && item.total > item.rows.length - 1) {
+      if (item.key !== item.root && row.id === item.key) article.classList.add('feed-match');
+      if (i === 1 && item.key === item.root && item.total > item.rows.length - 1) {
         const n = item.total - (item.rows.length - 1);
         nodes.push(app.button('이전 답글 ' + n + '개 보기','thread-earlier', () => item.count.click()));
       }
@@ -150,8 +191,12 @@
     item.body.replaceChildren(...nodes);
   }
   function apply(item, parent, replies, total) {
-    if (parent?.id !== item.key || !app.getChannel(item.channel)) return;
-    const rows = [parent, ...replies.filter(reply => !reply.deleted_at).slice(-2)];
+    if (parent?.id !== item.root || !app.getChannel(item.channel)) return;
+    const target = item.root === item.key ? parent : replies.find(reply => reply.id === item.key) || item.hit;
+    if (mode !== 'threads' && (target?.deleted_at || (mode === 'saved' && target?.saved === false))) {
+      remove(item); return;
+    }
+    const rows = item.root === item.key ? [parent, ...replies.filter(reply => !reply.deleted_at).slice(-2)] : [parent, target];
     for (const old of item.rows) {
       if (old.id === parent.id ? parent.deleted_at : replies.some(row => row.id === old.id && row.deleted_at)) unavailable(old);
     }
@@ -183,9 +228,9 @@
     const job = new AbortController();
     item.job = job;
     try {
-      const data = await app.read(app.path('messages',{channel:item.channel,parent:item.key}), job.signal);
+      const data = await app.read(app.path('messages',{channel:item.channel,parent:item.root}), job.signal);
       if (job.signal.aborted || entries.get(item.key) !== item) return;
-      if (data.root?.id !== item.key) { remove(item); return; }
+      if (data.root?.id !== item.root) { remove(item); return; }
       apply(item, data.root, data.messages, data.nextCursor ? item.total : data.messages.filter(row => !row.deleted_at).length);
     } catch (err) {
       if (job.signal.aborted || app.authError(err)) return;
@@ -199,7 +244,7 @@
 
   function reconcile(force) {
     const merged = new Map();
-    for (const row of inbox) merged.set(row.root_id || row.id, {...row, activity:row.last_activity_at || row.created_at});
+    for (const row of inbox) merged.set(keyOf(row), {...row, activity:timestamp(row.marked_at || row.last_activity_at, row.created_at)});
     for (const row of followed) {
       const original = merged.get(row.root_id);
       merged.set(row.root_id, {...row, ...original, unread:row.unread, activity:row.last_activity || original?.activity});
@@ -209,7 +254,7 @@
     for (const item of entries.values()) if (!merged.has(item.key) || !app.getChannel(item.channel)) remove(item);
     let position = list.firstElementChild;
     for (const row of ordered) {
-      const key = row.root_id || row.id;
+      const key = keyOf(row);
       const item = entries.get(key) || create(row);
       const room = app.getChannel(item.channel);
       item.link.textContent = (room.kind === 'direct' ? '' : '# ') + room.name;
@@ -217,9 +262,11 @@
       item.badge.textContent = row.unread > 0 ? '새 답글 ' + row.unread + '개' : '';
       item.time.dateTime = row.activity;
       item.time.textContent = date.format(new Date(row.activity));
-      const changed = item.activity !== row.activity || item.total !== row.replies;
+      const changed = item.activity !== row.activity || (row.replies != null && item.total !== row.replies) ||
+        (mode !== 'threads' && JSON.stringify(item.hit) !== JSON.stringify(row));
+      item.hit = row;
       item.activity = row.activity;
-      if (!item.rows.length) {
+      if (!item.rows.length || (mode !== 'threads' && changed)) {
         item.total = row.replies;
         item.rows = [{...row, id:key}];
         render(item);
@@ -231,16 +278,32 @@
         if (item.visible) queue(item);
       }
     }
-    status.textContent = ordered.length ? '' : '참여하거나 팔로우한 스레드가 없습니다.';
+    status.textContent = ordered.length ? '' : empty();
   }
 
   async function refresh(force = false, append = false) {
     if (pane.hidden || busy || (!force && Date.now() - lastFetch < 20000)) return;
+    if (mode === 'drafts') {
+      if (force) window.MessengerDrafts.mountList({list, status, more, signal:life.signal});
+      return;
+    }
     busy = more.disabled = reload.disabled = true;
     const signal = life.signal;
-    if (!list.childElementCount) status.textContent = '스레드를 불러오는 중…';
+    if (!list.childElementCount) status.textContent = '불러오는 중…';
     lastFetch = Date.now();
     try {
+      if (mode !== 'threads') {
+        const route = mode === 'saved' ? app.path('message-list', {view:mode, ...(append ? next : {})}) : app.path('inbox',{view:mode});
+        const page = await app.read(route,signal);
+        if (signal.aborted) return;
+        // Preserve already paged older saves while polling the newest page.
+        const keep = !append && !force && page.next && next !== undefined && inbox.length > page.messages.length;
+        const older = keep ? inbox.filter(row => Date.parse(timestamp(row.marked_at,row.created_at)) <= Date.parse(timestamp(page.next.before))) : [];
+        inbox = append ? inbox.concat(page.messages) : page.messages.concat(older.filter(row => !page.messages.some(m => m.id === row.id)));
+        if (!keep) next = page.next ?? null;
+        reconcile(force && !append);
+        return;
+      }
       const [recent, personal] = await Promise.all([
         append ? null : app.read(app.path('inbox',{view:'threads'}),signal),
         app.personalized() ? app.read(app.path('personal-workspace',{view:'threads',offset:append ? next : 0}),signal)
@@ -258,7 +321,7 @@
       if (!personal) status.textContent = '팔로우한 스레드를 불러오지 못했습니다. 새로고침해 주세요.';
     } catch (err) {
       if (signal.aborted || app.authError(err)) return;
-      status.textContent = '스레드를 불러오지 못했습니다. 새로고침해 주세요.';
+      status.textContent = '목록을 불러오지 못했습니다. 새로고침해 주세요.';
     } finally {
       if (!signal.aborted) {
         busy = more.disabled = reload.disabled = false;
@@ -267,27 +330,31 @@
     }
   }
   function update(view) {
-    const item = entries.get(view.root);
-    if (!item || !view.parent || item.channel !== view.channel) return;
-    item.job?.abort();
-    pending.delete(item);
-    item.badge.hidden = true;
-    item.badge.textContent = '';
-    const newest = view.rows.findLast(row => !row.deleted_at)?.created_at || view.parent.created_at;
-    item.readThrough = Date.parse(newest);
-    item.time.dateTime = newest;
-    item.time.textContent = date.format(new Date(newest));
-    apply(item, view.parent, view.rows, view.cursor ? item.total : view.rows.filter(row => !row.deleted_at).length);
+    if (!view.parent) return;
+    for (const item of entries.values()) {
+      if (item.root !== view.root || item.channel !== view.channel) continue;
+      item.job?.abort();
+      pending.delete(item);
+      if (mode === 'threads') {
+        item.badge.hidden = true;
+        item.badge.textContent = '';
+        const newest = view.rows.findLast(row => !row.deleted_at)?.created_at || view.parent.created_at;
+        item.readThrough = Date.parse(newest);
+        item.time.dateTime = newest;
+        item.time.textContent = date.format(new Date(newest));
+      }
+      apply(item, view.parent, view.rows, view.cursor ? item.total : view.rows.filter(row => !row.deleted_at).length);
+    }
   }
   function react(id, reactions, fromFeed) {
     for (const item of entries.values()) {
       const row = item.rows.find(r => r.id === id);
       if (!row) continue;
       row.reactions = reactions;
-      if (!fromFeed) render(item);
-      break;
+      if (!fromFeed || mode !== 'threads') render(item);
     }
   }
   window.MessengerThreads = {init, show, hide, checkAccess, discard, update, react, refresh, containsFile,
+    navigation, get mode() { return mode; }, get title() { return title(); },
     get visible() { return !pane.hidden; }};
 })();

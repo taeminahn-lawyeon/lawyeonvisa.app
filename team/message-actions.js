@@ -286,11 +286,11 @@
       menu.firstElementChild.focus({preventScroll:true});
     }
   }
-  async function list(view) {
+  async function listPins() {
     if (!enabled) return;
     const channel = app.getChannel();
-    if (view === 'pins' && !channel) return;
-    const modal = app.beginDialog(view === 'pins' ? '고정한 메시지' : '저장한 메시지');
+    if (!channel) return;
+    const modal = app.beginDialog('고정한 메시지');
     const session = app.getSession();
     const holder = node('div', 'picker-list');
     const status = node('p', 'search-status', '불러오는 중…');
@@ -304,11 +304,11 @@
       if (loading) return;
       loading = more.disabled = true;
       try {
-        const params = {view, ...(view === 'pins' ? {channel:channel.id} : {}), ...cursor};
+        const params = {view:'pins', channel:channel.id, ...cursor};
         const data = await app.api(app.path('message-list', params));
         if (!modal.current() || session !== app.getSession()) return;
         for (const message of data.messages) holder.append(app.resultButton(message));
-        status.textContent = holder.childElementCount ? '' : (view === 'pins' ? '이 대화에 고정한 메시지가 없습니다.' : '저장한 메시지가 없습니다.');
+        status.textContent = holder.childElementCount ? '' : '이 대화에 고정한 메시지가 없습니다.';
         cursor = data.next;
         more.textContent = '더 보기'; more.hidden = !cursor;
       } catch (err) {
@@ -320,8 +320,7 @@
   }
   function init(hooks) {
     app = hooks;
-    byId('pins-open')?.addEventListener('click', () => list('pins'));
-    byId('saved-open')?.addEventListener('click', () => list('saved'));
+    byId('pins-open')?.addEventListener('click', listPins);
     document.addEventListener('click', e => {
       if (openMenu && !openMenu.menu.contains(e.target) && !openMenu.trigger.contains(e.target)) dismiss();
     });

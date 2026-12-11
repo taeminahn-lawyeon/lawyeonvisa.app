@@ -1,1 +1,34 @@
-.directory-list{list-style:none;margin:.5rem 0;padding:0}.directory-person{display:flex;align-items:center;justify-content:space-between;gap:.85rem;padding:.65rem 0;border-bottom:1px solid var(--line)}.directory-person-info{min-width:0;overflow-wrap:anywhere}.directory-person-name,.directory-away,.directory-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.directory-presence,.directory-secondary{font-size:.8rem;color:var(--muted)}.directory-presence.is-active{font-weight:650;color:var(--ink)}.directory-status,.directory-person p{margin:.16rem 0 0}.directory-status{font-size:.9rem}.directory-person button{white-space:nowrap}.directory-away input{width:auto}
+.directory-panel, .directory-overview, .directory-editor { min-width: 0; }
+.directory-list { list-style: none; margin: .52rem 0 0; padding: 0; }
+.directory-overview .search-status:empty { display: none; }
+.directory-person {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+  padding: .78rem 0; border-bottom: 1px solid var(--line);
+}
+.directory-person-info { min-width: 0; overflow-wrap: anywhere; }
+.directory-person-name, .directory-away, .directory-actions {
+  display: flex; align-items: center; gap: .45rem; flex-wrap: wrap;
+}
+.directory-person-name strong { font-weight: 600; }
+.directory-presence, .directory-secondary { font-size: .81rem; color: var(--muted); }
+.directory-presence { display: inline-flex; align-items: center; gap: .3rem; }
+.directory-presence::before { content: ''; width: .5rem; height: .5rem; border: 1px solid currentColor; border-radius: 50%; }
+.directory-presence.is-active::before { background: #23865e; border-color: #23865e; }
+.directory-person p { margin: .16rem 0 0; }
+.directory-status { font-size: .91rem; }
+.directory-actions { flex: none; gap: .35rem; }
+.directory-actions button { white-space: nowrap; padding: .38rem .55rem; font-size: .84rem; }
+.directory-away input { width: auto; margin: 0; }
+.directory-status-fields { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr); gap: .65rem; }
+.directory-editor h3 { font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+.directory-editor .dialog-actions { padding-top: .25rem; }
+.dialog-body:has(.directory-editor) > details { display: none; }
+@media (max-width: 30rem) {
+  .directory-person { align-items: flex-start; flex-direction: column; gap: .55rem; }
+  .directory-actions button, .directory-editor button { min-height: 2.5rem; }
+  .directory-status-fields { grid-template-columns: 4.6rem minmax(0, 1fr); }
+}
+
+.directory-approval { margin-top:1rem; border-top:1px solid var(--line); }
+.directory-approval > summary { cursor:pointer; font-weight:600; color:var(--ink); padding:.9rem 0; }
+.directory-approval > summary:hover { color:var(--link); }
