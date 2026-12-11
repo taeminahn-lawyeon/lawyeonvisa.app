@@ -154,11 +154,15 @@
     ctx.trigger.focus({preventScroll:true});
     const modal = app.beginDialog('메시지를 삭제하시겠습니까?');
     const form = node('form', 'message-change-form');
+    form.dataset.sourceMessage=ctx.row.id;
+    form.dataset.sourceRoot=ctx.row.parent_id || ctx.row.id;
     const preview = node('blockquote', 'delete-message-preview');
     preview.setAttribute('aria-label', '삭제할 메시지');
     if (!ctx.row.attachment_only && ctx.row.body) preview.append(node('p', '', ctx.row.body));
     for (const file of ctx.row.attachments || []) preview.append(node('p', 'delete-file-name', file.name));
-    const note = node('p', 'delete-message-note', '삭제하면 본문과 첨부파일을 볼 수 없습니다. 기존 스레드 답글은 유지됩니다.');
+    const note = node('p', 'delete-message-note', ctx.row.parent_id
+      ? '이 답글과 첨부파일이 대화에서 사라집니다.'
+      : '이 메시지와 첨부파일, 스레드의 모든 답글이 함께 숨겨집니다.');
     const error = node('p', 'dialog-error');
     error.setAttribute('role', 'alert');
     const footer = node('div', 'message-action-footer');
@@ -176,7 +180,7 @@
         await change(ctx, 'delete', {revision: ctx.row.revision});
         if (!current(ctx)) return;
         if (modal.current()) app.closeDialog();
-        app.messageChanged?.(ctx.row.id, ctx.row.revision, {deleted_at: new Date().toISOString()});
+        app.messageChanged?.(ctx.row.id, ctx.row.revision, {deleted_at: new Date().toISOString(),parent_id:ctx.row.parent_id});
         app.notify('메시지를 삭제했습니다.'); void app.sync();
       } catch (err) {
         if (modal.current() && current(ctx) && !app.authError(err)) error.textContent = feedback(err);

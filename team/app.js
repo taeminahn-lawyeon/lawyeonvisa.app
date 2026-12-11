@@ -25,6 +25,10 @@
   const fileDrafts = new Map();
   const deliveries = new Map();
   const readMessages = new Map();
+  const removedMessages = new Set();
+  const isRemoved = (id,root) => removedMessages.has(id) || removedMessages.has(root);
+  const visibleMessage = row => Boolean(row && !row.deleted_at && !row.parent_deleted_at &&
+    !isRemoved(row.id,row.parent_id || row.root_id));
   const sessionKey = 'lawyeon.team.session.v1';
   const signedOutKey = 'lawyeon-signed-out';
   let token = '', loginVersion = 0, rosterRequest = 0, appliedRoster = 0;
@@ -86,10 +90,13 @@
   async function api(route, data) {
     const order = route === 'channels' && data === undefined ? ++rosterRequest : 0;
     const { payload } = await request(route, data);
+    if (Array.isArray(payload.messages) && /^(?:search|inbox|message-list)\?/.test(route))
+      payload.messages = payload.messages.filter(visibleMessage);
     if (order) payload.order = order;
     return payload;
   }
   function clearPrivateState() {
+    removedMessages.clear();
     feed?.hide();
     window.MessengerFileThumbnails?.clear();
     features = {};
@@ -460,6 +467,7 @@
   function renderSidebar() {
     const tree = window.WorkspaceTree?.render({enabled:features.channelNavigation===true && Boolean(staff),
       channels,active:inFeed() ? null : active,staff,select,beginDialog,channelUnread,dynamic:features.editableNavigation===true,
+      canOrderCases:features.caseOrder===true,
       canOpenManagement:canManageNavigation(),manage:(room,phase)=>window.MessengerNavigationAdmin.open(room,phase)});
     const caseParent = caseParentChannel();
     const parentButton = $('case-parent-open');
@@ -553,7 +561,9 @@
       window.MessengerFileThumbnails?.clear();
       if (dialog.classList.contains('file-preview-dialog')) closeDialog();
     }
-    if (switched || lostNavigationAdmin) {
+    const deletedChannel=dialog.querySelector('[data-deleted-channel]')?.dataset.deletedChannel;
+    if (switched || lostNavigationAdmin || (deletedChannel && (!roster.staff.canManageStaff ||
+        !roster.capabilities?.deletedMessages || !roster.channels.some(c=>c.id===deletedChannel)))) {
       closeDialog();
       window.MessengerSocial?.dismiss();
     }
@@ -952,15 +962,16 @@
     window.MessengerDelivery?.refresh();
     writeUrl('push'); void loadPage(discussion);
   }
-  function closeThread() {
+  function closeThread(mode) {
+    const history = mode === 'replace' ? 'replace' : 'push';
     window.MessengerSocial?.dismiss();
     threadId = discussion = openTarget = null;
     $('thread').hidden = true; $('replies').replaceChildren(); restoreDraft(replyForm);
     window.MessengerDelivery?.refresh();
     if (timeline) timeline.fromSearch = false;
-    if (inFeed()) { feed.show(null); writeUrl('push'); return; }
+    if (inFeed()) { feed.show(null); writeUrl(history); return; }
     if (active && !isChannel(active)) { select(safeChannel(), {history:'replace'}); return; }
-    writeUrl('push'); $('messages').focus({ preventScroll: true }); void markRead();
+    writeUrl(history); $('messages').focus({ preventScroll: true }); void markRead();
   }
   function makeView(channel, root) {
     return { channel, root, parent: null, rows: [], cursor: null, ready: false, loading: false, replay: false, failed: false };
@@ -995,8 +1006,7 @@
     stamp.dateTime = row.created_at; stamp.title = dayFormat.format(date) + ' ' + timeFormat.format(date);
     meta.append(el('strong', '', name), stamp);
     const body = el('div', 'message-body');
-    if (row.deleted_at) body.textContent = '삭제한 메시지입니다.';
-    else if (row.attachment_only && (!fileLimits || !row.attachments?.length)) body.textContent = '첨부파일';
+    if (row.attachment_only && (!fileLimits || !row.attachments?.length)) body.textContent = '첨부파일';
     else {
       const appendText = (parent, text) => {
         if (text.includes('@') && window.MessengerSocial) {
@@ -1008,7 +1018,7 @@
       else appendText(body, row.body || '');
     }
     content.append(meta, body);
-    if (row.forwarded && !row.deleted_at) window.MessengerSharing?.preview(content,row);
+    if (visibleMessage(row.forwarded)) window.MessengerSharing?.preview(content,row);
     const channel = room.id, session = staff.sessionMarker, version = loginVersion;
     if (!row.deleted_at && fileLimits && row.attachments?.length) {
       const list = el('ul', 'message-files'); list.setAttribute('aria-label', '첨부 파일');
@@ -1108,17 +1118,47 @@
     const view = holderId === 'messages' ? timeline : holderId === 'replies' ? discussion : null;
     if (view?.ready) renderView(view);
   }
+  function removeMessages(ids, source=null) {
+    if (!ids.size) return;
+    for (const id of ids) removedMessages.add(id);
+    const closed = discussion && ids.has(discussion.root);
+    for (const view of [timeline, discussion]) {
+      if (!view) continue;
+      const lost = [view.parent, ...view.rows].filter(row => row && (!visibleMessage(row) || (view.root && closed)));
+      if (!lost.length) continue;
+      for (const row of lost) {
+        for (const file of row.attachments || []) window.MessengerFilePreview?.unavailable(file.id);
+      }
+      if (view === source || (view.root && closed)) continue;
+      view.rows = view.rows.filter(visibleMessage);
+      if (ids.has(view.cursor)) view.cursor = view.rows[0]?.id || null;
+      view.changeVersion = (view.changeVersion || 0) + 1;
+      if (view.ready) renderView(view);
+    }
+    feed?.removeMessages?.(ids);
+    for (const element of document.querySelectorAll('[data-source-message]')) {
+      if (!isRemoved(element.dataset.sourceMessage,element.dataset.sourceRoot)) continue;
+      if (element.matches('.sharing-origin,.message-change-form')) closeDialog();
+      else (element.closest('.conversation-pin') || element).remove();
+    }
+    if (closed) closeThread('replace');
+    else if (ids.has(openTarget)) openTarget=null;
+  }
   function messageChanged(id, revision, patch) {
-    const update = patch.deleted_at ? {
-      deleted_at: patch.deleted_at, body: '', attachment_only: false,
-      attachments: [], reactions: [], pinned: false, saved: false
-    } : { body: patch.body, attachment_only: patch.attachment_only, edited_at: patch.edited_at || new Date().toISOString() };
+    if (patch.deleted_at) {
+      removeMessages(new Set([id]));
+      if (patch.parent_id && timeline) {
+        const root = timeline.rows.find(row=>row.id===patch.parent_id);
+        if (root?.replies) { root.replies--; renderView(timeline); }
+      }
+      return;
+    }
+    const update = { body: patch.body, attachment_only: patch.attachment_only, edited_at: patch.edited_at || new Date().toISOString() };
     update.revision = patch.revision ?? revision + 1;
     for (const view of [timeline, discussion]) {
       if (!view) continue;
       const row = view.parent?.id === id ? view.parent : view.rows.find(item => item.id === id);
       if (row?.revision !== revision) continue;
-      if (patch.deleted_at) for (const file of row.attachments || []) window.MessengerFilePreview?.unavailable(file.id);
       Object.assign(row, update);
       view.changeVersion = (view.changeVersion || 0) + 1;
       renderView(view);
@@ -1140,25 +1180,34 @@
       const data = await api(path('messages', { channel: view.channel, parent: view.root, before: older ? view.cursor : null }));
       if (!isCurrent(view)) return;
       if (view.changeVersion !== changeVersion) { view.replay = true; return; }
+      if (view.root && (!visibleMessage(data.root) || data.root.id!==view.root)) {
+        removeMessages(new Set([view.root])); return;
+      }
       const first = !view.ready;
       const incomingIds = new Set(data.messages.map(m => m.id));
       const overlap = view.rows.findIndex(m => incomingIds.has(m.id));
+      const deleted = new Set(data.messages.filter(row=>row.deleted_at).map(row=>row.id));
       let rows = data.messages;
       let cursor = data.nextCursor || null;
       if (older) {
         const existingIds = new Set(view.rows.map(m => m.id));
         rows = [...data.messages.filter(m => !existingIds.has(m.id)), ...view.rows];
-      } else if (cursor && overlap >= 0) {
-        rows = [...view.rows.slice(0, overlap), ...data.messages];
-        cursor = view.cursor;
-      }
-      const changed = first || view.failed || view.cursor !== cursor || JSON.stringify([view.parent, view.rows]) !== JSON.stringify([data.root || null, rows]);
-      if (changed) {
-        const deleted = new Set([data.root, ...data.messages].filter(row => row?.deleted_at).map(row => row.id));
-        if (deleted.size) for (const row of [view.parent, ...view.rows]) {
-          if (row && deleted.has(row.id)) for (const file of row.attachments || []) window.MessengerFilePreview?.unavailable(file.id);
+      } else {
+        // Only infer disappearance in the range returned by this refresh.
+        // A non-overlapping page has a gap, so its cursor must remain available.
+        if (cursor && overlap >= 0) {
+          rows = [...view.rows.slice(0, overlap), ...data.messages];
+          cursor = view.cursor;
+        }
+        if (!data.nextCursor || overlap >= 0) {
+          const start = data.nextCursor ? overlap : 0;
+          for (const row of view.rows.slice(start)) if (!incomingIds.has(row.id)) deleted.add(row.id);
         }
       }
+      removeMessages(deleted,view);
+      rows=rows.filter(visibleMessage);
+      if (deleted.has(cursor) && rows.length) cursor=rows[0].id;
+      const changed = first || view.failed || view.cursor !== cursor || JSON.stringify([view.parent, view.rows]) !== JSON.stringify([data.root || null, rows]);
       if (!older && !view.root) view.activity = activity;
       view.cursor = cursor; view.parent = data.root || null; view.rows = rows; view.ready = true; view.failed = false;
       if (changed) renderView(view, older ? 'older' : first ? 'first' : '');
@@ -1175,7 +1224,10 @@
     } catch (e) {
       if (!isCurrent(view) || authError(e)) return;
       if (e.status === 403 || e.status === 404) {
-        if (view.root) { closeThread(); notify('이 스레드에 접근할 수 없습니다.'); }
+        if (view.root) {
+          if (e.status===404) removeMessages(new Set([view.root]));
+          else closeThread('replace');
+        }
         else { select(null, { history: 'replace' }); notify('이 대화에 접근할 수 없습니다.'); void sync(); }
       } else {
         if (!view.ready) holder.replaceChildren(el('p', 'list-notice', e.message), button('다시 시도', 'history-button', () => loadPage(view)));
@@ -1486,6 +1538,15 @@
     void mountChannelLifecycle(current,modal,modal.body,false);
     modal.body.append(back);
   }
+  function canPurge() {
+    return staff?.canManageStaff===true && features.deletedMessages===true && Boolean(window.MessengerGovernance?.deleted);
+  }
+  function openDeleted(channel) {
+    if (!channel || !canPurge() || !channels.some(c=>c.id===channel.id)) return;
+    const marker=staff.sessionMarker;
+    window.MessengerGovernance.deleted({api,path,beginDialog,notify,authError,channel,
+      canManage:()=>marker===staff?.sessionMarker && canPurge() && channels.some(c=>c.id===channel.id)});
+  }
   function details() {
     if (!active || !fullWorkspace) return;
     const channel = active;
@@ -1500,6 +1561,7 @@
     if (features.delivery && window.MessengerDelivery && isChannel(channel) && !channel.archived_at) {
       properties.append(button('채널 알림 설정','secondary',() => window.MessengerDelivery.preferences(false,channel)));
     }
+    if (canPurge()) properties.append(button('삭제한 메시지','secondary',() => openDeleted(channel)));
     if (features.personalWorkspace) properties.append(button('즐겨찾기·개인 섹션','secondary',() => window.PersonalWorkspace.room(channel)));
     if (features.governance && staff.canManageStaff && channel.kind !== 'direct') {
       properties.append(button('사건 기록 관리','secondary',() => window.MessengerGovernance.open({api,path,beginDialog,notify,getChannel:() => active,authError})));
@@ -1564,10 +1626,13 @@
     const result = button('', 'picker-item search-result', () => {
       if (channel) select(channel, { root: message.root_id || message.parent_id || message.id, target: message.id });
     });
+    result.dataset.sourceMessage=message.id;
+    result.dataset.sourceRoot=message.root_id || message.parent_id || message.id;
+    if (!visibleMessage(message)) {result.hidden=true;return result;}
     const channelLabel = (channel?.kind === 'direct' ? '' : '# ') + (channel?.name || message.channel_name || '');
     const posted = new Date(message.last_activity_at || message.created_at);
     result.append(el('strong', 'result-meta', channelLabel + ' · ' + (message.author_name || '팀원')),
-      el('span', 'result-body', message.deleted_at ? '삭제한 메시지입니다.' : message.body || message.attachments?.map(file => file.name).join(', ') || '첨부 파일'),
+      el('span', 'result-body', message.body || message.attachments?.map(file => file.name).join(', ') || '첨부 파일'),
       el('span', 'result-meta', dayFormat.format(posted)));
     return result;
   }
@@ -1753,7 +1818,7 @@
   $('search-open').addEventListener('click', searchDialog);
   feed?.init({
     read: async (route, signal) => (await request(route, undefined, {}, false, signal)).payload,
-    api, path, el, button, authError, notify, sync, messageNode,
+    api, path, el, button, authError, notify, sync, messageNode, visibleMessage,
     getChannel: id => channels.find(room => room.id === id),
     personalized: () => Boolean(features.personalWorkspace),
     open: (room, root, compose, target) => select(room, {root, feed:feed.mode, compose, target}),
@@ -1852,12 +1917,12 @@
     getSession:()=>staff?.sessionMarker,getChannels:()=>channels,getPeople:()=>directory,
     getActive:()=>inFeed()?null:active,getStaffId:()=>staff?.id,isChannel,canNotify:()=>features.delivery===true,
     canOpen:canManageNavigation,canManage:canManageNavigation,canInvite:()=>features.channelInvites===true,
-    createCase:createChannel,removeChannel,manageLifecycle,
+    createCase:createChannel,removeChannel,manageLifecycle,canPurge,openDeleted,canOrderCases:()=>features.caseOrder===true,
     canManageLifecycle:()=>features.channelLifecycle===true,
     refresh:async()=>{const session=staff?.sessionMarker,roster=await api('channels');if(session&&session===staff?.sessionMarker)applyRoster(roster);},
     openChannel:room=>{const current=channels.find(c=>c.id===room?.id);if(current)select(current);}
   });
-  window.MessengerPush?.init({api,path,beginDialog,closeDialog,notify,authError,
+  window.MessengerPush?.init({api,path,beginDialog,closeDialog,notify,authError,isRemoved,
     getContext:() => ({session:staff?.sessionMarker,enabled:features.pushNotifications === true}),
     openMessage:(channelId,messageId,parentId) => openOriginal(channelId,parentId || messageId,messageId)
   });

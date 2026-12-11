@@ -80,6 +80,22 @@
   function unavailable(row) {
     for (const file of row?.attachments || []) window.MessengerFilePreview?.unavailable(file.id);
   }
+  const visible = row => Boolean(row && !row.deleted_at && !row.parent_deleted_at && (!app.visibleMessage || app.visibleMessage(row)));
+  function removeMessages(ids) {
+    if (pane.hidden || mode==='drafts') return;
+    const keep = row => !ids.has(row.id) && !ids.has(row.root_id || row.parent_id);
+    inbox = inbox.filter(keep);
+    followed = followed.filter(keep);
+    for (const item of entries.values()) {
+      if (ids.has(item.root) || ids.has(item.key)) {remove(item);continue;}
+      const deleted=item.rows.filter(row=>ids.has(row.id));
+      if (!deleted.length) continue;
+      deleted.forEach(unavailable);
+      item.rows=item.rows.filter(keep);
+      if (item.total!=null) item.total=Math.max(0,item.total-deleted.length);
+      render(item);
+    }
+  }
   function remove(item) {
     observer.unobserve(item.node);
     item.job?.abort();
@@ -193,15 +209,19 @@
     }
     item.body.replaceChildren(...nodes);
   }
-  function apply(item, parent, replies, total) {
-    if (parent?.id !== item.root || !app.getChannel(item.channel)) return;
-    const target = item.root === item.key ? parent : replies.find(reply => reply.id === item.key) || item.hit;
-    if (mode !== 'threads' && (target?.deleted_at || (mode === 'saved' && target?.saved === false))) {
+  function apply(item, parent, replies, total, paged) {
+    if (!visible(parent) || parent.id !== item.root || !app.getChannel(item.channel)) {remove(item);return;}
+    const match = replies.find(reply => reply.id === item.key);
+    // A saved hit or mention may predate the loaded reply page. Only use
+    // its snapshot when the page genuinely leaves that range unexamined.
+    const olderHit = paged && (!replies.length || Date.parse(item.hit.created_at)<=Date.parse(replies[0].created_at));
+    const target = item.root === item.key ? parent : match || (olderHit && item.hit);
+    if (!visible(target) || (mode === 'saved' && target.saved === false)) {
       remove(item); return;
     }
-    const rows = item.root === item.key ? [parent, ...replies.filter(reply => !reply.deleted_at).slice(-2)] : [parent, target];
+    const rows = item.root === item.key ? [parent, ...replies.filter(visible).slice(-2)] : [parent, target];
     for (const old of item.rows) {
-      if (old.id === parent.id ? parent.deleted_at : replies.some(row => row.id === old.id && row.deleted_at)) unavailable(old);
+      if (old.id !== parent.id && !rows.some(row=>row.id===old.id)) unavailable(old);
     }
     const changed = item.total !== total || JSON.stringify(item.rows) !== JSON.stringify(rows);
     item.total = total;
@@ -234,7 +254,7 @@
       const data = await app.read(app.path('messages',{channel:item.channel,parent:item.root}), job.signal);
       if (job.signal.aborted || entries.get(item.key) !== item) return;
       if (data.root?.id !== item.root) { remove(item); return; }
-      apply(item, data.root, data.messages, data.nextCursor ? item.total : data.messages.filter(row => !row.deleted_at).length);
+      apply(item, data.root, data.messages, data.nextCursor ? item.total : data.messages.filter(visible).length, data.nextCursor);
     } catch (err) {
       if (job.signal.aborted || app.authError(err)) return;
       if ([403,404].includes(err.status)) { remove(item); return; }
@@ -247,8 +267,8 @@
 
   function reconcile(force) {
     const merged = new Map();
-    for (const row of inbox) merged.set(keyOf(row), {...row, activity:timestamp(row.marked_at || row.last_activity_at, row.created_at)});
-    for (const row of followed) {
+    for (const row of inbox.filter(visible)) merged.set(keyOf(row), {...row, activity:timestamp(row.marked_at || row.last_activity_at, row.created_at)});
+    for (const row of followed.filter(visible)) {
       const original = merged.get(row.root_id);
       merged.set(row.root_id, {...row, ...original, unread:row.unread, activity:row.last_activity || original?.activity});
     }
@@ -349,7 +369,7 @@
         item.time.dateTime = newest;
         item.time.textContent = date.format(new Date(newest));
       }
-      apply(item, view.parent, view.rows, view.cursor ? item.total : view.rows.filter(row => !row.deleted_at).length);
+      apply(item, view.parent, view.rows, view.cursor ? item.total : view.rows.filter(visible).length, view.cursor);
     }
   }
   function react(id, reactions, fromFeed) {
@@ -360,7 +380,7 @@
       if (!fromFeed || mode !== 'threads') render(item);
     }
   }
-  window.MessengerThreads = {init, show, hide, checkAccess, discard, update, acknowledge, react, refresh, containsFile,
+  window.MessengerThreads = {init, show, hide, checkAccess, discard, removeMessages, update, acknowledge, react, refresh, containsFile,
     navigation, get mode() { return mode; }, get title() { return title(); },
     get visible() { return !pane.hidden; }};
 })();

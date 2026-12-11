@@ -204,6 +204,7 @@
         const data=await get({view:'inbox',...next});if(!same(marker)||!modal.current())return;
         cancel.hidden=!data.unread;
         for(const item of data.items){
+          if(item.deleted_at || item.parent_deleted_at || app.isRemoved?.(item.message_id,item.parent_id))continue;
           const row=control('',async()=>{
             try{
               await request({action:'read',id:item.id});
@@ -212,6 +213,8 @@
               void update();
             }catch(e){if(modal.current()&&!app.authError(e))status.textContent=e.message;}
           },'picker-item search-result');
+          row.dataset.sourceMessage=item.message_id || '';
+          row.dataset.sourceRoot=item.parent_id || item.message_id || '';
           const sender=item.reminder?'리마인더':item.sender || '새 메시지';
           const body=item.reminder || item.sender ? item.label : '새 메시지가 있습니다.';
           row.append(el('strong',(item.read_at?'':'안 읽음 · ')+sender,'result-meta'),

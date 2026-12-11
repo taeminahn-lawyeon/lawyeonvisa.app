@@ -54,6 +54,7 @@ async function channelList(client, staff, sessionMarker) {
            to_jsonb(c)->>'nav_id' as nav_id,
            ${staff.editable_navigation ? `(select p.nav_id from ${schema}.channels p where p.nav_id = c.nav_parent)` : "to_jsonb(c)->>'nav_parent'"} as nav_parent,
            (to_jsonb(c)->>'nav_visible')::boolean as nav_visible,
+           (to_jsonb(c)->>'case_order')::integer as case_order,
            (to_jsonb(c)->>'nav_order')::int as nav_order, to_jsonb(c)->>'case_phase' as case_phase,
            info->>'status' as status, info->>'next_action' as next_action,
            ${staff.channel_invites ? schema+'.can_rename_channel(c.id) and '+schema+'.is_member(c.id,true)' : "coalesce((info->>'can_manage_members')::boolean, false)"} as can_add_members,
@@ -77,6 +78,7 @@ async function channelList(client, staff, sessionMarker) {
       privateDrafts: staff.private_drafts === true, channelWork: staff.channel_work === true,
       channelRename: manageChannels, channelDelete: manageChannels,
       channelNavigation: staff.channel_navigation === true, defaultChannelMembers: automaticMembers,
+      deletedMessages: staff.deleted_messages === true && staff.can_manage_staff === true, caseOrder: staff.case_order === true,
       editableNavigation: staff.editable_navigation === true, channelInvites: staff.channel_invites === true,
       notificationPreferences:staff.notification_preferences, delivery:staff.delivery, sharing:staff.sharing, channelLifecycle:staff.channel_lifecycle,
       workItems:staff.work_items, workflows:staff.workflows, governance:staff.governance,
@@ -345,6 +347,7 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
     return {...result, messages: await attachMetadata(client, await decorateMessages(client, result.messages))};
   }
   if (staff.message_actions && method === 'GET' && route === 'message-list') {
+    if (url.searchParams.get('view') === 'deleted') return listMarkedMessages(client, staff, url);
     const result = await listMarkedMessages(client, staff, url);
     return {...result, messages: await attachMetadata(client, await decorateMessages(client, result.messages))};
   }

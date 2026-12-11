@@ -83,7 +83,134 @@
     return rows;
   }
   function visible() {return [...tree.querySelectorAll('[role=treeitem][data-nav]')];}
+  const admin = () => scope?.dynamic && scope.canOpenManagement && window.MessengerNavigationAdmin;
+  const original = key => {
+    const id = treeRooms.get(key)?.id;
+    return id && scope?.channels.find(c => c.id === id && !c.archived_at && c.kind !== 'direct');
+  };
+  const movable = room => room?.nav_id || (room?.case_phase && room.can_post === true);
+  let menu, drag, indicator;
+  function dismiss(restore = false) {
+    if (!menu) return;
+    const {popup, anchor, trigger} = menu;
+    menu = null;
+    popup.remove();
+    trigger.setAttribute('aria-expanded','false');
+    if (restore && anchor.isConnected) anchor.focus({preventScroll:true});
+  }
+  function manage(key, action) {
+    const room = original(key);
+    dismiss(true);
+    if (!admin() || !room || (action === 'rename' && !room.can_rename) || (action === 'move' && !movable(room))) return;
+    admin().open(room, phaseOf(room.nav_id) || room.case_phase || 'active', action === 'manage' ? 'overview' : action);
+  }
+  function context(key, event) {
+    const room = original(key), anchor = navButton(key);
+    if (!admin() || !room || !anchor || drag) return;
+    event?.preventDefault();
+    dismiss();
+    const trigger = anchor.parentElement.querySelector('.workspace-tree-more');
+    const popup = node('div','workspace-tree-menu');
+    popup.setAttribute('role','menu');popup.setAttribute('aria-label',room.name + ' 채널 메뉴');
+    for (const [action, label, enabled] of [
+      ['rename','이름 변경',room.can_rename], ['move','채널 이동',movable(room)], ['manage','채널 관리',true]
+    ]) {
+      if (!enabled) continue;
+      const option = button(label,'',()=>manage(key,action));
+      option.dataset.action = action; option.setAttribute('role','menuitem'); option.tabIndex = -1;
+      popup.append(option);
+    }
+    menu = {popup, anchor, trigger};
+    document.body.append(popup); trigger.setAttribute('aria-expanded','true');
+    const rect = trigger.getBoundingClientRect(), pointer = event && (event.clientX || event.clientY);
+    const left = pointer ? event.clientX : rect.right - popup.offsetWidth;
+    const top = pointer ? event.clientY : rect.bottom;
+    popup.style.left = Math.max(6,Math.min(left,innerWidth - popup.offsetWidth - 6))+'px';
+    popup.style.top = Math.max(6,Math.min(top,innerHeight - popup.offsetHeight - 6))+'px';
+    popup.addEventListener('keydown', e => {
+      const items = [...popup.children], index = items.indexOf(document.activeElement);
+      if (e.key === 'Tab') {dismiss(true);return;}
+      if (e.key === 'Escape') dismiss(true);
+      else if (e.key === 'Home') items[0].focus();
+      else if (e.key === 'End') items.at(-1).focus();
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp')
+        items[(index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+      else return;
+      e.preventDefault();e.stopPropagation();
+    });
+    popup.firstElementChild.focus({preventScroll:true});
+  }
+  document.addEventListener('pointerdown', e => {if (menu && !menu.popup.contains(e.target)) dismiss();}, true);
+  document.addEventListener('focusin', e => {if (menu && !menu.popup.contains(e.target)) dismiss();});
+  document.addEventListener('scroll', e => {if (menu && e.target !== menu.popup) dismiss();}, true);
+  window.addEventListener('resize', () => dismiss());
+  tree.addEventListener('contextmenu', event => {
+    const row = event.target.closest('.workspace-tree-row');
+    if (row && admin()) context(row.querySelector('[data-nav]').dataset.nav, event);
+  });
+  function resetIndicator() {
+    if (indicator) delete indicator.dataset.drop;
+    indicator = null;
+  }
+  function endDrag() {
+    resetIndicator();
+    drag?.source.classList.remove('workspace-tree-dragging');
+    drag = null;
+  }
+  tree.addEventListener('dragstart', event => {
+    const source = event.target.closest('[data-nav]');
+    if (!source || !source.draggable) return;
+    const move = admin()?.beginMove?.(original(source.dataset.nav)?.id);
+    if (!move) {event.preventDefault();return;}
+    dismiss(); endDrag();
+    drag = {source, move};
+    source.classList.add('workspace-tree-dragging');
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('application/x-erp-channel', 'move');
+    }
+  });
+  function dropAt(event) {
+    const row = event.target.closest('.workspace-tree-row');
+    if (!drag || !admin() || !row) {resetIndicator();return;}
+    const key = row.querySelector('[data-nav]').dataset.nav;
+    const target = original(key);
+    const rect = row.getBoundingClientRect(), position = (event.clientY - rect.top) / rect.height;
+    const zone = position < .28 ? 'before' : position > .72 ? 'after' : 'inside';
+    const valid = target && drag.move.preview(target.id, zone);
+    if (row !== indicator) resetIndicator();
+    indicator = row; row.dataset.drop = valid ? zone : 'invalid';
+    if (event.dataTransfer) event.dataTransfer.dropEffect = valid ? 'move' : 'none';
+    if (!valid) return;
+    event.preventDefault();
+    return {id:target.id, zone};
+  }
+  tree.addEventListener('dragover', dropAt);
+  tree.addEventListener('dragleave', event => {
+    if (!tree.contains(event.relatedTarget)) resetIndicator();
+  });
+  tree.addEventListener('drop', event => {
+    if (!drag) return;
+    event.preventDefault();
+    const destination = dropAt(event), {move} = drag;
+    endDrag();
+    if (destination) void move.drop(destination.id, destination.zone);
+  });
+  tree.addEventListener('dragend', endDrag);
+  document.addEventListener('keydown', event => {
+    if (drag && event.key === 'Escape') {endDrag();event.preventDefault();}
+  },true);
+  window.addEventListener('blur', () => {dismiss();endDrag();});
+  function reveal(id) {
+    const room = scope?.channels.find(row => row.id === id);
+    if (!room) return;
+    const key = room.nav_id || caseKey(id);
+    for (const parent of parents(key)) expanded.add(parent.nav_id);
+    remember();drawTree();
+    navButton(key)?.scrollIntoView({block:'nearest'});
+  }
   function drawTree() {
+    dismiss(true);endDrag();
     const oldFocus = tree.contains(document.activeElement) ? document.activeElement.closest('[data-nav]')?.dataset.nav : null;
     tree.replaceChildren();
     function group(parent,depth) {
@@ -117,6 +244,17 @@
           go.append(unreadDot());
         }
         row.append(go);
+        if (admin() && room.id) {
+          const channel = original(key);
+          go.draggable = Boolean(movable(channel));
+          go.setAttribute('aria-keyshortcuts', channel?.can_rename ? 'Shift+F10 F2' : 'Shift+F10');
+          const more = button('⋯','workspace-tree-more',()=>context(key));
+          more.tabIndex = -1;
+          more.setAttribute('aria-haspopup','menu'); more.setAttribute('aria-expanded','false');
+          more.setAttribute('aria-label',room.name + ' 채널 메뉴');
+          more.title = '채널 메뉴';
+          row.append(more);
+        }
         li.append(row);
         if (folder && isExpanded) {
           const sub=group(key,depth+1);
@@ -154,6 +292,12 @@
     const item=event.target.closest('[role=treeitem]');
     if(!item || event.altKey || event.ctrlKey || event.metaKey) return;
     const key=item.dataset.nav, isBranch=item.hasAttribute('aria-expanded'), opened=expanded.has(key);
+    if (admin() && original(key)) {
+      if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+        event.preventDefault(); context(key);return;
+      }
+      if (event.key === 'F2' && original(key).can_rename) {event.preventDefault();manage(key,'rename');return;}
+    }
     const options=visible(), i=options.indexOf(item);
     let next;
     switch(event.key) {
@@ -168,6 +312,7 @@
     event.preventDefault();next?.focus();
   });
   function clear() {
+    dismiss();endDrag();
     showMobileUnread(false);
     staffKey=scope=selection=selectedKey=focusKey=signature=restoredSelection=null;
     selectedPath='';treeRooms.clear();children.clear();expanded.clear();
@@ -228,7 +373,8 @@
     for(const group of children.values())group.sort((a,b)=>{
       const aClient=a.nav_id===caseKey(a.id),bClient=b.nav_id===caseKey(b.id);
       if(aClient!==bClient)return aClient?1:-1;
-      return (aClient?0:a.nav_order-b.nav_order)||collator.compare(a.name,b.name)||a.nav_id.localeCompare(b.nav_id);
+      return (aClient ? (a.case_order ?? Infinity) - (b.case_order ?? Infinity) : a.nav_order-b.nav_order) ||
+        collator.compare(a.name,b.name)||a.nav_id.localeCompare(b.nav_id);
     });
     if(!expanded)expanded=options.dynamic?new Set(kids(null).filter(r=>kids(r.nav_id).length).map(r=>r.nav_id)):new Set(defaultOpen);
     if(expandNewCases){
@@ -255,7 +401,8 @@
       if(currentId)restoredSelection=null;
       selectedKey=key;selection=active?.id;selectedPath=pathKey;focusKey=key;
     }
-    const next=JSON.stringify([key,[...treeRooms.values()].map(c=>[c.id,c.nav_id,c.nav_parent,c.nav_order,c.name,scope.channelUnread(c)]),[...expanded]]);
+    const next=JSON.stringify([key,Boolean(admin()),options.canOrderCases,[...treeRooms.values()].map(c=>
+      [c.id,c.nav_id,c.nav_parent,c.nav_order,c.case_order,c.can_rename,c.can_post,c.name,scope.channelUnread(c)]),[...expanded]]);
     if(signature!==next){signature=next;drawTree();}
     return true;
   }
@@ -269,5 +416,5 @@
     const phase = phaseOf(scope.active?.nav_id) || scope.active?.case_phase || 'active';
     scope.manage(null, phase);
   });
-  window.WorkspaceTree={render,clear,phaseSelect,phaseOf,isFolder};
+  window.WorkspaceTree={render,clear,phaseSelect,phaseOf,isFolder,reveal};
 })();

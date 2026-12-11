@@ -25,6 +25,13 @@ export async function navigationRequest(client,staff,method,payload) {
     const requestId = channelId(payload.requestId);
     result = await client.query('select lawyeon_messenger.create_navigation_channel($1::text,$2::uuid,$3::uuid,$4::bigint,$5::uuid) as result',
       [name,...placement,requestId]);
+  } else if (payload.action === 'move_case') {
+    if (!staff.case_order) throw invalid(404);
+    const phases=['inquiry','active','closed'];
+    if (parent || !phases.includes(payload.phase) || !phases.includes(payload.expectedPhase)) throw invalid();
+    const target=channelId(payload.channel);
+    result=await client.query('select lawyeon_messenger.move_case_channel($1::uuid,$2,$3,$4::uuid,$5::bigint) as result',
+      [target,payload.phase,payload.expectedPhase,before,payload.version]);
   } else if (payload.action === 'move') {
     result = await client.query('select lawyeon_messenger.move_navigation_channel($1::uuid,$2::uuid,$3::uuid,$4::bigint) as result',
       [channelId(payload.channel),...placement]);
