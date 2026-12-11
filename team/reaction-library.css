@@ -1,5 +1,29 @@
+.team-reactions { margin-top: .35rem; }
+.team-reactions:has(.team-reaction-chips:empty):has(.team-reaction-error:empty):not(:has(.team-reaction-add)) { display: none; }
+.team-reaction-chips { gap: .35rem; }
+.team-reaction {
+  min-height: 2rem; gap: .32rem; padding: .15rem .56rem; border-radius: 999px;
+  font-size: .875rem; line-height: 1; font-weight: 550; font-variant-numeric: tabular-nums;
+}
+.team-reaction-emoji, .team-emoji-option {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 1.25rem; line-height: 1; font-weight: 400;
+}
+.reaction-summary { font-size: 1.1rem; margin-top: .3rem; }
+.team-emoji-picker { gap: .16rem; padding: .5rem; border-radius: .72rem; }
+.team-emoji-option {
+  min-height: 2.4rem; min-width: 2.4rem; padding: 0; border-radius: .4rem;
+  font-size: 1.42rem;
+}
+.team-emoji-option[aria-pressed="true"] { background: var(--link-soft); box-shadow: inset 0 0 0 1px var(--link-line); }
+.team-emoji-option:focus-visible { outline-offset: -2px; }
 .team-emoji-library.team-social-picker { width: min(21rem, calc(100vw - 1rem)); display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: .35rem; }
 .team-emoji-library input { background: var(--surface); color: var(--ink); border: 1px solid var(--control-line); border-radius: 4px; padding: .36rem .5rem; font: inherit; width: 100%; }
 .team-emoji-count { color: var(--muted); font-size: .77rem; }
-.team-emoji-choices { display: grid; grid-template-columns: repeat(auto-fill,minmax(2.25rem,1fr)); gap: .15rem; min-height: 0; overflow: auto; }
+.team-emoji-choices { display: grid; grid-template-columns: repeat(auto-fill,minmax(2.4rem,1fr)); gap: .15rem; min-height: 0; overflow: auto; }
 .team-emoji-choices .team-emoji-option { justify-self:stretch; }
+@media (hover: none), (pointer: coarse), (max-width: 760px) {
+  .team-reaction { min-height: 2.375rem; padding-inline: .68rem; }
+  .team-emoji-option { min-height: 2.625rem; min-width: 2.625rem; }
+  .team-emoji-choices { grid-template-columns: repeat(auto-fill, minmax(2.625rem, 1fr)); }
+}

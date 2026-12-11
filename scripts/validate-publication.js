@@ -16,6 +16,7 @@ const files = [
   'team/mark-v2-192.png', 'team/mark-v2-512.png',
   'team/mark-v2-touch-180.png', 'team/mark-v2-maskable-512.png',
   'team/message-actions.js', 'team/message-actions.css',
+  'team/thread-feed.js', 'team/thread-feed.css',
   'team/fonts/PretendardVariable.woff2', 'team/fonts/OFL.txt',
   'team/conversation-tabs.css', 'team/conversation-tabs.js', 'team/formatting.js',
   'team/drafts.js', 'team/sidebar-width.js',
