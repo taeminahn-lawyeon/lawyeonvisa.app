@@ -1,4 +1,4 @@
-#inbox-threads[aria-current="page"] { background:var(--selected); color:var(--ink); font-weight:600; }
+.inbox-link[aria-current="page"] { background:var(--selected); color:var(--ink); font-weight:600; }
 #thread-feed { container:threadFeed / inline-size; }
 #thread-feed-title { flex:1; }
 #thread-feed-title:focus { outline:none; }
@@ -53,3 +53,24 @@
 @media (pointer:coarse) {
   .thread-entry-channel, .thread-entry-open, .thread-entry-count, .thread-earlier { min-height:2.55rem; }
 }
+
+.thread-entry .message.feed-match { border-inline-start:3px solid var(--link); background:var(--surface-subtle); }
+.thread-entry-unsave { margin-left:auto; color:var(--muted); background:transparent; border:0; padding:.4rem; font-size:.85rem; border-radius:.35rem; }
+.thread-entry-unsave:hover { color:var(--ink); background:var(--hover); }
+.draft-entry { display:flex; align-items:center; gap:.8rem; border-bottom:1px solid var(--line); padding:0 1.45rem; }
+.draft-entry:hover, .draft-entry:focus-within { background:var(--canvas); }
+.draft-entry-open { flex:1; min-width:0; padding:1rem 0; border:0; background:transparent; color:var(--ink); text-align:left; }
+.draft-entry-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:.3rem .75rem; }
+.draft-entry-channel { font-size:1rem; font-weight:650; overflow-wrap:anywhere; }
+.draft-entry-time { font-size:.8rem; color:var(--muted); }
+.draft-entry-preview { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; white-space:pre-wrap; overflow-wrap:anywhere; margin-top:.4rem; line-height:1.55; }
+.draft-entry-actions { display:flex; flex-wrap:wrap; gap:.4rem; }
+.draft-entry-actions .draft-entry-confirm { color:var(--danger); }
+@container threadFeed (max-width:32rem) {
+  .draft-entry { flex-direction:column; align-items:stretch; gap:0; padding:0 .9rem .6rem; }
+  .draft-entry-open { padding-bottom:.4rem; }
+  .draft-entry-actions { justify-content:flex-end; }
+  .draft-entry-actions button, .thread-entry-unsave { min-height:2.55rem; }
+}
+
+.draft-folder .draft-entry-preview { display:block; max-height:12rem; overflow:auto; user-select:text; }

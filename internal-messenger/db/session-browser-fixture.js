@@ -9,7 +9,8 @@
   const root = {id:thread, body:'Test thread', author_name:person.name, author_id:person.id,
     created_at:'2026-12-10T00:00:00Z', display_author:'staff', replies:0, attachments:[]};
   const preview = scenario === 'attachments' ? attachmentFixture(window.qaSamples, room, root) : null;
-  const feed = scenario === 'threads' ? threadFeedFixture(room, root) : null;
+  const feed = scenario === 'threads' ? threadFeedFixture(room, root) :
+    scenario === 'inbox' ? inboxBrowserFixture(person, room, root) : null;
   const credential = 'qa-google-only', session = 'qa-messenger-only';
   const nativeFetch = window.fetch.bind(window);
   const phaseKey = 'qa.browser.phase';

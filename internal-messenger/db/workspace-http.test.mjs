@@ -81,7 +81,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 29 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 30 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -106,7 +106,7 @@ test('private workspace requests on PostgreSQL', async t => {
     [20,"./personal-workspace.test.sql","개인 섹션과 북마크"],
     [21,"./web-notifications.test.sql","개인 알림과 기기 등록"],
     [22,"./advanced-search.test.sql","권한을 적용한 첨부 검색"],
-    [23,"./team-directory.test.sql","팀 디렉터리와 상태"],
+    [23,schemaVersion >= 30 ? "./admin-team-profiles.test.sql" : "./team-directory.test.sql","팀 디렉터리와 상태"],
     [24,"./hierarchy-navigation.test.sql","채널 탐색 및 사건 단계"],
     [25,"./shared-navigation.test.sql","기본 채널 참여와 2단계 채널 탐색"],
     [26,"./editable-navigation.test.sql","관리자가 편집하는 공용 채널 메뉴"]];

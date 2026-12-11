@@ -3,7 +3,7 @@
   const states = new Map();
   const sidebar = document.getElementById('drafts-open');
   const date = new Intl.DateTimeFormat('ko-KR', {timeZone:'Asia/Seoul',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-  let app, session = null;
+  let app, session = null, mounted = null;
   const current = s => !!session && session === s.session && states.get(s.key) === s;
   function node(tag, cls, value) {
     const el = document.createElement(tag); el.className = cls;
@@ -23,6 +23,7 @@
     return states.get(key);
   }
   function reset() {
+    mounted?.dispose();
     session = null;
     for (const s of states.values()) clearTimeout(s.timer);
     states.clear();
@@ -37,6 +38,7 @@
         clearTimeout(s.timer); states.delete(key); app.display(key,'');
       }
     }
+    mounted?.restrict(allowedChannels);
   }
   function notice(s) {
     if (!current(s)) return;
@@ -150,16 +152,71 @@
     await Promise.all([...states.values()].filter(s => s.dirty || s.write).map(flush));
     return ![...states.values()].some(s => s.dirty);
   }
-  async function showList() {
-    if (!session) return;
-    const marker = session, modal = app.beginDialog('임시 보관함');
+  function mountList({list, status, more, signal}) {
+    mounted?.dispose();
+    if (!session || signal.aborted) return;
+    const marker = session, requests = new AbortController();
     const rows = new Map();
-    const holder = node('div','picker-list');
-    const status = node('p','search-status','초안 불러오는 중…'); status.setAttribute('role','status');
-    const more = button('더 보기', () => void page(), 'history-button');
-    more.hidden = true; modal.body.append(holder,status,more);
-    let next = 0, loading = false;
-    const valid = () => marker === session && modal.current();
+    let next = 0, loading = false, deleting = false;
+    const view = {dispose, restrict, forget};
+    const valid = () => mounted === view && marker === session && !signal.aborted;
+    function dispose() {
+      if (mounted !== view) return;
+      mounted = null;
+      requests.abort();
+      signal.removeEventListener('abort', dispose);
+      rows.clear();
+      list.replaceChildren();
+      status.textContent = '';
+      more.disabled = false; more.hidden = true;
+    }
+    function forget(channel) {
+      for (const key of rows.keys()) if (key.startsWith(channel+'/')) rows.delete(key);
+      for (const line of list.children) if (line.dataset.channel === channel) { draw(); break; }
+    }
+    function restrict(allowed) {
+      for (const key of rows.keys()) if (!allowed.has(key.split('/')[0])) rows.delete(key);
+      for (const line of list.children) {
+        if (!allowed.has(line.dataset.channel) || line.dataset.name !== app.channelName(line.dataset.channel)) {
+          draw(); break;
+        }
+      }
+    }
+    async function discard(key, draft) {
+      if (!valid() || deleting || loading || !app.channelName(key.split('/')[0])) return;
+      deleting = more.disabled = true;
+      const s = entry(key);
+      try {
+        if (s.hold) { status.textContent = '메시지 전송 후 다시 시도해 주세요.'; return; }
+        if (s.dirty || s.write || s.read) await flush(s);
+        if (!valid() || !current(s) || s.hold) return;
+        if (s.conflict) { app.openKey(key); notice(s); return; }
+        if (s.error || s.dirty) { status.textContent = '저장 상태를 확인한 후 다시 시도해 주세요.'; return; }
+        // Delete only the revision shown to the user. Never blank a local draft
+        // until the server has confirmed the deletion.
+        const version = draft.version ?? s.remote?.version;
+        if (!Number.isSafeInteger(version) || (draft.version == null && s.remote?.body !== draft.body)) {
+          status.textContent = '초안이 변경됐습니다. 새로고침해 주세요.'; return;
+        }
+        const change = s.change;
+        const result = await app.api(path(key), {body:'', version});
+        if (!current(s)) return;
+        if (s.change === change && !s.dirty && !s.write && !s.hold && (!s.remote || s.remote.version <= result.version)) {
+          adopt(s, result);
+        }
+        if (!valid()) return;
+        if (result.conflict || result.body !== '') {
+          rows.set(key,result); draw();
+          status.textContent = '다른 곳에서 수정한 초안이 있어 삭제하지 않았습니다.'; return;
+        }
+        if (rows.delete(key) && next !== null) next = Math.max(0, next - 1);
+        draw();
+      } catch (e) {
+        if (valid() && !app.authError(e)) status.textContent = '초안을 삭제하지 못했습니다. 다시 시도해 주세요.';
+      } finally {
+        if (valid()) deleting = more.disabled = false;
+      }
+    }
     function draw() {
       const all = new Map(rows);
       for (const [key,s] of states) {
@@ -170,51 +227,68 @@
           if (s.remote.body) all.set(key,s.remote); else all.delete(key);
         }
       }
-      holder.replaceChildren();
+      list.replaceChildren();
       for (const [key, draft] of [...all].sort((a,b) => String(b[1].updated_at || '').localeCompare(String(a[1].updated_at || '')))) {
         const [channel,parent] = key.split('/');
         const channelName = app.channelName(channel);
         if (!channelName || !draft.body) continue;
-        const line = node('div','draft-list-row');
-        const jump = button('', () => { app.closeDialog(); app.openKey(key); },'picker-item');
-        jump.append(node('strong','',channelName + (parent ? ' · 스레드' : '')));
-        if (draft.updated_at) jump.append(node('span','search-status',date.format(new Date(draft.updated_at))));
-        jump.append(node('span','draft-preview',draft.body.slice(0,160)));
-        const remove = button('삭제',async () => {
-          remove.disabled = true;
-          try {
-            const s = entry(key);
-            if (!s.remote && Number.isSafeInteger(draft.version)) s.remote = draft;
-            if (s.conflict) { app.closeDialog(); app.openKey(key); notice(s); return; }
-            typed(key,''); app.display(key,'');
-            await flush(s);
-            if (!valid()) return;
-            if (s.error || s.conflict || s.dirty) {
-              status.textContent = '초안을 삭제하지 못했습니다. 대화에서 저장 상태를 확인해 주세요.'; return;
-            }
-            rows.delete(key); draw();
-          } finally {remove.disabled = false;}
-        });
-        remove.setAttribute('aria-label',channelName+' 초안 삭제'); line.append(jump,remove); holder.append(line);
+        const line = node('section','draft-entry');
+        line.dataset.channel = channel; line.dataset.name = channelName;
+        const folder = !parent && app.isFolder(channel);
+        const jump = folder ? node('div','draft-entry-open draft-folder') : button('', () => { if (valid()) app.openKey(key); },'draft-entry-open');
+        const head = node('span','draft-entry-head');
+        const prefix = app.channelKind?.(channel) === 'direct' ? '' : '# ';
+        head.append(node('strong','draft-entry-channel',prefix + channelName + (parent ? ' · 스레드' : '')));
+        if (draft.updated_at) {
+          const stamp = node('time','draft-entry-time',date.format(new Date(draft.updated_at)));
+          stamp.dateTime = draft.updated_at; head.append(stamp);
+        }
+        jump.append(head,node('span','draft-entry-preview',folder ? draft.body : draft.body.slice(0,240)));
+        if (folder) jump.append(node('span','draft-entry-time','하위 채널이 생겨 이곳에 작성할 수 없습니다. 초안을 복사해 하위 채널에서 이어 쓰세요.'));
+        const actions = node('div','draft-entry-actions');
+        const remove = button('삭제', () => {
+          if (!valid() || deleting || loading) return;
+          const confirm = button('삭제 확인',async () => {
+            confirm.disabled = cancel.disabled = true;
+            await discard(key,draft);
+            if (valid() && actions.isConnected) actions.replaceChildren(remove);
+          },'secondary draft-entry-confirm');
+          const cancel = button('취소',() => { actions.replaceChildren(remove); remove.focus(); },'secondary draft-entry-cancel');
+          actions.replaceChildren(confirm,cancel); cancel.focus();
+        },'secondary draft-entry-delete');
+        remove.setAttribute('aria-label',channelName+(parent ? ' 스레드' : '')+' 초안 삭제');
+        actions.append(remove); line.append(jump,actions); list.append(line);
       }
-      status.textContent = holder.childElementCount ? '' : '저장된 초안이 없습니다.';
+      status.textContent = list.childElementCount ? '' : '저장된 초안이 없습니다.';
     }
     async function page() {
-      if (loading || next === null) return;
+      if (!valid() || loading || deleting || next === null) return;
       more.disabled = loading = true;
       try {
-        const result = await app.api(app.path('drafts',{offset:next}));
+        // Let a pending composer blur finish saving before querying the first page.
+        if (next === 0) await flushAll();
         if (!valid()) return;
-        for (const row of result.drafts) rows.set(row.channel_id+'/'+(row.parent_id || ''),row);
-        next = result.next; more.hidden = next === null; more.textContent = '더 보기'; draw();
+        const route = app.path('drafts',{offset:next});
+        const result = await (app.read ? app.read(route,requests.signal) : app.api(route));
+        if (!valid()) return;
+        for (const row of result.drafts) {
+          if (app.channelName(row.channel_id)) rows.set(row.channel_id+'/'+(row.parent_id || ''),row);
+        }
+        next = result.next ?? null; more.hidden = next === null; more.textContent = '더 보기'; draw();
       } catch (e) {
         if (valid() && !app.authError(e)) { draw(); status.textContent = e.message; more.hidden = false; more.textContent = '다시 시도'; }
-      } finally {more.disabled = loading = false;}
+      } finally {if (valid()) more.disabled = loading = false;}
     }
-    await page();
+    mounted = view;
+    signal.addEventListener('abort',dispose,{once:true});
+    list.replaceChildren();
+    status.textContent = '초안을 불러오는 중…';
+    more.hidden = true;
+    more.addEventListener('click',page,{signal:requests.signal});
+    void page();
   }
   function init(hooks) {
-    app = hooks; sidebar?.addEventListener('click', () => void showList());
+    app = hooks;
     document.addEventListener('visibilitychange', () => { if (document.hidden) void flushAll(); });
     window.addEventListener('online', () => void flushAll());
     window.addEventListener('beforeunload', event => {
@@ -225,6 +299,7 @@
     for (const [key, s] of states) if (key.startsWith(id+'/')) {
       clearTimeout(s.timer); states.delete(key); app.display(key,'');
     }
+    mounted?.forget(id);
   }
-  window.MessengerDrafts = {init, reset, configure, restore, typed, prepare, finish, flushAll, forgetChannel};
+  window.MessengerDrafts = {init, reset, configure, restore, typed, prepare, finish, flushAll, forgetChannel, mountList};
 })();

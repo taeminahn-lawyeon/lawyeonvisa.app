@@ -1,0 +1,109 @@
+// Synthetic personal lists and administrator profile controls for the loopback browser only.
+function inboxBrowserFixture(person, room, root) {
+  const id = n => 'aaaaaaaa-aaaa-4aaa-8aaa-' + String(n).padStart(12, '0');
+  const teammate = {id:id(10), name:'Other member', title:'Staff', emoji:'', status:'', away:false, revision:4};
+  const roster = {
+    staff:{...person, canManageStaff:true}, directory:[person,{id:teammate.id,name:teammate.name}],
+    channels:[{...room, members:[person,teammate]}],
+    capabilities:{teamDirectory:true, privateDrafts:true, messageActions:true}
+  };
+  const roots = [root, {...root,id:id(11),body:'Saved conversation'}].map(row => ({...row, channel_id:room.id, replies:1}));
+  const hits = roots.map((row,i) => ({...row, id:id(12+i), root_id:row.id, parent_id:row.id,
+    author_name:teammate.name, author_id:teammate.id, replies:0, created_at:'2026-12-10T00:05:00Z',
+    body:i ? 'Saved reply' : '@' + person.name + ' please review'}));
+  const draft = {channel_id:room.id, parent_id:root.id, body:'Original draft', version:1, updated_at:root.created_at};
+  const changes = [];
+  function response(route, params, options) {
+    if (route === 'inbox' && params.get('view') === 'mentions') {
+      return Response.json({messages:[{...hits[0], last_activity_at:hits[0].created_at}]});
+    }
+    if (route === 'message-list' && params.get('view') === 'saved') {
+      return Response.json({messages:[{...hits[1], marked_at:'2026-12-11 05:00:00.123456+00'}], next:null});
+    }
+    if (route === 'messages' && params.get('channel') === room.id) {
+      if (!params.has('parent')) return Response.json({messages:roots, root:null, nextCursor:null});
+      const index = roots.findIndex(row => row.id === params.get('parent'));
+      if (index < 0) return Response.json({error:'Wrong parent'}, {status:404});
+      return Response.json({root:roots[index], messages:[hits[index]], nextCursor:null});
+    }
+    if (route === 'drafts') {
+      if (!params.has('channel')) return Response.json({drafts:[draft], next:null});
+      if (params.get('channel') !== room.id || params.get('parent') !== root.id) return Response.json({version:0,body:''});
+      if (options.method === 'POST') {
+        const {body,version} = JSON.parse(options.body);
+        if (version !== draft.version) return Response.json({...draft,conflict:true});
+        draft.body = body; draft.version++;
+      }
+      return Response.json(draft);
+    }
+    if (route === 'team-directory') {
+      if (options.method !== 'POST') return Response.json({people:[{...person,self:true,revision:0},teammate]});
+      const update = JSON.parse(options.body);
+      if (update.action === 'heartbeat') return Response.json({ok:true});
+      changes.push(update);
+      if (!roster.staff.canManageStaff || update.action !== 'save' || update.staff_id !== teammate.id ||
+          update.revision !== teammate.revision) return Response.json({error:'Unexpected profile update'}, {status:403});
+      teammate.title = update.title; teammate.status = update.status;
+      return Response.json({revision:++teammate.revision});
+    }
+  }
+
+  async function exercise({until, check, byId}) {
+    const panel = byId('thread-feed'), dialog = byId('workspace-dialog'), editor = byId('reply-form').elements.body;
+    const buttons = ['inbox-mentions','saved-open','drafts-open'];
+    const selected = key => panel.getClientRects().length && !dialog.open && byId('thread').hidden &&
+      buttons.every(id => (byId(id).getAttribute('aria-current') === 'page') === (key === id)) &&
+      byId('thread-feed-title').textContent.replace(/\s/g,'') === byId(key).textContent.replace(/\s/g,'');
+    await until(() => editor.value === draft.body, 'The existing reply draft was not restored');
+    const typed = 'New version of the reply draft';
+    editor.value = typed;
+    editor.dispatchEvent(new Event('input',{bubbles:true}));
+    await until(() => draft.body === typed, 'Typed reply did not sync');
+
+    for (const [i,hit] of hits.entries()) {
+      const key = buttons[i];
+      byId(key).click();
+      const entry = () => [...panel.querySelectorAll('.thread-entry')].find(row => row.textContent.includes(hit.body));
+      await until(() => selected(key) && entry()?.querySelector('.thread-entry-open'), key + ' did not open in the center pane');
+      entry().querySelector('.thread-entry-open').click();
+      await until(() => !byId('thread').hidden && byId('replies').textContent.includes(hit.body) &&
+        new URLSearchParams(location.search).get('thread') === hit.parent_id, key + ' opened the wrong thread');
+      byId('thread-close').click();
+      await until(() => selected(key) && entry(), 'Closing the thread did not preserve ' + key);
+    }
+    byId('drafts-open').click();
+    await until(() => selected('drafts-open') && panel.querySelector('.draft-entry-open')?.textContent.includes(typed),
+      'Draft list did not show updated text in the center pane');
+    panel.querySelector('.draft-entry-open').click();
+    await until(() => !byId('thread').hidden && editor.value === typed &&
+      new URLSearchParams(location.search).get('thread') === root.id, 'Draft opened in the wrong reply composer');
+
+    byId('drafts-open').click();
+    await until(() => selected('drafts-open'), 'Could not return to drafts');
+    roster.capabilities.privateDrafts = false;
+    window.dispatchEvent(new Event('online'));
+    await until(() => panel.hidden && byId('drafts-open').hidden && !panel.querySelector('.draft-entry'), 'Revoked draft access kept private text on screen');
+    const manage = byId('manage-members');
+    check(!byId('team-directory-open') && !manage.hidden, 'Expected one team management entry for administrators');
+    manage.click();
+    const row = () => dialog.querySelector('.directory-person[data-person="' + teammate.id + '"]');
+    await until(() => dialog.open && row()?.querySelector('.directory-edit') && dialog.querySelector('input[type=email]'),
+      'Directory, profile editing and staff approval are not in the same view');
+    row().querySelector('.directory-edit').click();
+    const form = dialog.querySelector('.directory-editor');
+    check(form.elements.title.value === teammate.title, 'Wrong profile selected');
+    form.elements.title.value = 'Team lead';
+    form.elements.status.value = 'In a meeting';
+    form.requestSubmit();
+    await until(() => row()?.textContent.includes('Team lead') && row().textContent.includes('In a meeting'),
+      'Edited profile did not refresh in team management');
+    check(changes.length === 1 && changes[0].staff_id === teammate.id && changes[0].revision === 4,
+      'Profile change used the wrong member or revision');
+    roster.staff.canManageStaff = false;
+    window.dispatchEvent(new Event('online'));
+    await until(() => manage.hidden && !dialog.open, 'Losing administrator access left team management open');
+    manage.click();
+    check(!dialog.open && !byId('team-directory-open'), 'A regular member could still open profile controls');
+  }
+  return {roster, response, exercise};
+}
