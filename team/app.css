@@ -320,10 +320,6 @@ h1, h2, p, ul { margin: 0; }
 .team-mention-picker { flex-direction: column; min-width: min(13rem, 80vw); gap: .1rem; }
 .team-mention-option { padding: .4rem .6rem; border: 0; border-radius: .25rem; background: var(--surface); text-align: left; font-size: .91rem; }
 .team-mention-token, .mention { color: var(--link); background: var(--link-soft); border-radius: 3px; padding-inline: .12rem; }
-@media (hover: hover) {
-  .message:not(:hover):not(:focus-within) .team-reaction-add { opacity: 0; }
-  .message:hover .team-reaction-add, .message:focus-within .team-reaction-add { opacity: 1; }
-}
 @media (hover: none) {
   .team-reaction, .team-reaction-add, .team-emoji-option, .team-mention-option { min-height: 2rem; min-width: 2rem; }
 }
@@ -356,13 +352,6 @@ h1, h2, p, ul { margin: 0; }
 .avatar[data-tone="1"], .avatar[data-tone="4"] { background: var(--hover); }
 .avatar[data-tone="2"], .avatar[data-tone="5"] { background: var(--line); }
 .avatar[data-tone="relo"] { background: var(--accent); color: var(--on-accent); }
-@media (hover: hover) {
-  .message .team-reaction-add, .message .reply-link.is-empty { position: absolute; z-index: 1; top: -.25rem; right: 1.3rem; height: 1.72rem; margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: .38rem; box-shadow: 0 2px 6px var(--shadow-soft); }
-  .message .reply-link.is-empty { padding-inline: .5rem; opacity: 0; }
-  .message:has(.reply-link.is-empty) .team-reaction-add { right: 5.9rem; }
-  .message:hover .reply-link.is-empty, .message:focus-within .reply-link.is-empty { opacity: 1; }
-  .team-reactions:has(.team-reaction-chips:empty):has(.team-reaction-error:empty) { height: 0; margin: 0; }
-}
 
 .inbox-links { display: grid; gap: .05rem; padding: .18rem .57rem .75rem; margin-bottom: .45rem; border-bottom: 1px solid var(--line); }
 .inbox-link { display: flex; align-items: center; gap: .66rem; width: 100%; padding: .4rem .62rem; border: 0; border-radius: .3rem; text-align: left; color: var(--rail-text); background: transparent; font-size: .92rem; }

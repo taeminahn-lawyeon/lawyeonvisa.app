@@ -59,7 +59,9 @@
     const above = box.top - top;
     const below = top + height - box.bottom;
     const desiredY = above >= rect.height + 6 || above > below ? box.top - rect.height - 6 : box.bottom + 6;
-    panel.style.left = Math.max(left + 8, Math.min(box.left, left + width - rect.width - 8)) + 'px';
+    const toolbar = popup.kind === 'emoji' && anchor.closest('.message-actions');
+    const desiredX = toolbar ? toolbar.getBoundingClientRect().right - rect.width : box.left;
+    panel.style.left = Math.max(left + 8, Math.min(desiredX, left + width - rect.width - 8)) + 'px';
     panel.style.top = Math.max(top + 8, Math.min(desiredY, top + height - rect.height - 8)) + 'px';
   }
 
@@ -172,7 +174,11 @@
       for (const entry of values) {
         if (!emojis.has(entry.emoji) || !(entry.count > 0)) continue;
         const label = emojis.get(entry.emoji) + ' ' + entry.count + '명, ' + (entry.mine ? '내 반응 취소' : '반응 추가');
-        const chip = button('team-reaction' + (entry.mine ? ' is-mine' : ''), label, entry.emoji + ' ' + entry.count);
+        const chip = button('team-reaction' + (entry.mine ? ' is-mine' : ''), label, '');
+        const glyph = document.createElement('span');
+        glyph.className = 'team-reaction-emoji';
+        glyph.textContent = entry.emoji;
+        chip.append(glyph, ' ' + entry.count);
         chip.dataset.emoji = entry.emoji;
         chip.setAttribute('aria-pressed', String(Boolean(entry.mine)));
         chip.addEventListener('click', () => void change(entry.emoji, !entry.mine));
@@ -188,7 +194,7 @@
       try {
         const updated = await onChange(emoji, active);
         if (!Array.isArray(updated)) return;
-        const focused = group.contains(document.activeElement);
+        const focused = group.contains(document.activeElement) || document.activeElement === add;
         values = updated;
         render();
         if (focused) {

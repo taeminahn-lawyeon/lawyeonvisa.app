@@ -16,21 +16,22 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/team/app.css?v=20261211-4">
-  <link rel="stylesheet" href="/team/message-actions.css?v=20261210-5">
+  <link rel="stylesheet" href="/team/app.css?v=20261211-6">
+  <link rel="stylesheet" href="/team/message-actions.css?v=20261211-6">
   <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-32">
-  <link rel="stylesheet" href="/team/workspace-tree.css?v=20261210-32">
+  <link rel="stylesheet" href="/team/workspace-tree.css?v=20261211-6">
   <link rel="stylesheet" href="/team/team-directory.css?v=1">
   <link rel="stylesheet" href="/team/video-clips.css?v=20261210-27">
-  <link rel="stylesheet" href="/team/reaction-library.css?v=1">
+  <link rel="stylesheet" href="/team/reaction-library.css?v=20261211-6">
   <link rel="stylesheet" href="/team/sharing.css?v=1">
   <link rel="stylesheet" href="/team/work-items.css?v=1">
   <link rel="stylesheet" href="/team/channel-work.css?v=20261210-32">
-  <script src="/team/social.js?v=20261210-3" defer></script>
+  <link rel="stylesheet" href="/team/thread-feed.css?v=1">
+  <script src="/team/social.js?v=20261211-6" defer></script>
   <script src="/team/formatting.js?v=20261210-1" defer></script>
-  <script src="/team/workspace-tree.js?v=20261210-31" defer></script>
+  <script src="/team/workspace-tree.js?v=20261211-6" defer></script>
   <script src="/team/navigation-admin.js?v=20261210-28" defer></script>
-  <script src="/team/message-actions.js?v=20261210-27" defer></script>
+  <script src="/team/message-actions.js?v=20261211-6" defer></script>
   <script src="/team/channel-work.js?v=20261210-3" defer></script>
   <script src="/team/conversation-tabs.js?v=20261211-3" defer></script>
   <script src="/team/drafts.js?v=20261210-2" defer></script>
@@ -49,7 +50,8 @@
   <script src="/team/workflows.js?v=20261210-1" defer></script>
   <script src="/team/file-preview.js?v=3" defer></script>
   <script src="/team/file-thumbnails.js?v=3" defer></script>
-  <script src="/team/app.js?v=20261211-3" defer></script>
+  <script src="/team/thread-feed.js?v=1" defer></script>
+  <script src="/team/app.js?v=20261211-6" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -178,7 +180,7 @@
         aria-label="채널 목록 너비" title="드래그하거나 좌우 화살표로 너비 조절 · 두 번 클릭하면 기본 너비" tabindex="0" hidden></div>
     </nav>
     <button type="button" id="nav-shade" class="nav-shade" aria-label="채널 목록 닫기" tabindex="-1"></button>
-    <main class="pane" aria-labelledby="channel-title">
+    <main class="pane" id="channel-pane" aria-labelledby="channel-title">
       <header class="pane-header">
         <button type="button" id="nav-open" class="icon-button mobile-only" aria-label="채널 목록 열기"><svg class="icon"><use href="#i-menu"/></svg></button>
         <span id="channel-symbol" class="channel-symbol" aria-hidden="true">#</span>
@@ -211,6 +213,18 @@
       </section>
       <section id="room-bookmarks" class="channel-work-panel" role="tabpanel" aria-labelledby="tab-bookmarks" hidden></section>
       <section id="channel-work-panel" class="channel-work-panel" role="tabpanel" aria-labelledby="tab-canvas" tabindex="0" hidden></section>
+    </main>
+    <main id="thread-feed" class="pane" aria-labelledby="thread-feed-title" hidden>
+      <header class="pane-header">
+        <button type="button" id="feed-nav" class="icon-button mobile-only" aria-label="채널 목록 열기" aria-controls="team-sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+        <h1 id="thread-feed-title" tabindex="-1">스레드</h1>
+        <button type="button" id="feed-refresh" class="icon-button" aria-label="스레드 새로고침" title="스레드 새로고침"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg></button>
+      </header>
+      <div class="thread-scroll" tabindex="0" aria-label="스레드 목록">
+        <div id="thread-feed-list"></div>
+        <p id="thread-feed-status" class="list-notice" role="status"></p>
+        <button type="button" id="feed-more" class="history-button" hidden>스레드 더 보기</button>
+      </div>
     </main>
     <aside id="thread" class="thread" aria-labelledby="thread-title" hidden>
       <header class="thread-header">

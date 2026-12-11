@@ -9,6 +9,7 @@
   const root = {id:thread, body:'Test thread', author_name:person.name, author_id:person.id,
     created_at:'2026-12-10T00:00:00Z', display_author:'staff', replies:0, attachments:[]};
   const preview = scenario === 'attachments' ? attachmentFixture(window.qaSamples, room, root) : null;
+  const feed = scenario === 'threads' ? threadFeedFixture(room, root) : null;
   const credential = 'qa-google-only', session = 'qa-messenger-only';
   const nativeFetch = window.fetch.bind(window);
   const phaseKey = 'qa.browser.phase';
@@ -50,8 +51,13 @@
       rosterChecks++;
       if (offline) throw new TypeError('Failed to fetch');
       if (phase === 'deny') return Response.json({error:'Session denied'}, {status:scenario === 'expired' ? 401 : 403});
+      if (feed) return Response.json({staff:person, directory:[person], ...feed.roster});
       return Response.json({staff:person, directory:[person], channels:[room], capabilities:preview
         ? {conversationFiles:true, attachments:{max_files:4, max_total_bytes:10485760}} : {}});
+    }
+    if (feed) {
+      const response = feed.response(route, target.searchParams, options);
+      if (response) return response;
     }
     if (preview) {
       const response = await preview.response(route, target);
@@ -158,7 +164,10 @@
 
   window.addEventListener('load', async () => {
     try {
-      if (scenario === 'attachments') {
+      if (feed) {
+        await signIn();
+        await feed.exercise({until, check, byId});
+      } else if (scenario === 'attachments') {
         await signIn();
         await preview.exercise({until, check});
       } else if (scenario === 'sign-in') {

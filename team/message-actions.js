@@ -194,13 +194,50 @@
       void app.sync();
     } catch (err) { if (current(ctx) && !app.authError(err)) app.notify(feedback(err)); }
   }
+  function actionIcon(button, pathData) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(ns, 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', pathData);
+    icon.append(path);
+    button.replaceChildren(icon);
+  }
+  // Keep the original controls and their event handlers together, even in narrow threads.
+  function arrange(content) {
+    const meta = content.querySelector('.message-meta');
+    if (!meta) return;
+    const add = content.querySelector('.team-reaction-add');
+    const reply = content.querySelector('.reply-link.is-empty');
+    const bar = meta.querySelector('.message-actions') || node('span', 'message-actions');
+    const more = bar.querySelector('.message-more');
+    if (!add && !reply && !more) return;
+    const details = node('span', 'message-details');
+    bar.remove();
+    details.append(...meta.childNodes);
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', '메시지 도구');
+    meta.append(details, bar);
+    if (add) {
+      actionIcon(add, 'M14 2.2A10 10 0 1 0 21.8 10 M16 5h6 M19 2v6 M8 14a5 5 0 0 0 8 0 M9 10h.01 M15 10h.01');
+      bar.insertBefore(add, more);
+    }
+    if (reply) {
+      reply.title = '스레드에 답글 쓰기';
+      reply.setAttribute('aria-label', reply.title);
+      actionIcon(reply, 'M7 3.5h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-6L5 21v-4a4 4 0 0 1-2-3.5v-6a4 4 0 0 1 4-4Z M8 9h8 M8 13h5');
+      bar.insertBefore(reply, more);
+    }
+  }
   function attach(meta, row, channel) {
     if (!app || !channel || row.deleted_at) return;
     if (row.edited_at) meta.append(node('span', 'message-edited', '수정됨'));
     if (row.pinned) meta.append(node('span', 'message-marker', '고정됨'));
     if (row.saved) meta.append(node('span', 'message-marker', '저장됨'));
     const bar = node('span', 'message-actions');
-    const trigger = control('⋯', open, 'message-more');
+    const trigger = control('', open, 'message-more');
+    actionIcon(trigger, 'M5 12h.01 M12 12h.01 M19 12h.01');
     const ctx = {row, channel, session: app.getSession(), trigger, open};
     messages.set(meta, ctx);
     if (canEdit(ctx)) bar.classList.add('is-own');
@@ -324,5 +361,5 @@
       e.preventDefault(); options[next].focus();
     }, true);
   }
-  window.MessengerActions = { init, attach, setEnabled, clear, editMessage, editingId };
+  window.MessengerActions = { init, attach, arrange, setEnabled, clear, editMessage, editingId };
 })();

@@ -1,15 +1,28 @@
-.message-meta { position: relative; }
-.message-actions { margin-left: auto; display: inline-flex; align-self: flex-start; }
-.message-more {
-  display: inline-grid; place-items: center; width: 1.9rem; min-height: 1.55rem;
-  padding: 0 .25rem; border: 1px solid transparent; border-radius: .35rem;
-  color: var(--muted); background: transparent;
-  font: 600 1.2rem/1 var(--ui-font);
+.message-meta:has(.message-actions) { align-items: flex-start; flex-wrap: nowrap; }
+.message-details {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .12rem .45rem;
+  min-width: 0; overflow-wrap: anywhere;
 }
-.message-actions.is-own .message-more { border-color: var(--line); color: var(--secondary-ink); }
-.message-more:hover, .message-more:focus-visible, .message-more[aria-expanded="true"] {
-  border-color: var(--control-line); background: var(--hover); color: var(--ink);
+.message-actions {
+  display: inline-flex; flex: none; align-items: center;
+  margin: -.42rem 0 -.2rem auto; padding: 1px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: .55rem;
+  box-shadow: 0 1px 4px var(--shadow-soft);
 }
+.message-actions > button {
+  display: inline-grid; place-items: center; width: 2rem; height: 2rem;
+  margin: 0; padding: 0; border: 0; border-radius: .4rem;
+  color: var(--secondary-ink); background: transparent;
+}
+.message-actions > button > svg {
+  width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+}
+.message-actions .message-more > svg { stroke-width: 3.25; }
+.message-actions > button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: var(--hover); color: var(--ink);
+}
+.message-actions > button:focus-visible { outline-offset: -2px; }
 .message-edited, .message-marker { font-size: .75rem; color: var(--muted); font-weight: 400; }
 .message-marker { color: var(--secondary-ink); }
 .message-menu {
@@ -54,14 +67,14 @@
 }
 .message-edit-input:focus { outline: 0; }
 .message-inline-editor:focus-within { border-color: var(--focus); }
-@media (hover: hover) {
-  .message-actions:not(.is-own) .message-more { opacity: 0; }
-  .message:hover .message-more, .message:focus-within .message-more { opacity: 1; }
-  .message .team-reaction-add, .message .reply-link.is-empty { right: 3.95rem; }
-  .message:has(.reply-link.is-empty) .team-reaction-add { right: 8.65rem; }
+@media (hover: hover) and (pointer: fine) and (min-width: 761px) {
+  .message:not(:hover, :focus-within) .message-actions:not(:has([aria-expanded="true"])) {
+    opacity: 0; pointer-events: none;
+  }
 }
-@media (hover: none), (max-width: 760px) {
-  .message-more, .message-actions:not(.is-own) .message-more { min-width: 2.4rem; min-height: 2.25rem; opacity: 1; }
+@media (hover: none), (pointer: coarse), (max-width: 760px) {
+  .message-actions { margin-block: -.5rem -.3rem; background: transparent; border: 0; padding: 0; box-shadow: none; }
+  .message-actions > button { width: 2.5rem; height: 2.5rem; }
   .message-menu-item { min-height: 2.65rem; }
   .message-action-footer button { min-height: 2.4rem; }
 }
