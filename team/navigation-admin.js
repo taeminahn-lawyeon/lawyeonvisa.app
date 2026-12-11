@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const actions = { create: '채널 추가', rename: '이름 변경', move: '채널 이동', invite: '참여자 초대', lifecycle: '보관·참여자 관리', delete: '채널 삭제' };
+  const actions = { create: '채널 추가', rename: '이름 변경', move: '채널 이동', invite: '참여자 초대', lifecycle: '참여자 관리', archive: '채널 보관', archived: '보관한 채널', delete: '채널 삭제' };
   const phaseKeys = { inquiry: 'inquiries', active: 'active_cases', closed: 'closed_cases' };
   const serviceAuthor = '626f7400-0000-4000-8000-000000000001';
   const maxLevels = 3;
@@ -61,7 +61,10 @@
       (room.nav_visible === true || (!room.nav_id && Object.hasOwn(phaseKeys,room.case_phase))));
     for (const room of [...matters,...archived]) byId.set(room.id, room);
     const label = room => {
-      if (room.archived_at) return room.name + ' (보관됨)';
+      if (room.archived_at && room.nav_id) {
+        const parent = byKey.get(room.nav_parent);
+        return [...(parent ? paths.get(parent.id).path.map(row => row.name) : []), room.name].join(' › ');
+      }
       if (!room.nav_id) {
         const bucket = byKey.get(phaseKeys[room.case_phase]);
         return [...(bucket ? paths.get(bucket.id).path.map(row => row.name) : []), room.name].join(' › ');
@@ -91,7 +94,16 @@
       (room.nav_parent || null) === (parentId ? byId.get(parentId)?.nav_id : null));
     const folders = new Set([phaseKeys.active, ...rooms.map(row => row.nav_parent), ...matters.map(row => phaseKeys[row.case_phase])]);
     const isFolder = room => Boolean(room?.nav_id && folders.has(room.nav_id));
-    return { rooms, matters, archived, byKey, byId, label, parents, siblings, isFolder };
+    // Case lists accept new conversations independently of the navigation depth limit.
+    function destinations(moving) {
+      const options = parents(moving);
+      if (!moving) for (const key of Object.values(phaseKeys)) {
+        const bucket = byKey.get(key);
+        if (bucket && !options.includes(bucket)) options.push(bucket);
+      }
+      return options;
+    }
+    return { rooms, matters, archived, byKey, byId, label, parents, destinations, siblings, isFolder };
   }
 
   function invitees(room) {
@@ -99,21 +111,17 @@
     return app.getPeople().filter(person => person.id !== serviceAuthor && !existing.has(person.id));
   }
 
-  function lifecycleLabel(room) {
-    if (room?.archived_at) return '보관 해제·참여자 관리';
-    return room?.nav_id ? '참여자 관리' : actions.lifecycle;
-  }
-
   function permitted(tree, mode, room) {
     if (mode === 'create') return true;
     if (!room || tree.byId.get(room.id) !== room) return false;
-    if (mode === 'lifecycle') {
-      if (!app.manageLifecycle || (app.canManageLifecycle && !app.canManageLifecycle()) ||
-          tree.isFolder(room) || room.kind !== 'case' || room.sidebar_group === 'case_root' ||
-          room.can_rename !== true) return false;
-      // Structural channels cannot be archived, so only show this if someone can be removed.
-      return !room.nav_id || Boolean(room.archived_at) || (room.members || []).some(person =>
-        person.id !== serviceAuthor && person.id !== app.getStaffId?.());
+    if (mode === 'archive' || mode === 'archived' || mode === 'lifecycle') {
+      if (!app.manageLifecycle || !app.canManageLifecycle?.() || room.kind !== 'case' ||
+          room.sidebar_group === 'case_root' || tree.isFolder(room)) return false;
+      if (mode === 'archived') return Boolean(room.archived_at);
+      if (room.archived_at || room.can_rename !== true) return false;
+      if (mode === 'archive') return !room.nav_id || (!Object.values(phaseKeys).includes(room.nav_id) &&
+        !tree.archived.some(row => row.nav_parent === room.nav_id));
+      return (room.members || []).some(person => person.id !== serviceAuthor && person.id !== app.getStaffId?.());
     }
     if (mode === 'delete') return app.removeChannel && room.can_delete === true &&
       room.kind !== 'announcement' && room.sidebar_group !== 'case_root';
@@ -216,7 +224,7 @@
     const active = app.getActive?.(), selected = channel || active;
     const modal = app.beginDialog('채널 관리');
     const state = {
-      mode: action, target: selected?.kind === 'direct' ? '' : selected?.id || '', kind: 'work',
+      mode: action, target: selected?.kind === 'direct' ? '' : selected?.id || '',
       name: '', expected: '', parent: '', before: '', phase: initialPhase, expectedPhase: '', version: null
     };
     const selectedPeople = new Set();
@@ -251,9 +259,10 @@
       state.phase = state.expectedPhase || window.WorkspaceTree?.phaseOf?.(room?.nav_id) || initialPhase || 'active';
       selectedPeople.clear();
       // Creating next to a conversation must never silently turn it into a folder.
-      if (state.mode === 'create' && room?.nav_id) {
-        const parent = tree.isFolder(room) ? room : tree.byKey.get(room.nav_parent);
-        if (parent && tree.parents(null).includes(parent)) state.parent = parent.id;
+      if (state.mode === 'create' && room) {
+        const parent = !room.nav_id ? tree.byKey.get(phaseKeys[room.case_phase]) :
+          tree.isFolder(room) ? room : tree.byKey.get(room.nav_parent);
+        if (parent && tree.destinations(null).includes(parent)) state.parent = parent.id;
       }
       if (state.mode === 'move' && room?.nav_id) {
         state.parent = room.nav_parent ? tree.byKey.get(room.nav_parent)?.id || 'unavailable' : '';
@@ -305,57 +314,69 @@
     function chooseAction(action) {
       if (!current() || busy) return;
       state.mode = action;
-      state.kind = 'work';
       initialValues();
       render();
     }
 
-    function chooseRoom(id) {
-      if (!current() || busy) return;
-      state.target = id;
-      // Confirmation and selected invitees belong to one room only.
-      state.mode = 'overview';
-      initialValues();
-      render('', 'channel');
+    function command(key, label, run = () => chooseAction(key), css) {
+      const control = button(label || actions[key], run, css);
+      control.dataset.action = key;
+      return control;
+    }
+
+    function manage(room, key) {
+      if (busy || !current()) return;
+      const live = layout(), selected = live.byId.get(room.id);
+      if (!permitted(live, key, selected) || selected.name !== room.name) {
+        void reload(false, '채널 정보가 변경되었습니다. 최신 목록을 확인해 주세요.');
+        return;
+      }
+      app.manageLifecycle(selected, key === 'lifecycle' ? undefined : key === 'archived' ? 'unarchive' : 'archive');
     }
 
     function roomPicker(form, fields) {
-      const rows = [...tree.rooms, ...tree.matters, ...tree.archived].map(row => [row.id,
-        tree.label(row) + (tree.isFolder(row) ? ' (폴더)' : '')]);
-      const target = select('channel', [['', '관리할 채널 선택'], ...rows], state.target);
-      target.addEventListener('change', () => chooseRoom(target.value));
+      const mode = state.mode, browsing = mode === 'overview';
+      const rows = mode === 'archived' ? tree.archived : [...tree.rooms, ...tree.matters];
+      const choices = rows.filter(room => browsing || permitted(tree, mode, room));
       const search = element('input');
       search.type = 'search'; search.name = 'channelSearch'; search.autocomplete = 'off';
       search.placeholder = '채널 이름이나 상위 경로 검색';
       search.setAttribute('aria-label', '채널 검색');
       const matches = element('div', 'navigation-admin-results');
-      matches.hidden = true;
-      search.addEventListener('input', () => {
-        const query = search.value.trim().toLocaleLowerCase();
-        fields.hidden = Boolean(query);
-        matches.hidden = !query;
+      function draw() {
+        const words = search.value.trim().toLocaleLowerCase().split(/\s+/);
         matches.replaceChildren();
-        if (!query) return;
-        const words = query.split(/\s+/);
-        for (const [id, path] of rows) {
-          const label = path.toLocaleLowerCase();
-          if (words.every(word => label.includes(word))) {
-            matches.append(button(path, () => chooseRoom(id), 'navigation-admin-result'));
-          }
+        for (const room of choices) {
+          const path = tree.label(room);
+          if (!words.every(word => path.toLocaleLowerCase().includes(word))) continue;
+          const result = button(path + (tree.isFolder(room) ? ' (폴더)' : ''), () => {
+            if (!current() || busy) return;
+            if (!browsing) { manage(room, mode); return; }
+            state.target = room.id;
+            initialValues();
+            render('', 'selected');
+          }, 'navigation-admin-result');
+          result.dataset.channel = room.id;
+          if (room.id === state.target) result.setAttribute('aria-current', 'true');
+          matches.append(result);
         }
-        if (!matches.childElementCount) matches.append(element('p', 'field-note', '일치하는 채널이 없습니다.'));
-      });
+        if (!matches.childElementCount) matches.append(element('p', 'field-note', search.value.trim() ?
+          '일치하는 채널이 없습니다.' : mode === 'archived' ? '보관한 채널이 없습니다.' :
+          browsing ? '관리할 채널이 없습니다.' : '보관할 수 있는 채널이 없습니다.'));
+        fields.hidden = Boolean(search.value.trim());
+      }
+      search.addEventListener('input', draw);
       search.addEventListener('keydown', event => {
         if (event.isComposing || event.keyCode === 229) return;
         if (event.key === 'Enter' || event.key === 'ArrowDown') {
           event.preventDefault();
           const first = matches.querySelector('button');
           if (event.key === 'Enter' && first && matches.childElementCount === 1) first.click();
-          else (first || target).focus();
+          else first?.focus();
         }
       });
+      draw();
       form.append(search, matches);
-      fields.append(field('대상 채널', target));
     }
 
     function canNotify(tree, room) {
@@ -366,10 +387,12 @@
     function overview(fields, room, enabled) {
       if (!room) return;
       const folder = tree.isFolder(room);
-      const type = room.archived_at ? '보관됨' : folder ? '폴더' : room.kind === 'announcement' ? '공지 채널' : room.nav_id ? '업무 채널' : '사건 채널';
+      const type = room.archived_at ? '보관한 채널' : folder ? '폴더' : room.kind === 'announcement' ? '공지 채널' : '채널';
       const info = element('section', 'navigation-admin-info');
+      info.dataset.channel = room.id;
+      info.tabIndex = -1;
       const currentRoom = room.id === active?.id;
-      info.append(element('span', 'field-label', (currentRoom ? '현재 채널 · ' : '') + type),
+      info.append(element('span', 'field-label', currentRoom && type === '채널' ? '현재 채널' : type),
         element('strong', '', tree.label(room)));
       if (folder) {
         info.append(element('p', 'field-note', '폴더는 목록을 펼치고 접는 용도입니다. 참여자와 알림은 하위 채널별로 관리하세요.'));
@@ -382,24 +405,21 @@
         }
       }
       const quick = element('div', 'navigation-admin-quick');
-      if (enabled('invite')) quick.append(button(actions.invite, () => chooseAction('invite')));
-      if (enabled('lifecycle')) quick.append(button(lifecycleLabel(room), () => {
-        if (busy || !current()) return;
-        const live = layout(), selected = live.byId.get(room.id);
-        if (permitted(live, 'lifecycle', selected)) app.manageLifecycle(selected);
-        else void reload(false, '참여자 관리 권한이 변경되었습니다. 채널을 다시 확인해 주세요.');
-      }));
-      if (canNotify(tree, room)) quick.append(button('내 알림 설정', () => {
+      for (const key of ['rename', 'move', 'invite']) if (enabled(key)) quick.append(command(key));
+      if (enabled('lifecycle')) quick.append(command('lifecycle', null, () => manage(room, 'lifecycle')));
+      if (enabled('archived')) quick.append(command('archived', '보관 해제', () => manage(room, 'archived')));
+      if (canNotify(tree, room)) quick.append(command('notify', '내 알림 설정', () => {
         if (busy || !current()) return;
         const live = layout(), selected = live.byId.get(room.id);
         if (canNotify(live, selected)) window.MessengerDelivery.preferences(false, selected);
         else void reload(false, '알림 설정을 변경할 채널을 다시 확인해 주세요.');
       }));
-      if (app.canPurge?.() && app.openDeleted) quick.append(button('삭제한 메시지', () => {
+      if (!folder && app.canPurge?.() && app.openDeleted) quick.append(command('purge', '삭제한 메시지', () => {
         if (busy || !current() || !app.canPurge()) return;
         const selected = layout().byId.get(room.id);
         if (selected) app.openDeleted(selected);
       }));
+      if (enabled('delete')) quick.append(command('delete', null, undefined, 'secondary navigation-remove'));
       if (quick.childElementCount) info.append(quick);
       fields.append(info);
     }
@@ -410,42 +430,44 @@
       const fields = element('div', 'dialog-fields');
       const room = tree.byId.get(state.target);
       const enabled = key => permitted(tree, key, room);
-      if (!enabled(state.mode)) state.mode = 'overview';
-      const viewing = state.mode === 'overview';
-      const choices = [['overview', '작업 선택'], ...Object.entries(actions).filter(([key]) => enabled(key))
-        .map(([key, label]) => [key, key === 'lifecycle' ? lifecycleLabel(room) : label])];
-      const mode = select('action', choices, state.mode);
-      mode.addEventListener('change', () => chooseAction(mode.value));
+      const archiving = state.mode === 'archive' || state.mode === 'archived';
+      if (!archiving && !enabled(state.mode)) state.mode = 'overview';
       const moving = state.mode === 'move';
       const creating = state.mode === 'create';
       const renaming = state.mode === 'rename';
       const inviting = state.mode === 'invite';
       const deleting = state.mode === 'delete';
-      const managingLifecycle = state.mode === 'lifecycle';
-      const creatingMatter = creating && state.kind === 'matter';
+      const newPhase = creating && window.WorkspaceTree.phaseOf(tree.byId.get(state.parent)?.nav_id);
       const movingMatter = moving && Boolean(room?.case_phase) && !room?.nav_id;
-      const hierarchy = creating && !creatingMatter || moving && Boolean(room?.nav_id);
+      const hierarchy = creating || moving && Boolean(room?.nav_id);
       const validTarget = enabled(state.mode);
-      if (viewing) {
+      const error = element('p', 'dialog-error', notice);
+      error.setAttribute('role', 'alert');
+      if (state.mode === 'overview' || archiving) {
         const shortcuts = element('div', 'navigation-admin-create');
-        shortcuts.append(button('업무 채널 추가', () => chooseAction('create')));
-        if (app.createCase) shortcuts.append(button('사건 채널 추가', () => {
-          if (!busy && current()) app.createCase(state.phase);
-        }));
+        form.addEventListener('submit', event => event.preventDefault());
         form.append(shortcuts);
+        if (archiving) {
+          const restoring = state.mode === 'archived';
+          shortcuts.append(command('overview', '채널 관리'), restoring ? command('archive') : command('archived'));
+          form.append(element('strong', '', restoring ? '보관을 해제할 채널 선택' : '보관할 채널 선택'));
+        } else {
+          shortcuts.append(command('create', null, undefined, 'primary'));
+          if (app.canManageLifecycle?.()) shortcuts.append(command('archive'));
+          overview(fields, room, enabled);
+        }
+        roomPicker(form, fields);
+        form.append(fields, error);
+        modal.body.replaceChildren(form);
+        const selected = form.querySelector('[aria-current="true"]');
+        if (selected) selected.parentNode.scrollTop = selected.offsetTop - selected.parentNode.offsetTop;
+        const focus = focusName === 'selected' && form.querySelector('.navigation-admin-info');
+        (focus || shortcuts.firstChild).focus();
+        return;
       }
-      if (!creating) roomPicker(form, fields);
-      if (viewing) overview(fields, room, enabled);
-      if (room || !viewing) fields.append(field('작업', mode));
-      if (creating && app.createCase) {
-        const kind = select('kind',[['work','업무 채널'],['matter','의뢰인 사건 채널']],state.kind);
-        fields.append(field('채널 유형',kind));
-        kind.addEventListener('change',() => {
-          state.kind = kind.value; render('', 'kind');
-        });
-      }
+      fields.append(element('strong', '', creating ? actions.create : actions[state.mode] + ' · ' + tree.label(room)));
       let composing = false, compositionEnter = false;
-      if (renaming || creating && !creatingMatter) {
+      if (renaming || creating) {
         const name = element('input');
         name.type = 'text'; name.name = 'name'; name.autocomplete = 'off'; name.required = true;
         name.value = state.name;
@@ -482,14 +504,14 @@
         fields.append(warning);
       }
       if (hierarchy) {
-        const parentRows = tree.parents(moving ? room : null);
+        const parentRows = tree.destinations(moving ? room : null);
         const parentOptions = [['', '최상위'], ...parentRows.map(row =>
           [row.id, tree.label(row) + (tree.isFolder(row) ? '' : ' (폴더로 전환)')])];
         const hasParent = parentOptions.some(([id]) => id === state.parent);
         if (!hasParent) parentOptions.unshift([state.parent, '상위 채널을 다시 선택하세요']);
         const parent = select('parent', parentOptions, state.parent);
         if (!hasParent) parent.options[0].disabled = true;
-        fields.append(field('상위 채널', parent));
+        fields.append(field(creating ? '위치' : '상위 채널', parent));
         const destination = tree.byId.get(state.parent);
         const peers = hasParent ? tree.siblings(state.parent, moving ? room : null) : [];
         const beforeOptions = [['', '맨 뒤'], ...peers.map(row => [row.id, row.name + ' 앞'])];
@@ -497,7 +519,7 @@
         if (!hasBefore) beforeOptions.unshift([state.before, '순서를 다시 선택하세요']);
         const before = select('before', beforeOptions, state.before);
         if (!hasBefore) before.options[0].disabled = true;
-        fields.append(field('표시 순서', before));
+        if (moving) fields.append(field('표시 순서', before));
         if (hasParent) confirmConversion(destination);
         validPosition = hasParent && hasBefore;
         if (moving && validPosition && (room.nav_parent || '') === (destination?.nav_id || '')) {
@@ -527,7 +549,6 @@
         }
         confirmConversion(tree.byKey.get(phaseKeys[state.phase]));
       }
-      if (creatingMatter) fields.append(element('p','field-note','사건 이름과 문의·진행·종결 중 어느 목록에 둘지 다음 화면에서 정합니다.'));
       if (inviting && validTarget) {
         const members = room.members || [];
         fields.append(element('h3','field-label','현재 참여자'),
@@ -550,36 +571,26 @@
           fields.append(group);
         }
       }
-      const error = element('p', 'dialog-error', notice);
-      error.setAttribute('role', 'alert');
-      if (viewing) {
-        form.addEventListener('submit', event => event.preventDefault());
-        form.append(fields, error);
-        modal.body.replaceChildren(form);
-        (form.elements.namedItem(focusName || 'channel') || mode).focus();
-        return;
-      }
       const bar = element('div', 'dialog-actions');
-      const cancel = button('취소', () => chooseAction('overview'));
-      const save = element('button', deleting ? 'message-delete-confirm' : 'primary', deleting ? '채널 영구 삭제' : (creatingMatter || managingLifecycle) ? '다음' : actions[state.mode]);
+      const cancel = command('overview', '취소');
+      const save = element('button', deleting ? 'message-delete-confirm' : 'primary', deleting ? '채널 영구 삭제' : actions[state.mode]);
       save.type = deleting ? 'button' : 'submit';
       function updateSave() {
         const name = state.name.trim();
         save.disabled = !validTarget || !validPosition || (inviting && !selectedPeople.size) ||
           (deleting && confirmation?.value !== state.expected) ||
-          (renaming && name === state.expected.trim()) || ((renaming || creating && !creatingMatter) && !name) ||
+          (renaming && name === state.expected.trim()) || ((renaming || creating) && !name) ||
           (folderConsent && !folderConsent.checked);
       }
       updateSave();
       bar.append(cancel, save); fields.append(error, bar); form.append(fields);
       modal.body.replaceChildren(form);
-      (form.elements.namedItem(focusName || (moving ? 'parent' : 'name')) || mode).focus();
+      (form.elements.namedItem(focusName || (movingMatter ? 'casePhase' : moving ? 'parent' : deleting ? 'confirmation' : 'name')) || cancel).focus();
       if (renaming && !focusName) form.elements.namedItem('name').select();
       async function submit(event) {
         event.preventDefault();
         if (busy || fields.hidden || save.disabled || composing || compositionEnter || !form.isConnected || !current()) return;
         if (deleting && (!confirmation || confirmation.value !== state.expected)) return;
-        if (creatingMatter) { app.createCase(state.phase); return; }
         const live = layout(), liveRoom = live.byId.get(state.target);
         const bucket = movingMatter && live.byKey.get(phaseKeys[state.phase]);
         if ((hierarchy && (!app.canManage() || !Number.isSafeInteger(state.version))) ||
@@ -588,13 +599,12 @@
             (movingMatter && (liveRoom.case_phase !== state.expectedPhase ||
               (bucket && !live.isFolder(bucket) && !folderConsent?.checked) ||
               (state.before && (!app.canOrderCases?.() || !casesIn(live,state.phase).some(c => c.id === state.before))))) ||
-            (hierarchy && ((state.parent && !live.parents(moving ? liveRoom : null).some(row => row.id === state.parent)) ||
+            (hierarchy && ((state.parent && !live.destinations(moving ? liveRoom : null).some(row => row.id === state.parent)) ||
               (state.parent && !live.isFolder(live.byId.get(state.parent)) && !folderConsent?.checked) ||
               (state.before && !live.siblings(state.parent, moving ? liveRoom : null).some(row => row.id === state.before))))) {
           await reload(false, '채널 목록이 변경되었습니다. 최신 이름과 위치를 확인한 후 다시 저장해 주세요.');
           return;
         }
-        if (managingLifecycle) { app.manageLifecycle(liveRoom); return; }
         const name = form.elements.namedItem('name')?.value.trim() || '';
         if ((creating || renaming) && (!name || [...name].length > 100 || /[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/u.test(name))) {
           error.textContent = '채널 이름은 제어 문자 없이 1~100자로 입력해 주세요.';
@@ -615,6 +625,10 @@
           }
           route = app.path('channel-info',{channel:state.target});
           payload = { action:'invite', members };
+        } else if (newPhase) {
+          route = 'channels';
+          payload = { kind: 'case', casePhase: newPhase, name,
+            members: [...new Set([app.getStaffId(), ...app.getDefaultMembers()])] };
         } else if (creating) {
           const draft = JSON.stringify([name, state.parent, state.before]);
           if (createAttempt?.draft !== draft) createAttempt = { draft, id: crypto.randomUUID() };
@@ -671,7 +685,7 @@
           return;
         }
         app.closeDialog(); app.notify(completed.note);
-          if (state.mode === 'move' && savedRoom) window.WorkspaceTree.reveal?.(savedRoom.id);
+        if (state.mode === 'move' && savedRoom) window.WorkspaceTree.reveal?.(savedRoom.id);
         if (completed.created && savedRoom && (!app.isChannel || app.isChannel(savedRoom))) app.openChannel(savedRoom);
       } catch (e) {
         if (current() && !app.authError(e)) message(completed.note + ' 채널 목록을 다시 불러와 주세요.', () => void finish());

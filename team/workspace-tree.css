@@ -20,24 +20,6 @@
 .workspace-tree-empty { padding: .36rem .33rem; color: var(--rail-muted); font-size: .82rem; }
 .workspace-tree-folder .workspace-tree-mark::before { content: ''; width: .36rem; height: .36rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 .workspace-tree-folder[aria-expanded="true"] .workspace-tree-mark::before { transform: rotate(45deg); }
-.workspace-tree-more {
-  flex: 0 0 1.7rem; min-height: 1.8rem; border: 0; padding: 0; border-radius: .32rem;
-  background: transparent; color: var(--rail-muted); line-height: 1; font-size: 1rem;
-}
-.workspace-tree-more:hover, .workspace-tree-more[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
-@media (hover:hover) and (pointer:fine) {
-  .workspace-tree-row:not(:hover):not(:focus-within) .workspace-tree-more[aria-expanded="false"] { opacity: 0; }
-}
-.workspace-tree-menu {
-  position: fixed; z-index: 2000; width: min(12rem, calc(100vw - 12px)); max-height: calc(100dvh - 12px);
-  overflow-y: auto; padding: .3rem; border: 1px solid var(--line); border-radius: .6rem;
-  background: var(--surface); color: var(--ink); box-shadow: 0 6px 28px var(--shadow-popover);
-}
-.workspace-tree-menu button {
-  display: block; width: 100%; text-align: start; padding: .6rem .75rem; border: 0; border-radius: .38rem;
-  background: transparent; font-size: .9rem;
-}
-.workspace-tree-menu button:is(:hover,:focus-visible) { background: var(--hover); }
 .workspace-tree-row[data-drop] { position: relative; }
 .workspace-tree-row[data-drop="before"]::before, .workspace-tree-row[data-drop="after"]::after {
   content: ''; position: absolute; inset-inline: 0; height: 3px; background: var(--link); border-radius: 2px;
@@ -53,15 +35,18 @@
 }
 .navigation-admin-form, .navigation-admin-form .dialog-fields { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
 .navigation-admin-create, .navigation-admin-quick { display: flex; flex-wrap: wrap; gap: .45rem; }
-.navigation-admin-create button { flex: 1 1 auto; font-weight: 600; }
+.navigation-admin-create button { flex: 1 1 0; font-weight: 600; }
 .navigation-admin-form button { min-height: 2.3rem; }
 .navigation-admin-form select { text-overflow: ellipsis; }
-.navigation-admin-results { max-height: min(18rem, 40dvh); overflow: auto; overscroll-behavior: contain; }
+.navigation-admin-results { max-height: min(13rem, 30dvh); overflow: auto; overscroll-behavior: contain; }
 .navigation-admin-result {
   display: block; width: 100%; text-align: start; padding: .55rem; border: 0; border-radius: .35rem;
   background: transparent; color: var(--ink); font-size: .9rem; overflow-wrap: anywhere;
 }
 .navigation-admin-result:hover, .navigation-admin-result:focus-visible { background: var(--hover); }
+.navigation-admin-result[aria-current="true"] { color: var(--link); background: var(--link-soft); font-weight: 650; }
+.navigation-admin-quick .navigation-remove { color: var(--danger); }
+.navigation-admin-form .navigation-admin-info { overflow-wrap: anywhere; }
 .navigation-admin-info {
   display: grid; gap: .35rem; padding: .85rem; border-radius: .55rem; border: 1px solid var(--line);
   background: var(--surface-subtle); line-height: 1.5; min-width: 0;
@@ -77,8 +62,6 @@
 .navigation-admin-warning input { flex: none; margin: .2rem 0 0; width: 1rem; height: 1rem; }
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
   .workspace-tree-mark { flex-basis: 2rem; min-height: 2.5rem; }
-  .workspace-tree-more { flex-basis: 2.5rem; min-height: 2.5rem; }
-  .workspace-tree-menu button { min-height: 2.75rem; }
   .navigation-admin-form button { min-height: 2.75rem; }
   .navigation-admin-quick button { flex-grow: 1; }
   .workspace-dialog .navigation-admin-form :is(input[type="search"], input[type="text"], select) { font-size: 1rem; }

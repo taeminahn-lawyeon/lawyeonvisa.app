@@ -115,6 +115,7 @@ test('a real Chrome profile retains only authorized messenger sessions across re
     await t.test('attachments show thumbnails, preview in the workspace and download only when chosen', () => launch('files','attachments'));
     await t.test('thread feed, replies, reactions and the active case folder work together', () => launch('feed','threads'));
     await t.test('personal lists use the workspace and team profiles require administrator access', () => launch('personal','inbox'));
+    await t.test('phone layout supports presence and channel management', () => launch('personal-phone','inbox','390,844'));
     await t.test('same-tab reload, full browser restart and protected channel/thread', async () => {
       await launch('continuity', 'sign-in');
       await launch('continuity', 'cold-restore');

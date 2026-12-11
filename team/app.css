@@ -337,6 +337,22 @@ h1, h2, p, ul { margin: 0; }
   border-radius: 50%; background: var(--danger); pointer-events: none;
 }
 .nav-item .unread-dot { margin-inline-start: auto; }
+[data-presence-person] :is(.nav-avatar,.avatar) { position: relative; }
+.presence-dot {
+  display: inline-block; flex: none; width: .5rem; height: .5rem;
+  border-radius: 50%; background: #23865e;
+}
+:is(.nav-avatar,.avatar) > .presence-dot {
+  position: absolute; inset-inline-end: -.09rem; bottom: -.09rem;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.dm-list .presence-dot { box-shadow: 0 0 0 2px var(--rail); }
+@media (prefers-color-scheme: dark) {
+  .presence-dot { background: #43c788; }
+}
+@media (forced-colors: active) {
+  .presence-dot { forced-color-adjust: none; background: Highlight; outline: 1px solid Canvas; }
+}
 :is(#nav-open, #feed-nav) { position: relative; }
 :is(#nav-open, #feed-nav) .unread-dot {
   position: absolute; inset: .18rem .18rem auto auto;
