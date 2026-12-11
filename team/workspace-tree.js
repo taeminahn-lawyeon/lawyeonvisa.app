@@ -4,6 +4,7 @@
   const legacy = document.querySelector('#legacy-room-navigation');
   const navigation = document.querySelector('#workspace-navigation');
   const manageButton=document.getElementById('workspace-tree-manage');
+  const menuButtons = ['nav-open','feed-nav'].map(id=>document.getElementById(id)).filter(Boolean);
   if (!tree || !legacy || !navigation) return;
   const retiredSection=legacy.querySelector('[aria-labelledby="other-label"]');
   if(retiredSection) {
@@ -55,10 +56,19 @@
     if(room)scope.select(room);
   }
   const unread = c => Math.max(0,Number(c?.unread)||0);
-  function badge(value,label) {
+  function badge(value) {
     const item = node('span','unread-count',value>99?'99+':String(value));
-    item.setAttribute('aria-label',label || '읽지 않은 메시지 '+value+'개');
+    item.setAttribute('aria-hidden','true');
     return item;
+  }
+  function showMobileCount(count) {
+    for (const menu of menuButtons) {
+      const label = '채널 목록 열기' + (count ? ', 읽지 않은 메시지 '+count+'개' : '');
+      if (menu.getAttribute('aria-label') === label) continue;
+      menu.setAttribute('aria-label',label);
+      menu.querySelector('.unread-count')?.remove();
+      if (count) menu.append(badge(count));
+    }
   }
   function kids(key) {return children.get(key)||[];}
   function total(c,collapsedBranch) {
@@ -105,8 +115,10 @@
         const count=total(room,folder&&!isExpanded);
         if (count) {
           go.classList.add('unread');
-          const includesChildren = folder;
-          go.append(badge(count,includesChildren?'하위 대화 포함 읽지 않은 메시지 '+count+'개':undefined));
+          const summary=(folder?'하위 채널의 ':'')+'읽지 않은 메시지 '+count+'개';
+          go.setAttribute('aria-label',room.name+', '+summary);
+          go.title+=' · '+summary;
+          go.append(badge(count));
         }
         row.append(go);
         li.append(row);
@@ -160,6 +172,7 @@
     event.preventDefault();next?.focus();
   });
   function clear() {
+    showMobileCount(0);
     staffKey=scope=selection=selectedKey=focusKey=signature=restoredSelection=null;
     selectedPath='';treeRooms.clear();children.clear();expanded.clear();
     if(manageButton)manageButton.hidden=true;
@@ -213,6 +226,9 @@
       if(!children.has(key))children.set(key,[]);
       children.get(key).push(room);
     }
+    // Count each reachable leaf once, regardless of which folders are open.
+    const directCount = options.channels.reduce((n,c)=>n+(c.kind==='direct'&&!c.archived_at ? unread(c) : 0),0);
+    showMobileCount(kids(null).reduce((n,c)=>n+total(c,true),directCount));
     for(const group of children.values())group.sort((a,b)=>{
       const aClient=a.nav_id===caseKey(a.id),bClient=b.nav_id===caseKey(b.id);
       if(aClient!==bClient)return aClient?1:-1;

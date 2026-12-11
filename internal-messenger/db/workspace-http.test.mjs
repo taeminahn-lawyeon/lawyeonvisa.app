@@ -216,9 +216,9 @@ test('private workspace requests on PostgreSQL', async t => {
     const set=(mode,preview)=>({action:'preferences',alert_mode:mode,show_preview:preview});
     const settings=()=>json(teammate,'delivery?view=settings');
     assert.equal((await settings()).show_preview,true);
-    await json(teammate,'delivery',{...set('mute',false),staff_id:operator.id},400);
+    await json(teammate,'delivery',{...set('mute',false),staff_id:(await json(manager,'channels')).staff.id},400);
     await json(teammate,'delivery',set('mentions','false'),400);
-    await json(teammate,'delivery',set('all',false));
+    await json(teammate,'delivery',set('all',false),200);
     assert.equal((await settings()).alert_mode,'all');
     assert.equal((await json(manager,'delivery?view=settings')).show_preview,true);
     const feed=since=>json(teammate,'delivery?view=feed'+(since?'&since='+encodeURIComponent(since):''));
@@ -229,12 +229,12 @@ test('private workspace requests on PostgreSQL', async t => {
     assert.equal(hidden.sender,null);assert.equal(hidden.label,null);
     assert.equal((await rosterRoom(teammate,room)).unread,2);
     assert.equal((await rosterRoom(manager,room)).unread,0);
-    await json(teammate,'read?channel='+room,{messageId:root.id});
+    await json(teammate,'read?channel='+room,{messageId:root.id},200);
     const pending=await rosterRoom(teammate,room);
     assert.equal(pending.unread,1);assert.equal(pending.unread_root,root.id);assert.equal(pending.unread_reply,reply.id);
-    await json(teammate,'read?channel='+room,{messageId:reply.id,parentId:root.id});
+    await json(teammate,'read?channel='+room,{messageId:reply.id,parentId:root.id},200);
     assert.equal((await rosterRoom(teammate,room)).unread,0);
-    await json(teammate,'delivery',set('default',true));
+    await json(teammate,'delivery',set('default',true),200);
     const shown=(await json(teammate,'push-notifications?view=inbox')).items.find(m=>m.message_id===root.id);
     assert.equal(shown.label,'Preview fixture');assert.ok(shown.sender);
     await deleteRoom(manager,room,'Notification QA');

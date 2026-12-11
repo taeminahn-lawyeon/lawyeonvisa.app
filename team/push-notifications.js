@@ -30,6 +30,7 @@
     try{
       const reg=await navigator.serviceWorker.getRegistration('/team/');
       if(!ownsRegistration(reg))return;
+      if(reg.update)void reg.update().catch(()=>{});
       const sub=await reg.pushManager.getSubscription();
       if(!same(marker)||!sub)return;
       const status=await request({action:'status',endpoint:sub.endpoint});
@@ -140,8 +141,10 @@
               void update();
             }catch(e){if(modal.current()&&!app.authError(e))status.textContent=e.message;}
           },'picker-item search-result');
-          row.append(el('strong',(item.read_at?'':'안 읽음 · ')+(item.reminder?'리마인더':'새 메시지'),'result-meta'),
-            el('span',item.label,'result-body'),el('small',new Date(item.created_at).toLocaleString('ko-KR'),'result-meta'));
+          const sender=item.reminder?'리마인더':item.sender || '새 메시지';
+          const body=item.reminder || item.sender ? item.label : '새 메시지가 있습니다.';
+          row.append(el('strong',(item.read_at?'':'안 읽음 · ')+sender,'result-meta'),
+            el('span',body || '새 메시지가 있습니다.','result-body'),el('small',new Date(item.created_at).toLocaleString('ko-KR'),'result-meta'));
           list.append(row);
         }
         status.textContent=list.children.length?'':'새 알림이 없습니다.';next=data.next;more.hidden=!next;
