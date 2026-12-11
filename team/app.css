@@ -591,3 +591,55 @@ h1, h2, p, ul { margin: 0; }
   #unread-replies { font-size:.76rem; padding:.3rem; }
   #notification-settings { min-height:2.45rem; }
 }
+.workspace-dialog:has(.notification-settings) {
+  width: min(34rem, calc(100% - 1.5rem));
+  scroll-padding-block: 4rem 1rem;
+}
+.notification-settings {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.notification-settings p { margin: 0; line-height: 1.5; }
+.notification-status {
+  position: sticky;
+  top: -1.25rem;
+  z-index: 1;
+  padding: .5rem .65rem;
+  border-radius: .45rem;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: .82rem;
+}
+.notification-status:is([data-state="saved"], [data-state="busy"]) { color: var(--link); background: var(--link-soft); }
+.notification-status[data-state="error"] { color: var(--danger); background: var(--status-warn-bg); }
+.notification-section, .notification-overrides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: .55rem;
+}
+.notification-section + .notification-section { border-top: 1px solid var(--line); padding-top: .85rem; }
+.notification-settings h3 { margin: 0; color: var(--ink); font-size: .98rem; font-weight: 700; }
+.notification-settings .member-choice { cursor: pointer; padding: .4rem 0 0; }
+.notification-settings .member-choice input { flex: none; margin: 0; }
+.notification-settings .member-choice span { font-weight: 600; }
+.notification-settings .advanced[open] > button { margin-top: .55rem; }
+.notification-row, .notification-quiet, .notification-override {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem;
+  min-width: 0;
+}
+.notification-row .field-note, .notification-override span { flex: 1 1 11rem; min-width: 0; }
+.notification-settings .notification-override select { width: 11rem; max-width: 100%; flex: 0 1 auto; }
+.notification-override { justify-content: space-between; }
+.notification-settings .dialog-error:empty, .notification-section > div:empty { display: none; }
+@media (max-width: 480px) {
+  .notification-settings .notification-override select, .notification-row button { width: 100%; }
+  .notification-settings :is(select, button, input:not([type="checkbox"])) { min-height: 2.75rem; }
+  .notification-quiet button { flex: 1 0 auto; }
+  .notification-settings .member-choice { min-height: 2.75rem; }
+}

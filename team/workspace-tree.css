@@ -20,6 +20,36 @@
 .workspace-tree-empty { padding: .36rem .33rem; color: var(--rail-muted); font-size: .82rem; }
 .workspace-tree-folder .workspace-tree-mark::before { content: ''; width: .36rem; height: .36rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 .workspace-tree-folder[aria-expanded="true"] .workspace-tree-mark::before { transform: rotate(45deg); }
+.navigation-admin-form, .navigation-admin-form .dialog-fields, .navigation-admin-form .member-choices {
+  min-width: 0; overflow-wrap: anywhere;
+}
+.navigation-admin-form, .navigation-admin-form .dialog-fields { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+.navigation-admin-create, .navigation-admin-quick { display: flex; flex-wrap: wrap; gap: .45rem; }
+.navigation-admin-create button { flex: 1 1 auto; font-weight: 600; }
+.navigation-admin-form button { min-height: 2.3rem; }
+.navigation-admin-form select { text-overflow: ellipsis; }
+.navigation-admin-results { max-height: min(18rem, 40dvh); overflow: auto; overscroll-behavior: contain; }
+.navigation-admin-result {
+  display: block; width: 100%; text-align: start; padding: .55rem; border: 0; border-radius: .35rem;
+  background: transparent; color: var(--ink); font-size: .9rem; overflow-wrap: anywhere;
+}
+.navigation-admin-result:hover, .navigation-admin-result:focus-visible { background: var(--hover); }
+.navigation-admin-info {
+  display: grid; gap: .35rem; padding: .85rem; border-radius: .55rem; border: 1px solid var(--line);
+  background: var(--surface-subtle); line-height: 1.5; min-width: 0;
+}
+.navigation-admin-info .field-label { font-size: .77rem; color: var(--muted); }
+.navigation-admin-info .field-note { margin: 0; }
+.navigation-admin-quick { margin-top: .35rem; }
+.navigation-admin-quick button { font-size: .8rem; padding: .35rem .55rem; }
+.navigation-admin-form .navigation-admin-warning {
+  display: flex; align-items: flex-start; gap: .55rem; padding: .75rem; border-radius: .45rem;
+  color: var(--status-warn); background: var(--status-warn-bg); font-size: .85rem; line-height: 1.55;
+}
+.navigation-admin-warning input { flex: none; margin: .2rem 0 0; width: 1rem; height: 1rem; }
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
   .workspace-tree-mark { flex-basis: 2rem; min-height: 2.5rem; }
+  .navigation-admin-form button { min-height: 2.75rem; }
+  .navigation-admin-quick button { flex-grow: 1; }
+  .workspace-dialog .navigation-admin-form :is(input[type="search"], input[type="text"], select) { font-size: 1rem; }
 }

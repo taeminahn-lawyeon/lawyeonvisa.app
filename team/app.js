@@ -1480,9 +1480,11 @@
     if (!canManageNavigation() || !features.channelLifecycle) return;
     const current=channels.find(channel=>channel.id===room.id);
     if (!current) return;
-    const modal=beginDialog('채널 보관·참여자 관리');
+    const modal=beginDialog(current.nav_id?'참여자 관리':'채널 보관·참여자 관리');
     modal.body.append(el('strong','channel-display-name',current.name));
+    const back=button('채널 관리로 돌아가기','secondary',()=>window.MessengerNavigationAdmin.open(current));
     void mountChannelLifecycle(current,modal,modal.body,false);
+    modal.body.append(back);
   }
   function details() {
     if (!active || !fullWorkspace) return;
@@ -1492,7 +1494,12 @@
     if (channel.kind !== 'direct') properties.append(el('strong','channel-display-name',channel.name));
     modal.body.append(properties);
     void mountChannelLifecycle(channel,modal,properties,true);
-    if (features.delivery && window.MessengerDelivery) properties.append(button('채널 알림 설정','secondary',() => window.MessengerDelivery.preferences()));
+    if (canManageNavigation() && channel.kind !== 'direct') {
+      properties.append(button('채널 관리','secondary',() => window.MessengerNavigationAdmin.open(channel)));
+    }
+    if (features.delivery && window.MessengerDelivery && isChannel(channel) && !channel.archived_at) {
+      properties.append(button('채널 알림 설정','secondary',() => window.MessengerDelivery.preferences(false,channel)));
+    }
     if (features.personalWorkspace) properties.append(button('즐겨찾기·개인 섹션','secondary',() => window.PersonalWorkspace.room(channel)));
     if (features.governance && staff.canManageStaff && channel.kind !== 'direct') {
       properties.append(button('사건 기록 관리','secondary',() => window.MessengerGovernance.open({api,path,beginDialog,notify,getChannel:() => active,authError})));
@@ -1843,6 +1850,7 @@
   }
   window.MessengerNavigationAdmin?.init({api,path,beginDialog,closeDialog,notify,authError,
     getSession:()=>staff?.sessionMarker,getChannels:()=>channels,getPeople:()=>directory,
+    getActive:()=>inFeed()?null:active,getStaffId:()=>staff?.id,isChannel,canNotify:()=>features.delivery===true,
     canOpen:canManageNavigation,canManage:canManageNavigation,canInvite:()=>features.channelInvites===true,
     createCase:createChannel,removeChannel,manageLifecycle,
     canManageLifecycle:()=>features.channelLifecycle===true,
@@ -1863,7 +1871,9 @@
     getChannels:() => channels.filter(isChannel),getPeople:() => directory.filter(p => p.id !== staff?.id),
     enterCreated,openOriginal,notify,authError});
   window.MessengerDelivery?.init({api,path,beginDialog,notify,authError,
-    getContext:form=>({session:staff?.sessionMarker,channel:active?.id,parent:form===replyForm?threadId:null,inFeed:inFeed(),enabled:features.delivery===true}),
+    getChannels:()=>channels.filter(c=>!c.archived_at && isChannel(c) && (c.kind==='direct' ||
+      !features.editableNavigation || c.nav_visible===true || (!c.nav_id && c.case_phase))),
+    getContext:form=>({session:staff?.sessionMarker,staffId:staff?.id,channel:active?.id,parent:form===replyForm?threadId:null,inFeed:inFeed(),enabled:features.delivery===true}),
     openMessage:(channelId,messageId,parentId)=>openOriginal(channelId,parentId||messageId,messageId)
   });
   window.MessengerWorkItems?.init({api,path,authError,notify,beginDialog,closeDialog,linkText,

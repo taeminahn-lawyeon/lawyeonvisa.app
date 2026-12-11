@@ -46,10 +46,12 @@ async function feed(client,staff,params) {
         case when $4 then case when m.attachment_only then '첨부파일' else left(m.body,140) end end as label
       from ${schema}.notification_inbox n
       join ${schema}.messages m on m.channel_id=n.channel_id and m.id=n.message_id
-      where n.reminder_id is null and n.read_at is null and m.deleted_at is null
+      left join ${schema}.channel_alerts a on a.channel_id=n.channel_id and a.staff_id=n.staff_id
+      where n.staff_id=$5 and coalesce(a.mode,$6::text,'default')<>'mute'
+        and n.reminder_id is null and n.read_at is null and m.deleted_at is null
         and (n.created_at,n.id)>($1::timestamptz,$2::uuid) and n.created_at<=$3
       order by n.created_at,n.id limit 101`,
-      [time(since),id(params.get('cursor_id')||emptyId),prefs.now,prefs.show_preview]);
+      [time(since),id(params.get('cursor_id')||emptyId),prefs.now,prefs.show_preview,staff.id,prefs.alert_mode]);
     const more=rows.length>100;
     if (more) rows.pop();
     const end=rows.at(-1);
@@ -83,8 +85,12 @@ export async function deliveryRequest(client, staff, {method,url,payload}) {
     if(params.get('view')==='feed') return feed(client,staff,params);
     if(params.get('view')==='settings') {
       const prefs=await settings(client,staff), channel=params.get('channel');
-      const result=channel?await client.query(`select mode from ${schema}.channel_alerts where channel_id=$1`,[id(channel)]):{rows:[]};
-      return {...prefs,mode:result.rows[0]?.mode||'default'};
+      const target=channel?id(channel).toLowerCase():null;
+      const {rows:overrides}=await client.query(`select a.channel_id,a.mode from ${schema}.channel_alerts a
+        join ${schema}.channels c on c.id=a.channel_id
+        where a.staff_id=$1 and ${schema}.is_member(a.channel_id,false)
+        order by a.channel_id`,[staff.id]);
+      return {...prefs,overrides,mode:overrides.find(a=>a.channel_id===target)?.mode||'default'};
     }
     if(!params.has('view') || params.get('view')==='items') return list(client,params);
     throw bad();

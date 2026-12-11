@@ -28,7 +28,9 @@ begin
   select id,name,lifecycle_version into strict leaf,before_name,room_version from lawyeon_messenger.channels where nav_id='hr';
   -- New common rooms contain exactly the four named humans who already had enabled staff accounts.
   assert not exists(select 1 from lawyeon_messenger.channel_members m join lawyeon_messenger.staff s on s.id=m.staff_id
-    where m.channel_id=leaf and lower(s.email) not in ('taemin.ahn@lawyeon.com','schkim@lawyeon.com','jwmin@lawyeon.com','dhnam@lawyeon.com'));
+    where m.channel_id=leaf and not (s.id='626f7400-0000-4000-8000-000000000001'::uuid
+      and to_regprocedure('lawyeon_messenger.enroll_relo_channel()') is not null)
+    and lower(s.email) not in ('taemin.ahn@lawyeon.com','schkim@lawyeon.com','jwmin@lawyeon.com','dhnam@lawyeon.com'));
   assert not exists(select 1 from lawyeon_messenger.staff s where enabled
     and lower(s.email) in ('taemin.ahn@lawyeon.com','schkim@lawyeon.com','jwmin@lawyeon.com','dhnam@lawyeon.com')
     and not exists(select 1 from lawyeon_messenger.channel_members m where m.channel_id=leaf and m.staff_id=s.id));

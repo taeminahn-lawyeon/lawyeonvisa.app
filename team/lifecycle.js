@@ -31,6 +31,7 @@
     const title = el('h3','field-label','채널 관리');
     section.append(title,options,prompt,alert);
     container.append(section);
+    const removable = (channel.members || []).filter(m => m.id !== staffId && m.id !== '626f7400-0000-4000-8000-000000000001');
     let state, busy = false;
 
     function reset() {
@@ -44,11 +45,15 @@
       const controls = [];
       if (!selfOnly && state.can_archive) controls.push('archive');
       if (!selfOnly && state.can_unarchive) controls.push('unarchive');
-      if (!selfOnly && state.can_remove_members && (channel.members || []).some(m => m.id !== staffId)) controls.push('remove');
+      if (!selfOnly && state.can_remove_members && removable.length) controls.push('remove');
       if (selfOnly && state.can_leave) controls.push('leave');
       title.textContent = controls.every(action => action === 'leave') ? '채널 참여' : '채널 관리';
       for (const action of controls) options.append(button(labels[action][0],'secondary',() => confirm(action)));
-      section.hidden = !controls.length;
+      section.hidden = selfOnly && !controls.length;
+      if (!selfOnly && !controls.length) {
+        title.textContent = '참여자 관리';
+        options.append(el('p','field-note','현재 이 채널에서 변경할 수 있는 항목이 없습니다.'));
+      }
     }
     function confirm(action) {
       if (busy) return;
@@ -61,7 +66,7 @@
         const empty = new Option('참여자 선택','',true,true);
         empty.disabled = true;
         people.append(empty);
-        for (const person of channel.members || []) if (person.id !== staffId) people.append(new Option(person.name,person.id));
+        for (const person of removable) people.append(new Option(person.name,person.id));
         const label = el('label','field', '제외할 참여자');
         label.append(people);
         prompt.append(label);
