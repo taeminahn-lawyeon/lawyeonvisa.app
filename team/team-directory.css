@@ -1,4 +1,15 @@
 .directory-panel, .directory-overview, .directory-editor { min-width: 0; }
+.directory-storage {
+  margin-bottom: .9rem; padding: .35rem .85rem .75rem; border: 1px solid var(--line);
+  border-radius: .55rem; background: var(--canvas); font-size: .86rem; font-variant-numeric: tabular-nums;
+}
+.directory-storage-heading, .directory-storage-totals {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .15rem .55rem;
+}
+.directory-storage-heading h3 { margin: 0; font-size: .94rem; font-weight: 600; }
+.directory-storage-refresh { padding: .4rem 0; border: 0; background: transparent; color: var(--link); font-size: .82rem; }
+.directory-storage-status { display: grid; gap: .22rem; word-break: keep-all; overflow-wrap: anywhere; }
+.directory-storage-totals strong { font-weight: 600; }
 .directory-list { list-style: none; margin: .52rem 0 0; padding: 0; }
 .directory-overview .search-status:empty { display: none; }
 .directory-person {
@@ -24,6 +35,7 @@
 .directory-editor .dialog-actions { padding-top: .25rem; }
 .dialog-body:has(.directory-editor) > details { display: none; }
 @media (max-width: 30rem) {
+  .directory-storage-refresh { min-height: 2.5rem; }
   .directory-person { align-items: flex-start; flex-direction: column; gap: .55rem; }
   .directory-actions button, .directory-editor button { min-height: 2.5rem; }
   .directory-status-fields { grid-template-columns: 4.6rem minmax(0, 1fr); }

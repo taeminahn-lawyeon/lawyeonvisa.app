@@ -83,6 +83,42 @@
       open.info.append(button('다시 시도',()=>load(open)));
     } finally {if(open.read===read)open.read=null;}
   }
+  function fileSize(bytes) {
+    const [scale, unit]=bytes>=1e9?[1e9,'GB']:bytes>=1e6?[1e6,'MB']:bytes>=1e3?[1e3,'KB']:[1,'B'];
+    return (bytes/scale).toLocaleString('ko-KR',{maximumFractionDigits:2})+' '+unit;
+  }
+  function storagePanel(open) {
+    const panel=make('section','directory-storage'), heading=make('div','directory-storage-heading');
+    const status=make('div','directory-storage-status'), refresh=button('새로고침',loadUsage,'directory-storage-refresh');
+    refresh.setAttribute('aria-label','파일 저장 공간 새로고침');
+    status.setAttribute('role','status');
+    heading.append(make('h3','','파일 저장 공간'),refresh);
+    panel.append(heading,status);
+    async function loadUsage() {
+      if(!live(open)||refresh.disabled)return;
+      refresh.disabled=true;
+      status.textContent='사용량을 불러오는 중…';
+      try {
+        const {erp_files,erp_bytes,stored_files,stored_bytes,storage_bytes,quota_bytes}=await hooks.api('storage-usage');
+        if(!live(open))return;
+        if(![erp_files,erp_bytes,stored_files,stored_bytes,storage_bytes,quota_bytes].every(n=>Number.isSafeInteger(n)&&n>=0)||!quota_bytes)throw Error();
+        const totals=make('p','directory-storage-totals');
+        const remaining=quota_bytes-storage_bytes;
+        totals.append(make('span','','전체 '+fileSize(quota_bytes)+' 중 '+fileSize(storage_bytes)+' 사용'),
+          make('strong','',fileSize(Math.abs(remaining))+(remaining<0?' 초과':' 남음')));
+        status.replaceChildren(totals,make('p','directory-secondary','ERP 첨부파일 '+erp_files.toLocaleString('ko-KR')+'개 · '+fileSize(erp_bytes)));
+        if(stored_files!==erp_files||stored_bytes!==erp_bytes) {
+          status.append(make('p','directory-secondary','저장소 이전 완료 '+stored_files.toLocaleString('ko-KR')+'개 · '+fileSize(stored_bytes)));
+        }
+      } catch(error) {
+        if(!live(open)||hooks.authError?.(error))return;
+        if(error.status===403){panel.remove();return;}
+        status.textContent='사용량을 불러오지 못했습니다. 새로고침해 주세요.';
+      } finally {if(live(open))refresh.disabled=false;}
+    }
+    void loadUsage();
+    return panel;
+  }
   function mount(modal) {
     if(staff?.canManageStaff!==true||!modal.current())return false;
     const panel=make('section','directory-panel'), overview=make('div','directory-overview');
@@ -90,7 +126,7 @@
     const list=make('ul','directory-list'); list.setAttribute('aria-label','승인된 팀원');
     const info=make('p','search-status','팀원을 불러오는 중…'); info.setAttribute('role','status');
     const open={modal,panel,overview,search,list,info,epoch,people:[],editor:null,read:null}; view=open;
-    overview.append(search,info,list); panel.append(overview); modal.body.append(panel);
+    overview.append(storagePanel(open),search,info,list); panel.append(overview); modal.body.append(panel);
     search.addEventListener('input',()=>paint(open)); search.focus(); void load(open);
     return true;
   }

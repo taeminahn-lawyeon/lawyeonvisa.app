@@ -58,12 +58,33 @@ export async function attachMetadata(client, messages) {
 }
 
 export async function downloadFile(client, channel, fileId, messageActions) {
-  const {rows} = await client.query(`select f.name, f.bytes
+  const {rows} = await client.query(`select f.id, f.name, f.bytes, f.size, f.checksum
     from lawyeon_messenger.message_files f
     join lawyeon_messenger.messages m on (m.channel_id, m.id) = (f.channel_id, f.message_id)
     where f.channel_id = $1 and f.id = $2 ${messageActions ? 'and m.deleted_at is null' : ''}`, [channel, fileId]);
   if (!rows.length) throw invalid(404);
   return rows[0];
+}
+
+// The caller supplies only a single-use capability. The DB chooses the object,
+// immutable content, operation and lease. No worker response carries file data.
+export async function processAttachment(pool, storage, ticket) {
+  if (typeof ticket !== 'string' || !/^[0-9a-f]{64}$/.test(ticket)) throw invalid(403);
+  const {rows:[job]}=await pool.query('select * from lawyeon_messenger.take_attachment($1)',[ticket]);
+  if (!job) throw invalid(403);
+  try {
+    const ok=job.removing
+      ? await storage.remove(job.file_id)
+      : await storage.putVerified(job.file_id,job.bytes,job.size,job.checksum);
+    if (ok!==true) throw invalid(503);
+    const {rows:[finished]}=await pool.query('select lawyeon_messenger.finish_attachment($1,$2) as ok',
+      [job.file_id,job.lease]);
+    if (!finished.ok) throw invalid(503);
+    return {ok:true};
+  } catch {
+    // A failed or interrupted transfer retains its source and is retried after lease expiry.
+    throw invalid(503);
+  }
 }
 
 export function fileDisposition(name) {

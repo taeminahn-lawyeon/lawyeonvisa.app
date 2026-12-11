@@ -17,7 +17,11 @@ The browser posts ordinary messages under the signed-in employee's name. New cas
 
 ## File attachments
 
-One message or thread reply can carry up to four files with a combined size of 10 MiB. The authenticated sender can include a caption or send just the files. The private database stores the message and file bytes in the same transaction. A retry uses the same request ID and matches the original file names, order and content.
+One message or thread reply can carry up to four files with a combined size of 10 MiB. The initial transaction stages the bytes and queues a transfer. A retry uses the same request ID and matches the original file names, order and content.
+
+Migration 032 moves each original to the private Supabase bucket `erp-attachments` under `v1/<random file UUID>`. Only the Edge service uses the service key. The worker re-downloads and verifies the byte length and SHA-256 before retiring the staged bytes. A failed check leaves the database copy readable. The database retains the digest, name, size and the existing small text search index. Legal holds defer transfers. A soft deletion revokes access without erasing evidence. Physical row removal queues a delayed object deletion.
+
+Staff managers see the project's live object total, the 100 GB Pro allowance and ERP file totals. Pending transfers count toward ERP totals. Billing uses GB-hours across the organization.
 
 The authenticated download endpoint checks membership in the file's channel on each request. It returns the file as a download, with private no-store handling. Channel history and search load file metadata separately from file contents. Removing a message also removes access to its attachments.
 
@@ -43,7 +47,9 @@ Relo has a distinct database identity and must have posting membership in the ta
 - Serve the repository's `team/` assets at the existing Pages origin. Keep employee names, addresses, Google subjects, client records and message content out of public source.
 - Keep `https://www.lawyeon-immigration.com` as the authorized JavaScript origin of the Google web client. The browser retrieves the public client ID from the sign-in endpoint.
 - The channel and attachment release uses numbered SQL files through 006 in `internal-messenger/db/`. Check migration history and apply only outstanding changes. Migration 007 separately enables message editing, deletion, pins and personal saves. The Edge Function checks the runtime role's access to this optional feature in each authenticated transaction. Without that grant it serves the channel and attachment features and returns 404 for the message-action and message-list endpoints.
-- Deploy `index.ts`, `core.mjs`, `workspace.mjs`, `activity.mjs`, `inbox.mjs`, `files.mjs` and `message-actions.mjs` from `internal-messenger/edge/` with `index.ts` as the entrypoint. This function verifies Google ID tokens and its own sessions internally, so its gateway setting is `verify_jwt=false`.
+- Deploy all modules in `internal-messenger/edge/` with `index.ts` as the entrypoint. This function verifies Google ID tokens and its own sessions internally, so its gateway setting is `verify_jwt=false`.
+- For 032, deploy the compatible reader and ticket worker first. Use the platform-provided `SUPABASE_URL` and server-only `SUPABASE_SERVICE_ROLE_KEY`. Apply the migration, run `select lawyeon_messenger.attachment_tick(1)`, verify the private bucket, digest and staged count, then enable the cron job at the end of 032. Check pending jobs and attempts after rollout. Never downgrade to a reader without private Storage support once any upload completes. Pause the cron schedule to suspend new transfers while retaining both read paths.
+- Database backups exclude Storage files. Preserve private object backups separately and verify restored objects against the database checksums before switching a restored project into service.
 - Configure `LAWHO_MESSENGER_GOOGLE_ID`, `LAWHO_MESSENGER_SESSION_KEY` (at least 32 random bytes encoded as base64url), and `LAWHO_MESSENGER_DB_URL` (TLS connection for a dedicated login with the private messenger runtime role). Store values in Edge secrets. Other functions and the website's administrator login use their own settings.
 
 ## Verification
