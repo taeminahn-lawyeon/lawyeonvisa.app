@@ -14,10 +14,10 @@ const fixture = new URL('./session-browser-fixture.js', import.meta.url);
 const channel = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001';
 const thread = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002';
 
-async function runBrowser(profile, url, result) {
+async function runBrowser(profile, url, result, size) {
   const binary = process.env.CHROME_BIN || (process.platform === 'win32'
     ? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' : 'google-chrome');
-  const browser = spawn(binary, ['--headless', '--window-size=1440,1000', '--disable-gpu', '--disable-extensions', '--disable-popup-blocking',
+  const browser = spawn(binary, ['--headless', '--window-size=' + size, '--disable-gpu', '--disable-extensions', '--disable-popup-blocking',
     '--disable-background-networking', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check',
     '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1', '--remote-debugging-pipe', '--user-data-dir=' + profile,
     ...(process.platform === 'linux' ? ['--no-sandbox'] : []), url],
@@ -97,12 +97,13 @@ test('a real Chrome profile retains only authorized messenger sessions across re
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = 'http://127.0.0.1:' + server.address().port + '/team/?channel=' + channel + '&thread=' + thread;
-  async function launch(family, phase) {
+  async function launch(family, phase, size = '1440,1000') {
     scenario = phase;
     const result = new Promise(resolve => { finish = resolve; });
-    await runBrowser(path.join(profile, family), url, result);
+    await runBrowser(path.join(profile, family), url, result, size);
   }
   try {
+    await t.test('mobile sign-in, restored workspace and drawer share the same identity', () => launch('phone','mobile','390,844'));
     await t.test('attachments show thumbnails, preview in the workspace and download only when chosen', () => launch('files','attachments'));
     await t.test('thread feed, replies, reactions and the active case folder work together', () => launch('feed','threads'));
     await t.test('personal lists use the workspace and team profiles require administrator access', () => launch('personal','inbox'));

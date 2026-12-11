@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="/team/work-items.css?v=1">
   <link rel="stylesheet" href="/team/channel-work.css?v=20261210-32">
   <link rel="stylesheet" href="/team/thread-feed.css?v=20261211-8">
+  <link rel="stylesheet" href="/team/mobile.css?v=20261211-11" media="(max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px)">
   <script src="/team/social.js?v=20261211-6" defer></script>
   <script src="/team/formatting.js?v=20261210-1" defer></script>
   <script src="/team/workspace-tree.js?v=20261211-10" defer></script>
@@ -51,7 +52,7 @@
   <script src="/team/file-preview.js?v=3" defer></script>
   <script src="/team/file-thumbnails.js?v=3" defer></script>
   <script src="/team/thread-feed.js?v=20261211-10" defer></script>
-  <script src="/team/app.js?v=20261211-10" defer></script>
+  <script src="/team/app.js?v=20261211-11" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -70,34 +71,41 @@
       <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 5H5v14h5m5-11 4 4-4 4m4-4H9"/></symbol>
     </defs>
   </svg>
-  <section id="boot" class="sign-in" aria-label="로연 ERP 연결">
-    <div class="session-boot"><p id="boot-message" role="status">로연 ERP에 연결하고 있습니다.</p>
-      <button id="boot-retry" class="secondary" type="button" hidden>다시 시도</button>
-      <button id="boot-login" class="secondary" type="button" hidden>Google 계정으로 다시 로그인</button>
-      <noscript>로연 ERP를 이용하려면 JavaScript를 허용해 주세요.</noscript>
+  <div class="access">
+    <div class="mobile-only entry-brand">
+      <img class="brand-mark" src="/team/mark-v2-192.png" width="192" height="192" alt="">
+      <span class="erp-name" lang="en"><b>ERP</b><span>IMMIGRATION LAW CENTER</span></span>
     </div>
-  </section>
-  <section id="login" class="sign-in" aria-labelledby="login-title" hidden>
-    <div class="login-card">
-      <div class="brand-panel">
-        <img class="brand-mark" src="/favicon.png" alt="법무법인 로연">
-        <div class="brand-art" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        <div class="brand-caption">법무법인 로연<br><strong>출입국이민법센터</strong></div>
+    <section id="boot" class="sign-in" aria-label="로연 ERP 연결">
+      <div class="session-boot"><p id="boot-message" role="status">로연 ERP에 연결하고 있습니다.</p>
+        <button id="boot-retry" class="secondary" type="button" hidden>다시 시도</button>
+        <button id="boot-login" class="secondary" type="button" hidden>Google 계정으로 다시 로그인</button>
+        <noscript>로연 ERP를 이용하려면 JavaScript를 허용해 주세요.</noscript>
       </div>
-      <div class="login-main">
-        <div class="login-content">
-          <h1 id="login-title">로연 ERP</h1>
-          <p>승인된 Google 계정으로 로그인해 주세요.</p>
-          <div id="google-button" class="google-button"></div>
-          <p id="login-error" class="local-error" role="alert"></p>
-          <noscript><p>로연 ERP를 이용하려면 브라우저에서 JavaScript를 허용해 주세요.</p></noscript>
+    </section>
+    <section id="login" class="sign-in" aria-labelledby="login-title" hidden>
+      <div class="login-card">
+        <div class="brand-panel">
+          <img class="brand-mark" src="/favicon.png" alt="법무법인 로연">
+          <div class="brand-art" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <div class="brand-caption">법무법인 로연<br><strong>출입국이민법센터</strong></div>
+        </div>
+        <div class="login-main">
+          <div class="login-content">
+            <h1 id="login-title">로연 ERP</h1>
+            <p>승인된 Google 계정으로 로그인해 주세요.</p>
+            <div id="google-button" class="google-button"></div>
+            <p id="login-error" class="local-error" role="alert"></p>
+            <noscript><p>로연 ERP를 이용하려면 브라우저에서 JavaScript를 허용해 주세요.</p></noscript>
+          </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
+  </div>
 
   <div id="workspace" class="workspace" hidden>
     <header class="workspace-bar">
+      <div class="mobile-only bar-brand"><img class="brand-mark" src="/team/mark-v2-192.png" width="192" height="192" alt=""><span class="erp-name" lang="en"><b>ERP</b><span>IMMIGRATION LAW CENTER</span></span></div>
       <button type="button" id="search-open" class="rail-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>로연 ERP에서 검색</span><kbd class="search-shortcut" aria-hidden="true">Ctrl / ⌘ K</kbd></button>
       <button type="button" id="workspace-refresh" class="workspace-refresh" title="새로고침" aria-label="새로고침"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>새로고침</span></button>
     </header>
@@ -105,6 +113,7 @@
       <div class="rail-brand">
         <img class="brand-mark" src="/favicon.png" alt="">
         <div><strong>로연 ERP</strong><span>출입국이민법센터</span></div>
+        <span class="mobile-only"><span class="erp-name" lang="en"><b>ERP</b><span>IMMIGRATION LAW CENTER</span></span></span>
         <button type="button" class="icon-button mobile-only" id="nav-close" aria-label="채널 목록 닫기"><svg class="icon"><use href="#i-close"/></svg></button>
       </div>
 
@@ -112,7 +121,7 @@
         <div class="inbox-links">
           <button type="button" id="inbox-threads" class="inbox-link"><svg class="icon" aria-hidden="true"><use href="#i-thread"/></svg><span>스레드</span></button>
           <button type="button" id="inbox-mentions" class="inbox-link"><svg class="icon" aria-hidden="true"><use href="#i-at"/></svg><span>내 멘션</span></button>
-          <button type="button" id="personal-open" class="inbox-link" hidden>내 업무공간</button>
+          <button type="button" id="personal-open" class="inbox-link" hidden><svg class="mobile-only personal-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M10 4v16m3.5-10.5H17m-3.5 4H16"/></svg>내 업무공간</button>
           <button type="button" id="saved-open" class="inbox-link" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>저장한 메시지</span></button>
           <button type="button" id="drafts-open" class="inbox-link" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 15l1-4L19 3l3 3-8 8z"/></svg><span>임시 보관함</span></button>
           <button type="button" id="notification-inbox" class="inbox-link" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 2 4 0"/></svg><span>알림함</span></button>
@@ -189,7 +198,7 @@
         <button type="button" id="nav-open" class="icon-button mobile-only" aria-label="채널 목록 열기"><svg class="icon"><use href="#i-menu"/></svg></button>
         <span id="channel-symbol" class="channel-symbol" aria-hidden="true">#</span>
         <div class="heading-group"><h1 id="channel-title">대화</h1><p id="channel-subtitle"></p></div>
-        <button type="button" id="unread-replies" class="reply-link" hidden><span class="unread-dot" aria-hidden="true"></span>안 읽은 답글</button>
+        <button type="button" id="unread-replies" class="reply-link" title="안 읽은 답글" hidden><svg class="mobile-only reply-glyph" aria-hidden="true"><use href="#i-thread"/></svg><span class="unread-dot" aria-hidden="true"></span><span class="reply-label">안 읽은 답글</span></button>
         <button type="button" id="channel-details" class="detail-button" aria-label="채널 정보" title="채널 정보"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>채널 정보</span></button>
       </header>
       <div id="conversation-tabs" class="conversation-tabs" role="tablist" aria-label="대화 보기" hidden>
