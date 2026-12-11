@@ -71,13 +71,16 @@
     download.textContent = '다운로드';
     download.disabled = true;
     const close = dialog.querySelector('.dialog-close');
-    close.before(download);
+    const pageControls = document.createElement('div');
+    pageControls.className = 'pdf-preview-nav';
+    close.before(pageControls, download);
     const view = { file, trigger, dialog, stage, list:trigger.closest('#messages, #replies, #conversation-items'),
       controller:new AbortController(), url:null, deny };
     active = view;
     const signal = view.controller.signal;
     const current = () => active === view && modal.current() && !signal.aborted;
     function say(message) {
+      pageControls.replaceChildren();
       status.textContent = message;
       stage.replaceChildren(status);
     }
@@ -106,9 +109,9 @@
       if (!current() || !blob) return;
       download.disabled = false;
       if (extension(file.name) === 'pdf' && await pdfHeader(blob)) {
-        const {renderPdf} = await import('/team/pdf-preview.js?v=1');
+        const {renderPdf} = await import('/team/pdf-preview.js?v=2');
         if (!current()) return;
-        try { await renderPdf(stage, blob, signal); }
+        try { await renderPdf(stage, blob, signal, pageControls); }
         catch (error) { if (current()) say(error.message || 'PDF를 표시할 수 없습니다. 다운로드해 확인해 주세요.'); }
         return;
       }

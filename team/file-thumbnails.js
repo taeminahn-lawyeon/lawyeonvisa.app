@@ -174,7 +174,7 @@
     if (record.pdf) {
       if (!await window.MessengerFilePreview.pdfHeader(blob)) return null;
       check(signal);
-      const {renderPdfThumbnail}=await import('/team/pdf-preview.js?v=1');
+      const {renderPdfThumbnail}=await import('/team/pdf-preview.js?v=2');
       check(signal);
       return renderPdfThumbnail(blob,signal);
     }
