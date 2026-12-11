@@ -44,11 +44,13 @@ export async function decorateMessages(client, messages) {
 export async function decorateChannels(client, channels, messageActions, replyReads=false) {
   if (!channels.length) return channels;
   if (replyReads) {
-    // Notification choices never mark a conversation read. Count roots and
-    // replies independently and keep an exact destination for older threads.
+    // The channel cursor tracks activity seen in the sidebar. An unopened
+    // thread keeps its own unread destination even after that cursor advances.
     const {rows}=await client.query(`
       select m.channel_id, count(*)::int as unread,
         count(m.parent_id)::int as unread_replies,
+        (array_agg(m.id order by m.created_at desc,m.id desc) filter(where m.parent_id is not null
+          and (cr.read_at is null or (m.created_at,m.id)>(cr.read_at,cr.read_id))))[1] as latest_unseen_reply,
         (array_agg(m.id order by m.created_at,m.id) filter(where m.parent_id is null))[1] as first_unread_id,
         (array_agg(m.parent_id order by m.created_at,m.id) filter(where m.parent_id is not null))[1] as unread_root,
         (array_agg(m.id order by m.created_at,m.id) filter(where m.parent_id is not null))[1] as unread_reply
@@ -60,7 +62,7 @@ export async function decorateChannels(client, channels, messageActions, replyRe
           else tr.read_at is null or (m.created_at,m.id)>(tr.read_at,tr.read_id) end
       group by m.channel_id`,[channels.map(c=>c.id)]);
     const counts=new Map(rows.map(({channel_id,...data})=>[channel_id,data]));
-    return channels.map(c=>({...c,...(counts.get(c.id) || {unread:0,unread_replies:0})}));
+    return channels.map(c=>({...c,...(counts.get(c.id) || {unread:0,unread_replies:0,latest_unseen_reply:null})}));
   }
   const { rows } = await client.query(`
     select m.channel_id, count(*)::int as unread
@@ -85,18 +87,31 @@ export async function handleActivity(client, { route, method, channel, payload, 
       await client.query('select lawyeon_messenger.mark_replies_read($1,$2,$3)', [channel,payload.parentId,id]);
       return {ok:true};
     }
+    const activity = payload.activityId ?? null;
+    if (activity !== null && (!replyReads || !uuid.test(activity))) throw rejected(400);
+    // Bound the channel acknowledgement to the snapshot shown by the client.
+    // A later roster may already include a reply to a post that the current
+    // timeline hasn't loaded. Never skip such a post or advance reply_reads.
     const target = await client.query(`
-      select created_at from lawyeon_messenger.messages
-       where channel_id = $1 and id = $2 and parent_id is null`, [channel, id]);
+      select case when (a.created_at,a.id) > (m.created_at,m.id) and not exists (
+        select 1 from lawyeon_messenger.messages newer
+        where newer.channel_id=m.channel_id and newer.parent_id is null
+          and (newer.created_at,newer.id) > (m.created_at,m.id)
+          and (newer.created_at,newer.id) <= (a.created_at,a.id)
+      ) then a.id else m.id end as through_id
+      from lawyeon_messenger.messages m
+      left join lawyeon_messenger.messages a on a.channel_id=m.channel_id and a.id=$3 and a.parent_id is not null
+      where m.channel_id=$1 and m.id=$2 and m.parent_id is null
+        and ($3::uuid is null or a.id is not null)`, [channel, id, activity]);
     if (!target.rowCount) throw rejected(404);
     // Copy the database timestamp directly so sub-millisecond precision survives.
     await client.query(`
       insert into lawyeon_messenger.channel_reads as r (staff_id, channel_id, read_id, read_at)
       select (select lawyeon_messenger.actor()), channel_id, id, created_at
-        from lawyeon_messenger.messages where channel_id = $1 and id = $2 and parent_id is null
+        from lawyeon_messenger.messages where channel_id = $1 and id = $2
       on conflict (staff_id, channel_id) do update
          set read_id = excluded.read_id, read_at = excluded.read_at
-       where (excluded.read_at, excluded.read_id) > (r.read_at, r.read_id)`, [channel, id]);
+       where (excluded.read_at, excluded.read_id) > (r.read_at, r.read_id)`, [channel, target.rows[0].through_id]);
     return { ok: true };
   }
 

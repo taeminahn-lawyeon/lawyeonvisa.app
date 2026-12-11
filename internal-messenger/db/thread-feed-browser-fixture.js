@@ -66,20 +66,34 @@ function threadFeedFixture(room, root) {
         location.href === initial && byId('channel-title').textContent === room.name && !byId('thread').hidden,
         'Parent click changed the current conversation or did not toggle ' + channel.name);
     }
-    const badge = element => element?.querySelector('.unread-count')?.textContent;
-    check(badge(child()) === '4' && badge(nav(custom)) === '99+' && !badge(nav(business)) && !badge(tree()),
-      'Only a leaf or its closest collapsed ancestor should show an unread count');
-    check(badge(byId('direct')) === '2' && Number(getComputedStyle(child().querySelector('.nav-name')).fontWeight) >= 700,
-      'Unread direct message or bold client channel label missing');
-    check(['nav-open','feed-nav'].every(key=>badge(byId(key)) === '99+' && byId(key).getAttribute('aria-label').includes('106')),
-      'Mobile total missed a chat or counted hidden folders or archived channels');
+    const dot = element => element?.querySelector('.unread-dot');
+    const mobile = ['nav-open', 'feed-nav'].map(byId);
+    function checkUnread(element) {
+      const mark = dot(element);
+      check(mark && !mark.hidden && !mark.textContent && element.querySelectorAll('.unread-dot').length === 1,
+        'Expected one empty unread dot on ' + (element.id || element.textContent));
+      const style = getComputedStyle(mark);
+      check(style.width === style.height && parseFloat(style.width) > 0 && style.borderRadius === '50%' &&
+        style.backgroundColor !== 'rgba(0, 0, 0, 0)', 'Unread indicator is not a filled circle');
+      const button = mark.closest('button');
+      const label = button.getAttribute('aria-label');
+      check(mark.getAttribute('aria-hidden') === 'true' && label?.includes('읽지 않은') &&
+        !/\d/.test(label + button.title + button.textContent), 'Missing unread label or numerical badge present');
+    }
+    checkUnread(child());
+    checkUnread(nav(custom));
+    check(!dot(nav(business)) && !dot(tree()), 'Expanded folders duplicated their descendants’ unread dots');
+    checkUnread(byId('direct'));
+    check(Number(getComputedStyle(child().querySelector('.nav-name')).fontWeight) >= 700,
+      'Unread client channel is missing bold emphasis');
+    mobile.forEach(checkUnread);
     toggleParent(business, '.nav-name', false);
-    check(badge(nav(business)) === '99+' && nav(business).getAttribute('aria-label').includes('104'),
-      'Collapsed root does not expose the precise visible descendant count');
+    checkUnread(nav(business));
     check(!nav(custom), 'Top-level collapse left descendants visible');
     toggleParent(business, '.workspace-tree-mark', true);
     toggleParent(custom, '.nav-name', true);
-    check(!badge(nav(custom)) && badge(nav(posts)) === '99+', 'Expanded folder duplicated its child count');
+    check(!dot(nav(custom)), 'Expanded folder duplicated its child dot');
+    checkUnread(nav(posts));
     check(nav(posts)?.getAttribute('aria-level') === '3', 'Custom child did not appear at the third level');
     toggleParent(custom, '.workspace-tree-mark', false);
     check(!nav(posts), 'Second-level collapse left descendants visible');
@@ -87,14 +101,26 @@ function threadFeedFixture(room, root) {
     tree().querySelector('.nav-name').click();
     check(tree().getAttribute('aria-expanded') === 'false' && !child() && location.href === initial,
       'Clicking the folder label did not just collapse its children');
-    check(badge(tree()) === '4' && !badge(nav(business)), 'Case count was not transferred to its folder');
+    checkUnread(tree());
+    check(!dot(nav(business)), 'The root duplicated the collapsed case folder dot');
     tree().click();
     check(child()?.getAttribute('aria-level') === '3' && location.href === initial, 'Case tree did not reopen in place');
 
-    client.unread = posts.unread = dm.unread = 0;
+    client.unread = posts.unread = 0;
     window.dispatchEvent(new Event('online'));
-    await until(() => !badge(child()) && !badge(nav(custom)) && !badge(byId('direct')) &&
-      !badge(byId('nav-open')) && !badge(byId('feed-nav')), 'Read counts did not clear after a roster update');
+    await until(() => !dot(child()) && !dot(nav(custom)), 'Read channels retained dots after a roster update');
+    checkUnread(byId('direct'));
+    mobile.forEach(checkUnread); // An unread DM alone must keep the mobile indicator.
+    dm.unread = 0;
+    posts.unread = 1;
+    window.dispatchEvent(new Event('online'));
+    await until(() => !dot(byId('direct')) && dot(nav(custom)), 'Unread status did not transfer to the nested channel');
+    mobile.forEach(checkUnread); // A collapsed unread channel alone must keep it, too.
+    posts.unread = 0;
+    window.dispatchEvent(new Event('online'));
+    await until(() => !dot(nav(custom)) && mobile.every(button => !dot(button) &&
+      !button.getAttribute('aria-label').includes('읽지 않은')), 'Read, archived or folder-only messages left a mobile dot');
+    check(!document.querySelector('.unread-count'), 'Numeric unread badges are still present');
 
     const sidebar = byId('inbox-threads'), feed = () => byId('thread-feed');
     const shown = () => feed()?.getClientRects().length && byId('thread').hidden && !byId('workspace-dialog').open;
@@ -109,7 +135,9 @@ function threadFeedFixture(room, root) {
     await until(() => roots.every((_, i) => entry(i)?.textContent.includes(replies[i].body)), 'Missing latest reply under its own root');
     check(feed().querySelectorAll('.thread-entry').length === 2 && feed().querySelector('.thread-entry') === entry(1),
       'Followed and participating threads were duplicated or the unread conversation did not come first');
-    check(!entry(1).querySelector('.thread-entry-new').hidden, 'Missing unread count');
+    const marker = entry(1).querySelector('.thread-entry-new');
+    check(marker && !marker.hidden && marker.classList.contains('unread-dot') && !marker.textContent,
+      'Unread thread must show a dot without a count');
     const scroll = feed().querySelector('.thread-scroll');
     check(scroll.scrollWidth <= scroll.clientWidth + 1, 'Thread list overflowed the main pane');
     entry(1).querySelector('.thread-entry-open').click();

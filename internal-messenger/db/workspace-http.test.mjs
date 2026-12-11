@@ -232,7 +232,43 @@ test('private workspace requests on PostgreSQL', async t => {
     await json(teammate,'read?channel='+room,{messageId:root.id},200);
     const pending=await rosterRoom(teammate,room);
     assert.equal(pending.unread,1);assert.equal(pending.unread_root,root.id);assert.equal(pending.unread_reply,reply.id);
+    assert.equal(pending.latest_unseen_reply,reply.id);
+    const seen=(messageId,activityId,status=200)=>json(teammate,'read?channel='+room,{messageId,activityId},status);
+    await seen(root.id,'invalid',400);
+    await seen(root.id,root.id,404);
+    const other=(await json(manager,'channels',{kind:'case',name:'Other receipt QA',members:[colleague.id]})).id;
+    const otherRoot=await json(manager,messages(other),{request_id:randomUUID(),body:'Other conversation'});
+    const otherReply=await json(manager,messages(other,otherRoot.id),{request_id:randomUUID(),body:'Other reply'});
+    await seen(root.id,otherReply.id,404);
+    await deleteRoom(manager,other,'Other receipt QA');
+    assert.equal((await rosterRoom(teammate,room)).latest_unseen_reply,reply.id);
+
+    // Opening the channel clears its dot without consuming replies in a closed thread.
+    await seen(root.id,reply.id);
+    const visited=await rosterRoom(teammate,room);
+    assert.equal(visited.latest_unseen_reply,null);
+    assert.equal(visited.unread_replies,1);
+    assert.equal(visited.unread_reply,reply.id);
+
+    // An older snapshot arriving late cannot hide newer channel or thread activity.
+    const nextReply=await json(manager,messages(room,root.id),{request_id:randomUUID(),body:'New reply'});
+    await seen(root.id,reply.id);
+    assert.equal((await rosterRoom(teammate,room)).latest_unseen_reply,nextReply.id);
     await json(teammate,'read?channel='+room,{messageId:reply.id,parentId:root.id},200);
+    assert.equal((await rosterRoom(teammate,room)).unread_reply,nextReply.id);
+    const nextRoot=await json(manager,messages(room),{request_id:randomUUID(),body:'New channel message'});
+    const latest=await json(manager,messages(room,root.id),{request_id:randomUUID(),body:'Reply after new channel message'});
+    await seen(root.id,latest.id);
+    const raced=await rosterRoom(teammate,room);
+    assert.equal(raced.first_unread_id,nextRoot.id);
+    assert.equal(raced.latest_unseen_reply,latest.id);
+    await seen(nextRoot.id,latest.id);
+    await seen(root.id,reply.id);
+    const confirmed=await rosterRoom(teammate,room);
+    assert.equal(confirmed.first_unread_id,null);
+    assert.equal(confirmed.latest_unseen_reply,null);
+    assert.equal(confirmed.unread_replies,2);
+    await json(teammate,'read?channel='+room,{messageId:latest.id,parentId:root.id},200);
     assert.equal((await rosterRoom(teammate,room)).unread,0);
     await json(teammate,'delivery',set('default',true),200);
     const shown=(await json(teammate,'push-notifications?view=inbox')).items.find(m=>m.message_id===root.id);

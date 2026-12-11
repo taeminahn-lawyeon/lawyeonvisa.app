@@ -115,7 +115,8 @@
     $('case-parent-open').removeAttribute('title');
     $('case-parent-open').disabled = true;
     $('case-parent-unread').hidden = true;
-    $('case-parent-unread').removeAttribute('aria-label');
+    $('case-parent-open').removeAttribute('aria-label');
+    $('case-parent-open').classList.remove('unread');
     $('case-tree-toggle').setAttribute('aria-label','사건 관리 하위 채널');
     $('channel-symbol').textContent = '#';
     channelForm.elements.body.placeholder = '메시지 쓰기';
@@ -438,9 +439,14 @@
   function canManageNavigation() {
     return features.editableNavigation===true && staff?.canManageStaff===true && Boolean(window.MessengerNavigationAdmin);
   }
+  function channelUnread(room) {
+    // An older server only supplies the combined unread count.
+    return !!room && (Object.hasOwn(room, 'latest_unseen_reply')
+      ? !!(room.first_unread_id || room.latest_unseen_reply) : room.unread > 0);
+  }
   function renderSidebar() {
     const tree = window.WorkspaceTree?.render({enabled:features.channelNavigation===true && Boolean(staff),
-      channels,active:inFeed() ? null : active,staff,select,beginDialog,dynamic:features.editableNavigation===true,
+      channels,active:inFeed() ? null : active,staff,select,beginDialog,channelUnread,dynamic:features.editableNavigation===true,
       canOpenManagement:canManageNavigation(),manage:(room,phase)=>window.MessengerNavigationAdmin.open(room,phase)});
     const caseParent = caseParentChannel();
     const parentButton = $('case-parent-open');
@@ -451,10 +457,10 @@
     parentButton.disabled = !caseParent;
     parentButton.setAttribute('aria-current', String(Boolean(caseParent && active?.id === caseParent.id)));
     const parentUnread = $('case-parent-unread');
-    const unread = caseParent?.unread || 0;
+    const unread = channelUnread(caseParent);
     parentUnread.hidden = !unread;
-    parentUnread.textContent = unread > 99 ? '99+' : String(unread);
-    parentUnread.setAttribute('aria-label', '읽지 않은 메시지 ' + unread + '개');
+    parentButton.classList.toggle('unread', unread);
+    parentButton.setAttribute('aria-label', parentName + (unread ? ', 읽지 않은 메시지 있음' : ''));
     const groups = { announcements: [], 'center-channels': [], channels: [], 'closed-channels': [], 'other-channels': [], 'archived-channels': [], direct: [] };
     for (const channel of channels) {
       if (channel.id === caseParent?.id) continue;
@@ -481,10 +487,10 @@
         const symbol = direct ? avatar(c.name, false, 'nav-symbol nav-avatar') : el('span', 'nav-symbol', '#');
         symbol.setAttribute('aria-hidden', 'true');
         control.append(symbol, el('span', 'nav-name', c.name));
-        if (c.unread > 0) {
+        if (channelUnread(c)) {
           control.classList.add('unread');
-          const badge = el('span', 'unread-count', c.unread > 99 ? '99+' : String(c.unread));
-          control.setAttribute('aria-label', c.name + ', 읽지 않은 메시지 ' + c.unread + '개');
+          const badge = el('span', 'unread-dot');
+          control.setAttribute('aria-label', c.name + ', 읽지 않은 메시지 있음');
           badge.setAttribute('aria-hidden','true');
           control.append(badge);
         }
@@ -608,7 +614,6 @@
     $('channel-subtitle').textContent = summary.join('  ·  ');
     const pending = $('unread-replies');
     pending.hidden = !active?.unread_root || !active.unread_replies;
-    pending.textContent = pending.hidden ? '' : '안 읽은 답글 ' + active.unread_replies + '개';
     $('channel-details').disabled = !active;
     channelForm.hidden = !active || active.can_post === false;
     replyForm.hidden = !active || active.can_post === false;
@@ -886,6 +891,7 @@
     $('nav-open').setAttribute('aria-expanded', String(open));
     $('feed-nav').setAttribute('aria-expanded', String(open));
     if (open) $('nav-close').focus();
+    else if (timeline) requestAnimationFrame(markRead);
   }
   function select(c, options = {}) {
     if (c && !isChannel(c) && !options.root) {
@@ -1070,7 +1076,7 @@
       editing.before(...children.slice(0, editIndex));
       editing.after(...children.slice(editIndex + 1));
     } else holder.replaceChildren(...children);
-    if (view.root && inFeed()) feed.update(view);
+    if (view.root && inFeed()) feed.update(view, features.notificationPreferences);
     if (mode === 'older') holder.scrollTop = top + holder.scrollHeight - height;
     else if (mode === 'first' || (atBottom && editIndex < 0)) holder.scrollTop = holder.scrollHeight;
     else holder.scrollTop = top;
@@ -1115,6 +1121,7 @@
     const changeVersion = view.changeVersion;
     const holder = view.root ? $('replies') : $('messages');
     const historyButton = older ? holder.querySelector('.history-button') : null;
+    const activity = active?.latest_unseen_reply || null;
     if (historyButton) historyButton.disabled = true;
     try {
       const data = await api(path('messages', { channel: view.channel, parent: view.root, before: older ? view.cursor : null }));
@@ -1139,6 +1146,7 @@
           if (row && deleted.has(row.id)) for (const file of row.attachments || []) window.MessengerFilePreview?.unavailable(file.id);
         }
       }
+      if (!older && !view.root) view.activity = activity;
       view.cursor = cursor; view.parent = data.root || null; view.rows = rows; view.ready = true; view.failed = false;
       if (changed) renderView(view, older ? 'older' : first ? 'first' : '');
       if (!view.root) void markRead();
@@ -1168,26 +1176,38 @@
     }
   }
 
+  async function refreshReadState(version) {
+    const roster = await api('channels');
+    if (version === loginVersion && staff?.sessionMarker === roster.staff.sessionMarker) applyRoster(roster);
+  }
   async function markRepliesRead() {
     const view = discussion, holder = $('replies');
     if (!features.notificationPreferences || !staff || !view?.ready || openTarget || dialog.open ||
         document.hidden || !document.hasFocus() || !holder.clientHeight ||
         holder.scrollHeight - holder.scrollTop - holder.clientHeight > 24) return;
     const latest = view.rows.at(-1);
-    if (!latest || view.acknowledged === latest.id) return;
+    if (!latest || view.reading || view.acknowledged === latest.id) return;
     const version = loginVersion;
-    view.acknowledged = latest.id;
+    view.reading = true;
     try {
       await api(path('read',{channel:view.channel}),{parentId:view.root,messageId:latest.id});
-      if (version === loginVersion && channels.some(c=>c.id===view.channel && c.unread_replies)) {
-        const roster = await api('channels');
-        if (version === loginVersion && staff?.sessionMarker === roster.staff.sessionMarker) applyRoster(roster);
+      if (version !== loginVersion) return;
+      view.acknowledged = latest.id;
+      feed?.acknowledge(view.channel, view.root, latest.created_at);
+      if (channels.some(c=>c.id===view.channel && c.unread_replies)) {
+        await refreshReadState(version);
       }
     } catch (error) {
-      if (version !== loginVersion) return;
-      if (view.acknowledged === latest.id) view.acknowledged = null;
-      authError(error);
+      if (version === loginVersion) authError(error);
+    } finally {
+      view.reading = false;
+      if (discussion === view && view.rows.at(-1)?.id !== latest.id) void markRepliesRead();
     }
+  }
+  function clearDivider(view, through) {
+    if (timeline !== view || view.rows.at(-1)?.id !== through) return;
+    view.unreadStart = null;
+    $('messages').querySelector('.unread-divider')?.remove();
   }
   async function markRead() {
     const view = timeline;
@@ -1196,20 +1216,29 @@
     const holder = $('messages');
     if (!holder.clientHeight || holder.scrollHeight - holder.scrollTop - holder.clientHeight > 24) return;
     const last = view.rows.at(-1);
-    if (!last || readMessages.get(view.channel) === last.id) return;
-    const version = loginVersion;
-    readMessages.set(view.channel, last.id);
-    try {
-      await api(path('read', { channel: view.channel }), { messageId: last.id });
-      if (version === loginVersion && channels.some(c=>c.id===view.channel && c.unread > (c.unread_replies || 0))) {
-        const roster = await api('channels');
-        if (version === loginVersion && staff?.sessionMarker === roster.staff.sessionMarker) applyRoster(roster);
-      }
+    if (!last || view.reading) return;
+    const activity = view.activity, confirmed = readMessages.get(view.channel);
+    if (confirmed?.id === last.id && (!activity || confirmed.activity === activity)) {
+      clearDivider(view, last.id);
+      return;
     }
-    catch (error) {
+    const version = loginVersion;
+    view.reading = true;
+    try {
+      const receipt = {messageId:last.id};
+      if (activity) receipt.activityId = activity;
+      await api(path('read', {channel:view.channel}), receipt);
       if (version !== loginVersion) return;
-      if (readMessages.get(view.channel) === last.id) readMessages.delete(view.channel);
-      authError(error);
+      readMessages.set(view.channel, {id:last.id, activity});
+      clearDivider(view, last.id);
+      if (channels.some(c=>c.id===view.channel && channelUnread(c))) {
+        await refreshReadState(version);
+      }
+    } catch (error) {
+      if (version === loginVersion) authError(error);
+    } finally {
+      view.reading = false;
+      if (timeline === view && (view.rows.at(-1)?.id !== last.id || view.activity !== activity)) void markRead();
     }
   }
 
@@ -1774,6 +1803,7 @@
   });
   window.addEventListener('popstate', () => { if (staff) navigateFromUrl(); });
   $('messages').addEventListener('scroll', markRead, { passive: true });
+  dialog.addEventListener('close', () => { void markRead(); void markRepliesRead(); });
   window.addEventListener('focus', markRead);
   setInterval(sync, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void sync(); });

@@ -13,6 +13,8 @@ function inboxBrowserFixture(person, room, root) {
     body:i ? 'Saved reply' : '@' + person.name + ' please review'}));
   const draft = {channel_id:room.id, parent_id:root.id, body:'Original draft', version:1, updated_at:root.created_at};
   const changes = [];
+  const state = roster.channels[0];
+  let rejectReceipt = false, attempted = false, seenReply = null;
   const prefs = {alert_mode:'default',show_preview:true,desktop:false,dnd_until:null};
   const activity = {id:id(81),channel_id:room.id,message_id:root.id,created_at:root.created_at};
   function response(route, params, options) {
@@ -27,6 +29,22 @@ function inboxBrowserFixture(person, room, root) {
       const index = roots.findIndex(row => row.id === params.get('parent'));
       if (index < 0) return Response.json({error:'Wrong parent'}, {status:404});
       return Response.json({root:roots[index], messages:[hits[index]], nextCursor:null});
+    }
+    if (route === 'read') {
+      const {messageId, parentId, activityId} = JSON.parse(options.body);
+      if (parentId && parentId === state.unread_root && messageId === state.unread_reply) {
+        seenReply = messageId;
+        Object.assign(state, {unread:0, unread_replies:0, unread_root:null, unread_reply:null, latest_unseen_reply:null});
+      } else if (!parentId && messageId === roots.at(-1).id) {
+        if (rejectReceipt) {
+          attempted = true;
+          return Response.json({error:'Retry receipt'}, {status:503});
+        }
+        state.first_unread_id = null;
+        state.unread = state.unread_replies || 0;
+        if (activityId && activityId === state.latest_unseen_reply) state.latest_unseen_reply = null;
+      }
+      return Response.json({ok:true});
     }
     if (route === 'drafts') {
       if (!params.has('channel')) return Response.json({drafts:[draft], next:null});
@@ -140,6 +158,37 @@ function inboxBrowserFixture(person, room, root) {
     check(!hidden.checked && saved.value==='mentions','Lost account preference');close();
     const masked=await inbox();
     check(!masked.includes('Fixture Sender') && !masked.includes('Sample text'),'Notification leaked hidden details');close();
+
+    const sidebar = () => byId('channels').querySelector('button');
+    const dot = () => sidebar()?.querySelector('.unread-dot');
+    const divider = () => byId('messages').querySelector('.unread-divider');
+    const shortcut = byId('unread-replies');
+    const added = {...roots[1],id:id(16),body:'New channel post',replies:0};
+    roots.push(added);
+    rejectReceipt = true;
+    Object.assign(state,{first_unread_id:added.id,unread:1,latest_unseen_reply:null});
+    window.dispatchEvent(new Event('online'));
+    await until(dot, 'Missing channel dot');
+    sidebar().click();
+    await until(() => attempted && divider() && dot(), 'Unconfirmed read removed the divider or dot');
+    rejectReceipt = false;
+    window.dispatchEvent(new Event('focus'));
+    await until(() => !divider() && !dot(), 'Read receipt left a divider or dot in place');
+    sidebar().click();
+    await until(() => byId('messages').textContent.includes(added.body), 'Channel did not reopen');
+    check(!divider() && !dot(), 'Confirmed activity appeared unread when reopening');
+
+    // Same top-level message, new activity in a closed thread.
+    Object.assign(state,{unread:1,unread_replies:1,unread_root:roots[1].id,
+      unread_reply:hits[1].id,latest_unseen_reply:hits[1].id});
+    window.dispatchEvent(new Event('online'));
+    await until(() => !shortcut.hidden && !dot() && !state.latest_unseen_reply,
+      'Checking an open channel did not acknowledge new thread activity');
+    check(!seenReply && shortcut.querySelector('.unread-dot') && !/\d/.test(shortcut.textContent),
+      'Channel visit consumed an unseen thread or left a count');
+    shortcut.click();
+    await until(() => seenReply === hits[1].id && shortcut.hidden && !dot(),
+      'Opening the unread reply did not clear its marker');
   }
   return {roster, response, exercise};
 }

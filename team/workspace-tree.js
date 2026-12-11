@@ -55,27 +55,24 @@
     const room=scope?.channels.find(c=>c.id===id);
     if(room)scope.select(room);
   }
-  const unread = c => Math.max(0,Number(c?.unread)||0);
-  function badge(value) {
-    const item = node('span','unread-count',value>99?'99+':String(value));
+  function hasUnread(room) {
+    return isFolder(room) ? kids(room.nav_id).some(hasUnread) : scope.channelUnread(room);
+  }
+  function unreadDot() {
+    const item = node('span','unread-dot');
     item.setAttribute('aria-hidden','true');
     return item;
   }
-  function showMobileCount(count) {
+  function showMobileUnread(unread) {
+    const label = '채널 목록 열기' + (unread ? ', 읽지 않은 메시지 있음' : '');
     for (const menu of menuButtons) {
-      const label = '채널 목록 열기' + (count ? ', 읽지 않은 메시지 '+count+'개' : '');
       if (menu.getAttribute('aria-label') === label) continue;
       menu.setAttribute('aria-label',label);
-      menu.querySelector('.unread-count')?.remove();
-      if (count) menu.append(badge(count));
+      menu.querySelector('.unread-dot')?.remove();
+      if (unread) menu.append(unreadDot());
     }
   }
   function kids(key) {return children.get(key)||[];}
-  function total(c,collapsedBranch) {
-    let count = isFolder(c) ? 0 : unread(c);
-    if (collapsedBranch) for(const child of kids(c.nav_id)) count+=total(child,true);
-    return count;
-  }
   function navButton(key) {return tree.querySelector('[role=treeitem][data-nav="'+CSS.escape(key)+'"]');}
   function parents(key) {
     const rows=[],seen=new Set([key]);
@@ -112,13 +109,12 @@
           const mark=node('span','workspace-tree-mark','#');mark.setAttribute('aria-hidden','true');row.append(mark);
         }
         go.append(node('span','nav-name',room.name));
-        const count=total(room,folder&&!isExpanded);
-        if (count) {
+        if ((!folder || !isExpanded) && hasUnread(room)) {
           go.classList.add('unread');
-          const summary=(folder?'하위 채널의 ':'')+'읽지 않은 메시지 '+count+'개';
+          const summary=(folder?'하위 채널에 ':'')+'읽지 않은 메시지 있음';
           go.setAttribute('aria-label',room.name+', '+summary);
           go.title+=' · '+summary;
-          go.append(badge(count));
+          go.append(unreadDot());
         }
         row.append(go);
         li.append(row);
@@ -172,7 +168,7 @@
     event.preventDefault();next?.focus();
   });
   function clear() {
-    showMobileCount(0);
+    showMobileUnread(false);
     staffKey=scope=selection=selectedKey=focusKey=signature=restoredSelection=null;
     selectedPath='';treeRooms.clear();children.clear();expanded.clear();
     if(manageButton)manageButton.hidden=true;
@@ -226,9 +222,9 @@
       if(!children.has(key))children.set(key,[]);
       children.get(key).push(room);
     }
-    // Count each reachable leaf once, regardless of which folders are open.
-    const directCount = options.channels.reduce((n,c)=>n+(c.kind==='direct'&&!c.archived_at ? unread(c) : 0),0);
-    showMobileCount(kids(null).reduce((n,c)=>n+total(c,true),directCount));
+    // The mobile menu reflects all reachable chats, even when their folders are closed.
+    const unreadDirect = options.channels.some(c=>c.kind==='direct' && !c.archived_at && options.channelUnread(c));
+    showMobileUnread(unreadDirect || kids(null).some(hasUnread));
     for(const group of children.values())group.sort((a,b)=>{
       const aClient=a.nav_id===caseKey(a.id),bClient=b.nav_id===caseKey(b.id);
       if(aClient!==bClient)return aClient?1:-1;
@@ -259,7 +255,7 @@
       if(currentId)restoredSelection=null;
       selectedKey=key;selection=active?.id;selectedPath=pathKey;focusKey=key;
     }
-    const next=JSON.stringify([key,[...treeRooms.values()].map(c=>[c.id,c.nav_id,c.nav_parent,c.nav_order,c.name,c.unread]),[...expanded]]);
+    const next=JSON.stringify([key,[...treeRooms.values()].map(c=>[c.id,c.nav_id,c.nav_parent,c.nav_order,c.name,scope.channelUnread(c)]),[...expanded]]);
     if(signature!==next){signature=next;drawTree();}
     return true;
   }
