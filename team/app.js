@@ -632,7 +632,7 @@
     $('channel-symbol').textContent = active?.kind === 'direct' ? initial(active.name) : '#';
     const count = active?.members?.length;
     const summary = [];
-    if (active?.kind === 'case' && !fullWorkspace) summary.push('사건 채널');
+    if (active?.kind === 'case' && !fullWorkspace) summary.push('채널');
     else if (active?.kind === 'case' && !active.nav_id) {
       summary.push(active.status || statuses[0]);
       if (active.next_action) summary.push('다음 업무 · ' + active.next_action);

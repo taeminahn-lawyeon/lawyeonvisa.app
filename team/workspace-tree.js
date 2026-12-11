@@ -73,6 +73,23 @@
     }
   }
   function kids(key) {return children.get(key)||[];}
+  // Keep the original records for edits, including the case_phase of a matter.
+  // Walking the model also includes children hidden by a collapsed folder.
+  function inSidebarOrder(rooms) {
+    const remaining = new Map(rooms.map(room => [room.id,room]));
+    const ordered = [];
+    function visit(parent) {
+      for (const row of kids(parent)) {
+        if (remaining.has(row.id)) {
+          ordered.push(remaining.get(row.id));
+          remaining.delete(row.id);
+        }
+        visit(row.nav_id);
+      }
+    }
+    visit(null);
+    return ordered.concat([...remaining.values()]);
+  }
   function navButton(key) {return tree.querySelector('[role=treeitem][data-nav="'+CSS.escape(key)+'"]');}
   function parents(key) {
     const rows=[],seen=new Set([key]);
@@ -158,7 +175,7 @@
     function group(parent,depth) {
       const list=node('ul','workspace-tree-group');
       list.setAttribute('role',depth===1?'tree':'group');
-      if (depth===1) list.setAttribute('aria-label','업무 채널');
+      if (depth===1) list.setAttribute('aria-label','채널');
       for(const room of kids(parent)) {
         const key=room.nav_id, folder=isFolder(room), isExpanded=expanded.has(key);
         const li=node('li','workspace-tree-branch'),row=node('div','workspace-tree-row');
@@ -335,9 +352,9 @@
     if(signature!==next){signature=next;drawTree();}
     return true;
   }
-  function phaseSelect(value) {
+  function phaseSelect(value, label) {
     const field=node('select');field.name='casePhase';
-    for(const [key,name] of Object.entries(phaseNames)) field.append(new Option(name,key));
+    for(const [key,name] of Object.entries(phaseNames)) field.append(new Option(label?.(phaseKeys[key]) || name,key));
     field.value=Object.hasOwn(phaseKeys,value)?value:'active';return field;
   }
   manageButton?.addEventListener('click', () => {
@@ -345,5 +362,5 @@
     const phase = phaseOf(scope.active?.nav_id) || scope.active?.case_phase || 'active';
     scope.manage(null, phase);
   });
-  window.WorkspaceTree={render,clear,phaseSelect,phaseOf,isFolder,reveal};
+  window.WorkspaceTree={render,clear,phaseSelect,phaseOf,isFolder,reveal,inSidebarOrder};
 })();

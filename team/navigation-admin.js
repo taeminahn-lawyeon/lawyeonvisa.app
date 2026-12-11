@@ -336,7 +336,7 @@
 
     function roomPicker(form, fields) {
       const mode = state.mode, browsing = mode === 'overview';
-      const rows = mode === 'archived' ? tree.archived : [...tree.rooms, ...tree.matters];
+      const rows = mode === 'archived' ? tree.archived : window.WorkspaceTree.inSidebarOrder([...tree.rooms, ...tree.matters]);
       const choices = rows.filter(room => browsing || permitted(tree, mode, room));
       const search = element('input');
       search.type = 'search'; search.name = 'channelSearch'; search.autocomplete = 'off';
@@ -504,14 +504,14 @@
         fields.append(warning);
       }
       if (hierarchy) {
-        const parentRows = tree.destinations(moving ? room : null);
+        const parentRows = window.WorkspaceTree.inSidebarOrder(tree.destinations(moving ? room : null));
         const parentOptions = [['', '최상위'], ...parentRows.map(row =>
           [row.id, tree.label(row) + (tree.isFolder(row) ? '' : ' (폴더로 전환)')])];
         const hasParent = parentOptions.some(([id]) => id === state.parent);
         if (!hasParent) parentOptions.unshift([state.parent, '상위 채널을 다시 선택하세요']);
         const parent = select('parent', parentOptions, state.parent);
         if (!hasParent) parent.options[0].disabled = true;
-        fields.append(field(creating ? '위치' : '상위 채널', parent));
+        fields.append(field('위치', parent));
         const destination = tree.byId.get(state.parent);
         const peers = hasParent ? tree.siblings(state.parent, moving ? room : null) : [];
         const beforeOptions = [['', '맨 뒤'], ...peers.map(row => [row.id, row.name + ' 앞'])];
@@ -534,8 +534,11 @@
         });
       }
       if (movingMatter) {
-        const phase = window.WorkspaceTree.phaseSelect(state.phase);
-        fields.append(field('이동할 사건 목록',phase));
+        const phase = window.WorkspaceTree.phaseSelect(state.phase, key => {
+          const destination = tree.byKey.get(key);
+          return destination && tree.label(destination);
+        });
+        fields.append(field('위치',phase));
         phase.addEventListener('change',() => { state.phase = phase.value; state.before = ''; render('', 'casePhase'); });
         validPosition = state.phase !== state.expectedPhase;
         if (app.canOrderCases?.()) {
