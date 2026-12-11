@@ -98,6 +98,7 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.create_navigation_channel(text,uuid,uuid,bigint,uuid)'),'EXECUTE'),false) as editable_navigation,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.invite_channel_members(uuid,uuid[])'),'EXECUTE'),false) as channel_invites,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.team_directory_profiles()'),'EXECUTE'),false) as team_directory,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.team_profile_save(uuid,text,text,text,integer,boolean,integer)'),'EXECUTE'),false) as profile_admin_api,
         coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.read_notifications(uuid)'),'EXECUTE'),false) as push_notifications
         from lawyeon_messenger.staff where email=$1 and id=lawyeon_messenger.actor()`,[identity.email])).rows[0];
       if(!staff) throw bad(403);

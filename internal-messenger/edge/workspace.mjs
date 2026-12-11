@@ -316,7 +316,7 @@ async function search(client, staff, url) {
 export async function workspaceRequest(client, staff, {method, route, url, payload, sessionMarker}) {
   if (route === 'navigation' && staff.editable_navigation) return navigationRequest(client,staff,method,payload);
   if (route === 'push-notifications' && staff.push_notifications) return pushRequest(client,staff,{method,url,payload});
-  if (route === 'team-directory' && staff.team_directory) return teamDirectoryRequest(client,method,url,payload);
+  if (route === 'team-directory' && staff.team_directory) return teamDirectoryRequest(client,method,url,payload,staff);
   if (route === 'personal-workspace' && staff.personal_workspace) return personalWorkspaceRequest(client,method,url,payload);
   if (route === 'governance' && staff.governance) {
     const channel = id(url.searchParams.get('channel'));
@@ -342,11 +342,11 @@ export async function workspaceRequest(client, staff, {method, route, url, paylo
   }
   if (method === 'GET' && route === 'inbox') {
     const result = await getInbox(client, staff, url.searchParams.get('view'));
-    return {...result, messages: await attachMetadata(client, result.messages)};
+    return {...result, messages: await attachMetadata(client, await decorateMessages(client, result.messages))};
   }
   if (staff.message_actions && method === 'GET' && route === 'message-list') {
     const result = await listMarkedMessages(client, staff, url);
-    return {...result, messages: await attachMetadata(client, result.messages)};
+    return {...result, messages: await attachMetadata(client, await decorateMessages(client, result.messages))};
   }
   if (staff.message_actions && method === 'POST' && route === 'message-action') return handleMessageAction(client, staff, url, payload);
   const channelWork = route === 'channel-work' && staff.channel_work;
