@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { workspaceRequest } from './workspace.mjs';
-import { fileDisposition, messageRequestLimit } from './files.mjs';
+import { fileDisposition, messageRequestLimit, processAttachment } from './files.mjs';
 import { pushPublicKey, dispatchWebPush } from './push-notifications.mjs';
 import { workflowsRequestLimit } from './workflows.mjs';
 import { channelWorkRequestLimit } from './channel-work.mjs';
@@ -61,7 +61,7 @@ function json(response,status,value,extra={}) {
   response.end(JSON.stringify(value));
 }
 
-export function createHandler({pool,google,origin,key,clientId,index,appScript,style}) {
+export function createHandler({pool,google,origin,key,clientId,index,appScript,style,storage}) {
   if(!origin?.startsWith('https://') || new URL(origin).origin!==origin || !(key?.length>=32) || !clientId) {
     throw new Error('HTTPS origin, OAuth client and 32-byte session key required');
   }
@@ -75,6 +75,7 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
       await client.query("select set_config('lawyeon_messenger.google_email',$1,true)",[identity.email]);
       if (bind) await client.query('select lawyeon_messenger.bind_identity($1)', [identity.email]);
       const staff=(await client.query(`select id,display_name,can_manage_staff,
+        coalesce(has_function_privilege(current_user,to_regprocedure('lawyeon_messenger.storage_usage()'),'EXECUTE'),false) as private_storage,
         to_regclass('lawyeon_messenger.device_sessions') is not null as device_sessions,
         to_jsonb(staff)->>'device_session_epoch' as device_epoch,
         coalesce(has_function_privilege(current_user,
@@ -125,6 +126,11 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
         const [mime,bytes]=assets.get(u.pathname);
         res.writeHead(200,{...headers,'Content-Type':mime+'; charset=utf-8'});
         return res.end(bytes);
+      }
+      if (u.pathname==='/api/attachment-worker') {
+        if (method!=='POST') throw bad(405);
+        const payload=await body(req,1024);
+        return json(res,200,await processAttachment(pool,storage,payload?.ticket));
       }
       if (u.pathname==='/api/push-worker') {
         if (method!=='POST') throw bad(405);
@@ -202,6 +208,13 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
             where session_key=$1 and staff_id=$2 and expires_at>now()`,[sessionKey(identity,jar[COOKIE]),staff.id]);
           if(Boolean(rowCount)!==device) throw bad(401);
         } else if(device) throw bad(401);
+        if (route==='storage-usage') {
+          if (!staff.can_manage_staff) throw bad(403);
+          if (method!=='GET') throw bad(405);
+          if (!staff.private_storage) throw bad(404);
+          const usage=await client.query('select lawyeon_messenger.storage_usage() as stats');
+          return usage.rows[0].stats;
+        }
         return workspaceRequest(client,staff,{
           method,route,url:u,payload,
           sessionMarker:signature(key,'workspace-session:'+jar[COOKIE]).subarray(0,16).toString('base64url')
@@ -212,8 +225,11 @@ export function createHandler({pool,google,origin,key,clientId,index,appScript,s
       }
       const created = method === 'POST' && ['channels','messages','staff'].includes(route);
       if (method === 'GET' && route === 'file') {
+        // The session, channel membership, file RLS and live message were checked
+        // together. Release the DB connection before waiting for private Storage.
+        const bytes=result.bytes ?? await storage.readVerified(result.id,result.size,result.checksum);
         res.writeHead(200,{...headers,'Content-Type':'application/octet-stream','Content-Disposition':fileDisposition(result.name)});
-        return res.end(result.bytes);
+        return res.end(bytes);
       }
       return json(res,created ? 201 : 200,result);
     } catch(error) {

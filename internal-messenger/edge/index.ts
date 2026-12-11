@@ -2,6 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from 'npm:jose@6.1.3';
 import pg from 'npm:pg@8.16.3';
 import { Buffer } from 'node:buffer';
 import { createHandler } from './core.mjs';
+import { createPrivateStorage } from './private-storage.mjs';
 
 const origin='https://www.lawyeon-immigration.com';
 const clientId=Deno.env.get('LAWHO_MESSENGER_GOOGLE_ID')??'';
@@ -14,7 +15,10 @@ const google={async verifyIdToken({idToken,audience}:{idToken:string,audience:st
   const {payload}=await jwtVerify(idToken,googleKeys,{issuer:['https://accounts.google.com','accounts.google.com'],audience,algorithms:['RS256'],requiredClaims:['exp','iat','sub','nonce','email','email_verified'],maxTokenAge:'1h'});
   return {getPayload:()=>payload};
 }};
-const handler=dsn && clientId && key.length>=32 ? createHandler({pool:new pg.Pool({connectionString:dsn,max:2,connectionTimeoutMillis:4000,idleTimeoutMillis:10000}),google,origin,key,clientId,index:'',appScript:'',style:''}) : null;
+routes.add('storage-usage');
+routes.add('attachment-worker');
+const storage=createPrivateStorage({url:Deno.env.get('SUPABASE_URL'),key:Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')});
+const handler=dsn && clientId && key.length>=32 ? createHandler({pool:new pg.Pool({connectionString:dsn,max:2,connectionTimeoutMillis:4000,idleTimeoutMillis:10000}),google,origin,key,clientId,storage,index:'',appScript:'',style:''}) : null;
 const signed=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const decode=(s:string)=>s.length<2048 && signed.test(s)?s:'';
 const resp=(status:number,error:string)=>Response.json({error},{status,headers:cors});
@@ -23,8 +27,8 @@ Deno.serve(async(request:Request)=>{
   const match=url.pathname.match(/^\/(?:(?:functions\/v1\/)?lawyeon-messenger\/)?([^/]+)$/);
   const route=match?.[1]??'';
   // Scheduled delivery uses a short-lived, single-use database ticket.
-  const worker = route==='push-worker' && request.method==='POST' && !request.headers.has('origin');
-  if (!worker && (route==='push-worker' || request.headers.get('origin')!==origin)) return new Response(null,{status:403});
+  const worker = route==='push-worker' || route==='attachment-worker';
+  if (worker ? request.method!=='POST' || request.headers.has('origin') : request.headers.get('origin')!==origin) return new Response(null,{status:403});
   if(!routes.has(route))return resp(404,'요청 경로가 올바르지 않습니다.');
   if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
   if(!['GET','POST'].includes(request.method))return resp(405,'지원하지 않는 요청입니다.');

@@ -53,12 +53,14 @@ function readCursor(params) {
 }
 
 // Attachment names and excerpts are read again only for the current authorized result page.
-async function matchingFiles(client,rows,terms,filenames) {
+async function matchingFiles(client,rows,terms,filenames,privateStorage) {
   if (!rows.length || (!terms.length && !filenames.length)) return new Map();
   const result=await client.query(`select distinct on (f.message_id) f.message_id,f.id,f.name,
       case when hit.position_index>0 then substr(decoded.body,greatest(1,hit.position_index-35),130) end as excerpt
     from ${db}.message_files f
-    cross join lateral (select case when cardinality($2::text[])>0 then ${db}.search_attachment_text(f.name,f.bytes) end as body) decoded
+    cross join lateral (select case when cardinality($2::text[])>0 then
+      ${privateStorage ? 'case when f.stored_at is not null then f.search_text else ' : ''}
+      ${db}.search_attachment_text(f.name,f.bytes) ${privateStorage ? 'end' : ''} end as body) decoded
     cross join lateral (select min(nullif(strpos(lower(decoded.body),lower(term)),0)) as position_index
       from unnest($2::text[]) term) hit
     where f.message_id=any($1::uuid[])
@@ -81,7 +83,9 @@ export async function advancedSearch(client,staff,url,{messageProjection,display
   if(terms.length) {
     const wanted=bind(terms);
     documents=`left join lateral (select string_agg(
-      lower(sf.name)||chr(1)||coalesce(lower(${db}.search_attachment_text(sf.name,sf.bytes)),''),chr(1)) as text
+      lower(sf.name)||chr(1)||coalesce(lower(
+        ${staff.private_storage ? 'case when sf.stored_at is not null then sf.search_text else ' : ''}
+        ${db}.search_attachment_text(sf.name,sf.bytes) ${staff.private_storage ? 'end' : ''}),''),chr(1)) as text
       from ${db}.message_files sf where sf.channel_id=m.channel_id and sf.message_id=m.id
         and exists(select 1 from unnest(${wanted}::text[]) term where strpos(lower(m.body),lower(term))=0)) docs on true`;
     clauses.push(`not exists(select 1 from unnest(${wanted}::text[]) needle
@@ -116,7 +120,7 @@ export async function advancedSearch(client,staff,url,{messageProjection,display
     where ${clauses.join(' and ')} order by m.created_at desc,m.id desc limit 51`,values);
   const more=rows.length>50;if(more)rows.pop();
   const last=rows.at(-1);
-  const snippets=await matchingFiles(client,rows,terms,filenames);
+  const snippets=await matchingFiles(client,rows,terms,filenames,staff.private_storage);
   const hydrated=await attachMetadata(client,rows);
   const messages=hydrated.map(({kind,name,members,search_time,...message})=>({
     ...message,channel_name:displayName({kind,name,members},staff.id),matched_file:snippets.get(message.id)||null

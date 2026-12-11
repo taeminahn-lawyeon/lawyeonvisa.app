@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -54,6 +54,22 @@ async function prepareDatabase(admin) {
     create role authenticated;
     create role service_role;
     create role lawyeon_messenger_edge login password 'local-runtime-only';`);
+  if (schemaVersion >= 32) {
+    // Only the metadata that the disposable database would receive from the Storage service.
+    await admin.query(`alter role lawyeon_messenger_edge noinherit;
+      create schema storage;
+      create table storage.buckets(id text primary key, public boolean, file_size_limit bigint);
+      create table storage.objects(bucket_id text, name text, metadata jsonb, primary key(bucket_id,name));
+      insert into storage.buckets values ('erp-attachments',false,10485760), ('other',false,null);
+      insert into storage.objects values ('other','unrelated','{"size":137}');
+      alter table storage.buckets enable row level security;
+      alter table storage.objects enable row level security;
+      grant usage on schema storage to anon,authenticated;
+      grant select,insert on storage.objects,storage.buckets to anon,authenticated;
+      -- Deliberately broad legacy policies must not bypass the new restrictive policies.
+      create policy legacy_files on storage.objects for all to anon,authenticated using(true) with check(true);
+      create policy legacy_buckets on storage.buckets for all to anon,authenticated using(true) with check(true);`);
+  }
   const directory = new URL('./', import.meta.url);
   const migrations = (await readdir(directory)).filter(name => /^\d{3}-.+\.sql$/.test(name)).sort();
   for (const name of migrations) {
@@ -81,7 +97,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 31 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 32 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -125,7 +141,27 @@ test('private workspace requests on PostgreSQL', async t => {
     return { getPayload: () => claims };
   }};
   const key = randomBytes(32);
-  const handler = createHandler({pool,google,origin,key,clientId:'ci-client'});
+  const objects = new Map(), reads = [], writes = [];
+  let failedUpload;
+  const storage = schemaVersion >= 32 ? {
+    async putVerified(id,bytes,size,checksum) {
+      writes.push(id);
+      assert.equal(bytes.length,size);
+      assert.deepEqual(createHash('sha256').update(bytes).digest(),checksum);
+      if (id === failedUpload) throw Object.assign(new Error('Simulated outage'),{status:503});
+      await admin.query(`insert into storage.objects values ('erp-attachments',$1,$2)`,['v1/'+id,{size}]);
+      objects.set(id,Buffer.from(bytes));
+      return true;
+    },
+    async readVerified(id,size,checksum) {
+      reads.push(id);
+      const bytes = objects.get(id);
+      assert.equal(bytes.length,size);
+      assert.deepEqual(createHash('sha256').update(bytes).digest(),checksum);
+      return bytes;
+    }
+  } : undefined;
+  const handler = createHandler({pool,google,origin,key,clientId:'ci-client',storage});
   const server = createServer(handler);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -864,4 +900,82 @@ test('private workspace requests on PostgreSQL', async t => {
     const {verifyRetiredScheduling} = await import('./retired-scheduling.http.mjs');
     await verifyRetiredScheduling({json,admin,manager,privateCase});
   });
+  await t.test('private storage moves verified files, preserves channel access and limits totals to admins',
+    {skip:schemaVersion < 32}, async () => {
+      const usage = () => json(manager,'storage-usage');
+      await json(null,'storage-usage',undefined,401);
+      await json(teammate,'storage-usage',undefined,403);
+      const before = await usage();
+      assert.equal(before.quota_bytes,100000000000);
+      assert.equal(before.storage_bytes,137);
+      const {id:room} = await json(manager,'channels',{kind:'case',name:'Private storage QA',members:[colleague.id]});
+      const post = {body:'File transfer',request_id:randomUUID(),attachments:[file,another]};
+      const sent = await json(manager,messages(room),post);
+      const [row] = (await json(teammate,messages(room))).messages;
+      const [target,fallback] = row.attachments;
+      const bytes = Buffer.from(file.data,'base64'), other = Buffer.from(another.data,'base64');
+      const verifyDownload = async (id,expected) => {
+        const response = await request(teammate,download(room,id));
+        assert.equal(response.status,200);
+        assert.match(response.headers.get('cache-control'),/no-store/);
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()),expected);
+      };
+      const original = async id => (await admin.query(`select bytes from ${schema}.message_files where id=$1`,[id])).rows[0].bytes;
+      const issue = async id => {
+        const ticket = randomBytes(32).toString('hex');
+        const result = await admin.query(`update ${schema}.attachment_jobs set ticket_hash=sha256(convert_to($1,'UTF8')),
+          expires=now()+interval '1 minute' where file_id=$2`,[ticket,id]);
+        assert.equal(result.rowCount,1);
+        return ticket;
+      };
+      const run = async (ticket,status) => {
+        const response = await fetch(endpoint+'attachment-worker',{
+          method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})
+        });
+        assert.equal(response.status,status,await response.text());
+      };
+      await verifyDownload(target.id,bytes);
+      assert.deepEqual(reads,[]);
+      await run(randomBytes(32).toString('hex'),403);
+      assert.deepEqual(writes,[]);
+      failedUpload = fallback.id;
+      await run(await issue(fallback.id),503);
+      assert.deepEqual(await original(fallback.id),other);
+      await verifyDownload(fallback.id,other);
+      const ticket = await issue(target.id);
+      await run(ticket,200);
+      await run(ticket,403);
+      assert.deepEqual(writes,[fallback.id,target.id]);
+      assert.deepEqual(objects.get(target.id),bytes);
+      assert.equal(await original(target.id),null);
+      assert.equal((await json(manager,messages(room),post)).id,sent.id);
+      await verifyDownload(target.id,bytes);
+      assert.deepEqual(reads,[target.id]);
+      await json(outsider,download(room,target.id),undefined,404);
+      await json(null,download(room,target.id),undefined,401);
+      await json(manager,download(direct,target.id),undefined,404);
+      await admin.query(`delete from ${schema}.channel_members where channel_id=$1 and staff_id=$2`,[room,colleague.id]);
+      await json(teammate,download(room,target.id),undefined,404);
+      assert.deepEqual(reads,[target.id], 'Unauthorized reads must not contact Storage');
+      assert.deepEqual(await usage(),{
+        erp_files:before.erp_files+2,erp_bytes:before.erp_bytes+bytes.length+other.length,
+        stored_files:1,stored_bytes:bytes.length,storage_bytes:137+bytes.length,quota_bytes:100000000000
+      });
+      for (const role of ['anon','authenticated']) {
+        const client = await admin.connect();
+        try {
+          await client.query('begin');
+          await client.query('set local role ' + role);
+          assert.deepEqual((await client.query('select id from storage.buckets')).rows,[{id:'other'}]);
+          assert.deepEqual((await client.query('select name from storage.objects')).rows,[{name:'unrelated'}]);
+          await assert.rejects(client.query(`insert into storage.objects values ('erp-attachments','forbidden','{}')`),
+            {code:'42501'});
+        } finally {
+          try { await client.query('rollback'); } finally { client.release(); }
+        }
+      }
+      await json(manager,'message-action?channel='+room,{messageId:sent.id,action:'delete',revision:row.revision},200);
+      await json(manager,download(room,target.id),undefined,404);
+      assert.deepEqual(reads,[target.id], 'Deleted messages must not expose stored files to the author');
+    });
 });
