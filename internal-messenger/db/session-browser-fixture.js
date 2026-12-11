@@ -107,6 +107,23 @@
     byId('qa-google').click();
     await signedIn();
   }
+  function mobileBrand(selector) {
+    const name = document.querySelector(selector + ' .erp-name');
+    const title = name.querySelector('b'), subtitle = name.querySelector('span');
+    check(title.textContent === 'ERP' && subtitle.textContent === 'IMMIGRATION LAW CENTER', 'Wrong identity in ' + selector);
+    for (const label of [title, subtitle]) {
+      const box = label.getBoundingClientRect();
+      check(box.width && box.height && box.left >= 0 && box.right <= innerWidth &&
+        box.top >= 0 && box.bottom <= innerHeight && getComputedStyle(label).visibility === 'visible',
+        'Mobile identity clipped or hidden in ' + selector);
+    }
+    check(document.documentElement.scrollWidth <= innerWidth, 'Horizontal overflow in ' + selector);
+  }
+  function reachable(id) {
+    const control = byId(id), box = control.getBoundingClientRect();
+    check(!control.disabled && control.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+      'Mobile control is unreachable: ' + id);
+  }
   async function damageStoredSession() {
     const request = indexedDB.open('lawyeon.team.device.v2');
     const db = await new Promise((resolve, reject) => {
@@ -165,7 +182,26 @@
 
   window.addEventListener('load', async () => {
     try {
-      if (feed) {
+      if (scenario === 'mobile') {
+        if (!phase) {
+          await signedOut();
+          mobileBrand('.entry-brand');
+          reachable('qa-google');
+          byId('qa-google').click();
+          await signedIn();
+          reloadFor('mobile-restore');
+          return;
+        }
+        await signedIn();
+        noGoogle();
+        byId('thread-close').click();
+        mobileBrand('.bar-brand');
+        for (const id of ['search-open','workspace-refresh','nav-open']) reachable(id);
+        check(byId('workspace-refresh').getAttribute('aria-label') === '새로고침', 'Missing mobile refresh label');
+        byId('nav-open').click();
+        mobileBrand('.rail-brand');
+        reachable('nav-close');
+      } else if (feed) {
         await signIn();
         await feed.exercise({until, check, byId});
       } else if (scenario === 'attachments') {

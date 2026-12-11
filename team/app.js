@@ -6,6 +6,7 @@
   const replyForm = $('reply-form');
   const replyAuthor = $('reply-author');
   const dialog = $('workspace-dialog');
+  const mobileLayout = matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px)');
   const dayFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
   const timeFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' });
   const statuses = ['진행 중', '자료 대기', '제출 완료', '종결'];
@@ -394,7 +395,13 @@
           } catch (e) { if (version === loginVersion) void showLogin(e.message); }
         }
       });
-      gis.renderButton(googleButton, { theme: 'outline', size: 'large', text: 'signin_with', locale: 'ko' });
+      const options = {theme:'outline', size:'large', text:'signin_with', locale:'ko'};
+      if (mobileLayout.matches && googleButton.clientWidth) {
+        options.shape = 'pill';
+        options.width = Math.min(292, googleButton.clientWidth);
+        if (!matchMedia('(prefers-color-scheme: dark)').matches) options.theme = 'filled_black';
+      }
+      gis.renderButton(googleButton, options);
       if (!signedOut) gis.prompt();
     } catch (e) {
       if (version !== loginVersion) return;
@@ -1212,7 +1219,7 @@
   async function markRead() {
     const view = timeline;
     if (!fullWorkspace || !staff || !view?.ready || view.fromSearch || document.hidden || !document.hasFocus() || dialog.open) return;
-    if (matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px)').matches && (discussion || $('workspace').dataset.nav === 'open')) return;
+    if (mobileLayout.matches && (discussion || $('workspace').dataset.nav === 'open')) return;
     const holder = $('messages');
     if (!holder.clientHeight || holder.scrollHeight - holder.scrollTop - holder.clientHeight > 24) return;
     const last = view.rows.at(-1);

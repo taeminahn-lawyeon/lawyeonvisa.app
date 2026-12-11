@@ -1,0 +1,227 @@
+/* Loaded only in the narrow or landscape phone layout. */
+.erp-name {
+  display: grid;
+  gap: .2rem;
+  color: var(--ink);
+  line-height: 1;
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+.erp-name b { font-size: 1.25rem; font-weight: 650; letter-spacing: -.035em; }
+.erp-name > span {
+  color: var(--secondary-ink);
+  font-size: .5625rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: .13em;
+  white-space: nowrap;
+}
+
+/* Keep the identity in the same position as the saved session is checked. */
+.access:not(:has(> .sign-in:not([hidden]))) { display: none; }
+.access {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  grid-template-columns: minmax(0,1fr);
+  grid-template-rows: 1fr auto 1.5fr;
+  justify-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: max(1.75rem,env(safe-area-inset-top)) max(1.25rem,env(safe-area-inset-right))
+    max(1.75rem,env(safe-area-inset-bottom)) max(1.25rem,env(safe-area-inset-left));
+  overflow: hidden;
+  background: var(--surface);
+  text-align: center;
+}
+.access::before, .access::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: min(100vw,26rem,47vh);
+  aspect-ratio: 1;
+  border: 1px solid var(--line);
+  color: var(--line);
+  box-shadow: 0 0 0 10px var(--surface), 0 0 0 11px, 0 0 0 23px var(--surface),
+    0 0 0 24px, 0 0 0 39px var(--surface), 0 0 0 40px;
+  opacity: .6;
+  pointer-events: none;
+}
+.access::before { top: 0; right: 0; transform: translate(19%,-90%) rotate(30deg); }
+.access::after { bottom: 0; left: 0; transform: translate(-19%,90%) rotate(30deg); }
+@media (max-height: 740px) {
+  .access::before { top: -2.5rem; }
+  .access::after { bottom: -2.5rem; }
+}
+.entry-brand {
+  display: grid;
+  grid-row: 2;
+  justify-items: center;
+  gap: 1.1rem;
+}
+.entry-brand .brand-mark { width: 3.85rem; height: 3.85rem; }
+.entry-brand .erp-name { gap: .85rem; }
+.entry-brand .erp-name b {
+  font-size: clamp(4rem,20vw,5.4rem);
+  font-weight: 600;
+  line-height: .94;
+  letter-spacing: -.045em;
+  padding-right: .045em;
+}
+.entry-brand .erp-name > span {
+  font-size: clamp(.625rem,2.8vw,.75rem);
+  letter-spacing: .185em;
+  padding-left: .185em;
+}
+.access .sign-in {
+  grid-row: 3;
+  align-self: start;
+  min-height: 0;
+  width: min(100%,21rem);
+  min-width: 0;
+  background: transparent;
+  padding: clamp(2.75rem,9vh,6.5rem) 0 0;
+}
+.login-card, .login-main {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.brand-panel, .rail-brand > div { display: none; }
+.login-main h1, .workspace-bar .rail-search span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.login-content > p:first-of-type, .session-boot {
+  margin: 0;
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.google-button { display: grid; place-items: center; min-height: 44px; margin-top: 1rem; }
+.access .secondary { min-height: 2.75rem; margin-inline: .2rem; }
+.session-boot:not(:has(button:not([hidden])))::after {
+  content: "";
+  display: block;
+  height: 2px;
+  width: 4rem;
+  margin: 1.35rem auto 0;
+  background: linear-gradient(90deg,var(--line) 33%,#ad9058 33% 66%,var(--line) 66%);
+  background-size: 200% 100%;
+  background-position: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .session-boot::after { animation: connecting 1.25s ease-in-out infinite alternate; }
+  @keyframes connecting { from { background-position: left; } to { background-position: right; } }
+}
+
+/* Reuse the two-line signature without adding a row above the conversation. */
+.workspace-bar, .rail-brand {
+  display: flex;
+  align-items: center;
+  min-height: 3.8rem;
+  flex: none;
+  padding: .4rem .55rem .4rem 1rem;
+  gap: 0;
+  border-bottom: 1px solid var(--line);
+}
+.bar-brand { display: flex; align-items: center; margin-right: auto; }
+.bar-brand .brand-mark, .rail-brand .brand-mark { width: 2.25rem; height: 2.25rem; margin-right: .6rem; }
+.workspace-bar .rail-search, .workspace-bar .workspace-refresh, .rail-brand #nav-close {
+  display: grid;
+  place-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--secondary-ink);
+}
+.workspace-bar :is(.rail-search,.workspace-refresh):is(:hover,:focus-visible) { background: var(--hover); }
+.workspace-bar .icon, .rail-brand .icon { width: 1.28rem; height: 1.28rem; }
+.rail-brand > span.mobile-only { margin-left: 0; }
+.rail { width: min(21rem,89vw); }
+.rail-scroll { padding-top: .4rem; }
+.rail-admin-actions { grid-template-columns: repeat(auto-fit,minmax(4.7rem,1fr)); padding: .15rem .55rem; }
+.rail-admin-button { padding-inline: .1rem; text-align: center; font-size: .81rem; min-height: 2.75rem; }
+.rail-foot { padding-block: .55rem max(.55rem,env(safe-area-inset-bottom)); }
+.inbox-links {
+  grid-template-columns: repeat(auto-fit,minmax(7.75rem,1fr));
+  gap: .1rem .2rem;
+  padding-bottom: .55rem;
+}
+.inbox-link { gap: .5rem; font-size: .875rem; padding-inline: .5rem; border-radius: .55rem; min-height: 2.75rem; }
+.personal-glyph, .reply-glyph {
+  flex: none;
+  height: 1.18rem;
+  width: 1.18rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  color: var(--muted);
+}
+.pane-header, .thread-header { min-height: 3.5rem; padding: .36rem .55rem; gap: .35rem; }
+.pane-header .icon-button, .thread-header .icon-button, .detail-button { width: 2.75rem; height: 2.75rem; }
+.pane-header h1, .thread-header h2 { font-size: 1.06rem; font-weight: 650; }
+.channel-symbol { background: transparent; width: auto; min-width: 1rem; color: var(--muted); }
+.detail-button .icon { width: 1.22rem; height: 1.22rem; color: var(--muted); }
+#channel-subtitle { font-size: .76rem; margin-top: 0; }
+#unread-replies .reply-glyph { display: none; }
+.conversation-tabs { flex: none; scrollbar-width: none; padding-inline: 1rem; gap: clamp(.4rem,calc(10vw - 1.6rem),.95rem); }
+.conversation-tabs button { flex: none; min-height: 2.65rem; }
+.composer textarea { --composer-min-height: 3.25rem; }
+.composer, .thread .composer { padding: .6rem .7rem .48rem; }
+.composer-controls { gap: .38rem; }
+.send-button { min-height: 2.4rem; border-radius: .65rem; }
+@media (max-width: 420px) {
+  #unread-replies {
+    position: relative;
+    justify-content: center;
+    border: 0;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+  }
+  #unread-replies .reply-glyph { display: block; }
+  #unread-replies .reply-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  #unread-replies .unread-dot { position: absolute; top: .34rem; right: .34rem; }
+}
+@media (max-width: 360px) {
+  .workspace-bar, .rail-brand { padding-inline: .7rem .28rem; }
+  .erp-name > span { letter-spacing: .085em; }
+  .bar-brand .brand-mark, .rail-brand .brand-mark { margin-right: .4rem; }
+  .conversation-tabs { padding-inline: .75rem; }
+  .conversation-tabs button { padding-inline: .12rem; }
+}
+@media (max-height: 600px) {
+  .entry-brand { gap: .75rem; }
+  .entry-brand .brand-mark { width: 3rem; height: 3rem; }
+  .entry-brand .erp-name b { font-size: 3.5rem; }
+  .access::before, .access::after { display: none; }
+  .workspace-bar, .rail-brand { min-height: 2.75rem; padding-block: .1rem; }
+  .composer textarea { --composer-min-height: 1.625rem; }
+  .composer, .thread .composer { padding-block: .35rem; }
+  .pane-header, .thread-header { min-height: 2.75rem; padding-block: 0; }
+}
+@media (min-width: 520px) and (max-height: 500px) {
+  .access {
+    grid-template-columns: minmax(0,1fr) minmax(0,1.15fr);
+    grid-template-rows: auto;
+    align-items: center;
+  }
+  .entry-brand, .access .sign-in { grid-row: 1; align-self: center; }
+  .access .sign-in { padding-top: 0; }
+}
