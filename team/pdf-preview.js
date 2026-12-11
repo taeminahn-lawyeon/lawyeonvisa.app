@@ -136,7 +136,8 @@ export async function renderPdf(container, blob, signal, controls) {
   async function show(number) {
     previous.disabled = next.disabled = true;
     const ratio = Math.min(2, window.devicePixelRatio || 1);
-    const width = Math.min(2300, Math.max(320, container.clientWidth || 800) * ratio);
+    // Leave enough pixels for the full dialog when a narrow window is maximized.
+    const width = Math.min(2300, Math.max(1080, container.clientWidth * ratio));
     try {
       const page = await drawPage(doc, number, width, 4096, 4_000_000, signal);
       stopIfAborted(signal);

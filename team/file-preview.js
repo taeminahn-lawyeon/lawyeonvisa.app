@@ -109,7 +109,7 @@
       if (!current() || !blob) return;
       download.disabled = false;
       if (extension(file.name) === 'pdf' && await pdfHeader(blob)) {
-        const {renderPdf} = await import('/team/pdf-preview.js?v=2');
+        const {renderPdf} = await import('/team/pdf-preview.js?v=3');
         if (!current()) return;
         try { await renderPdf(stage, blob, signal, pageControls); }
         catch (error) { if (current()) say(error.message || 'PDF를 표시할 수 없습니다. 다운로드해 확인해 주세요.'); }
