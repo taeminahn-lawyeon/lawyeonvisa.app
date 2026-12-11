@@ -31,11 +31,12 @@
     try{
       const reg=await navigator.serviceWorker.getRegistration('/team/');
       if(!same(marker)||version!==deviceVersion || !ownsRegistration(reg))return;
+      registration=reg;
       if(reg.update)void reg.update().catch(()=>{});
       const sub=await reg.pushManager.getSubscription();
       if(!same(marker)||version!==deviceVersion || !sub)return;
       const status=await request({action:'status',endpoint:sub.endpoint});
-      if(same(marker) && version===deviceVersion){registration=reg;knownDevice=status.subscribed;}
+      if(same(marker) && version===deviceVersion)knownDevice=status.subscribed;
     }catch{/* The inbox remains available when the device does not support background notifications. */}
   }
   async function update() {
@@ -62,6 +63,11 @@
       const notices=await reg.getNotifications({tag:'lawyeon-team-notifications'});
       notices.forEach(notice=>notice.close());
     }catch{/* The browser can restrict access to notifications that were already shown. */}
+  }
+  function showForeground(title,body) {
+    if(!knownDevice && ownsRegistration(registration) && registration.showNotification){
+      return registration.showNotification(title,{body,icon:'/favicon.png',tag:'lawyeon-team-notifications'});
+    }
   }
   async function signOut() {
     if(!supported() || !context()?.session)return;
@@ -127,6 +133,10 @@
       else{
         if(permission()!=='granted' && await window.Notification.requestPermission()!=='granted'){
           throw Error('기기 알림을 켜려면 브라우저에서 알림을 허용해 주세요.');
+        }
+        if(same(marker) && supported() && !ownsRegistration(registration)){
+          const fallback=await activateRegistration();
+          if(same(marker) && version===deviceVersion)registration=fallback;
         }
         if(marker===context()?.session && version===deviceVersion)desktop.set(true);
       }
@@ -224,6 +234,6 @@
     observer.observe(document.getElementById('workspace'),{attributes:true,attributeFilter:['hidden']});
     window.addEventListener('focus',()=>void update());void update();
   }
-  window.MessengerPush={init,reset,refresh:update,signOut,addDeviceSettings,clearNotices,
+  window.MessengerPush={init,reset,refresh:update,signOut,addDeviceSettings,clearNotices,showForeground,
     subscribed:()=>knownDevice && window.Notification?.permission==='granted',inbox};
 })();

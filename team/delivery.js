@@ -70,7 +70,17 @@
           if (message) app.openMessage(item.channel_id,message,reminder ? item.target_parent : item.parent_id);
         };
         return;
-      } catch { /* Browsers without foreground notification support still show the in-app alert. */ }
+      } catch {
+        // Android browsers require the service worker even while a page is open.
+        const marker=session,version=settingsVersion;
+        const shown=window.MessengerPush?.showForeground?.(sender || '로연 ERP',label);
+        if(shown){
+          shown.catch(()=>{
+            if(marker===ctx()?.session && version===settingsVersion)app.notify(sender ? sender+' · '+label : label);
+          });
+          return;
+        }
+      }
     }
     app.notify(sender ? sender+' · '+label : label);
   }
@@ -127,10 +137,13 @@
     const active=()=>s.dnd_until && new Date(s.dnd_until)>new Date();
     const until=timePicker(active()?s.dnd_until:Date.now()+3600000);
     const stop=btn('해제',()=>void setQuiet(null));stop.dataset.duration='0';
+    let refresh;
     function render(){
+      clearTimeout(refresh);
       stop.hidden=!active();
       state.textContent=active()?new Date(s.dnd_until).toLocaleString('ko-KR',{month:'long',day:'numeric',hour:'numeric',minute:'2-digit'})+
-        '까지 모든 기기에서 알림을 일시 중지합니다.':'꺼짐 · 모든 기기에서 알림을 잠시 멈출 수 있습니다.';
+        '까지 모든 기기에서 알림을 일시 중지합니다. 해제 후 대기 중인 알림이 올 수 있습니다.':'꺼짐 · 모든 기기에서 알림을 잠시 멈출 수 있습니다.';
+      if(active())refresh=setTimeout(()=>{if(group.isConnected)render();},Math.min(60000,Date.parse(s.dnd_until)-Date.now()+50));
     }
     async function setQuiet(end){
       if(end && (!Number.isFinite(end.getTime()) || end<=new Date())){
@@ -160,7 +173,7 @@
     search.setAttribute('aria-label',search.placeholder);
     const picker=el('select');picker.name='notification_channel';picker.setAttribute('aria-label','새로 설정할 대화');
     const editor=el('div');
-    group.append(list,search,picker,editor);
+    group.append(search,picker,editor,list);
     function controlFor(room,current) {
       const select=choices('mode',current);
       select.dataset.channel=room.id;
@@ -283,7 +296,10 @@
       }
       const device=section(body,'이 기기 알림');device.classList.add('notification-device');
       if(window.MessengerPush?.addDeviceSettings){
-        window.MessengerPush.addDeviceSettings(modal,device,{enabled:()=>desktopEnabled(s.desktop),set:setDesktop});
+        window.MessengerPush.addDeviceSettings(modal,device,{
+          enabled:()=>desktopEnabled(s.desktop),
+          set:enabled=>{if(enabled || desktopEnabled(s.desktop))setDesktop(enabled);else closeNotices();}
+        });
       }else device.append(el('p','이 기기에서는 ERP 화면 안에서만 알림을 확인할 수 있습니다.','field-note'));
       quietSettings(body,s,save,report);
       if(Array.isArray(s.overrides))channelSettings(body,s,rooms,save);

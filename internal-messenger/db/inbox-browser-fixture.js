@@ -58,6 +58,7 @@ function inboxBrowserFixture(person, room, root) {
       }
       return Response.json(draft);
     }
+    if (route === 'navigation' && options.method !== 'POST') return Response.json({can_manage:roster.staff.canManageStaff,version:4});
     if (route === 'delivery') {
       if (options.method === 'POST') {
         const update=JSON.parse(options.body);
@@ -101,6 +102,43 @@ function inboxBrowserFixture(person, room, root) {
       buttons.every(id => (byId(id).getAttribute('aria-current') === 'page') === (key === id)) &&
       byId('thread-feed-title').textContent.replace(/\s/g,'') === byId(key).textContent.replace(/\s/g,'');
     await until(() => editor.value === draft.body, 'The existing reply draft was not restored');
+    // Edit the selected channel without navigating to it or marking it read.
+    const folder={...room,id:id(51),name:'Operations',nav_id:'operations',nav_order:1,nav_visible:true,can_rename:true};
+    const child={...folder,id:id(52),name:'Staff reports',nav_id:'reports',nav_parent:'operations',
+      members:[person,{id:'626f7400-0000-4000-8000-000000000001',name:'Relo'}]};
+    roster.channels.push(folder,child);
+    Object.assign(roster.capabilities,{channelNavigation:true,editableNavigation:true});
+    window.dispatchEvent(new Event('online'));
+    const management=byId('workspace-tree-manage');
+    await until(()=>!management.hidden,'Admin had no channel management');
+    management.click();
+    const field=name=>dialog.querySelector('[name="'+name+'"]');
+    const setSelect=(name,value)=>{
+      const select=field(name);select.value=value;
+      check(select.value===value,'Missing channel option '+value);
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+    await until(()=>field('channel')?.value===room.id && field('action')?.value==='overview','Lost the active channel');
+    setSelect('channel',folder.id);
+    check(!dialog.querySelector('.navigation-admin-quick button'),'A folder offered conversation actions');
+    const find=field('channelSearch');
+    find.value='Operations reports';find.dispatchEvent(new Event('input'));
+    dialog.querySelector('.navigation-admin-result').click();
+    check(field('channel').value===child.id && dialog.textContent.includes('Relo'),'Path search or membership was lost');
+    setSelect('action','rename');
+    check(dialog.querySelector('button[type=submit]').disabled,'An unchanged name could be saved');
+    setSelect('action','create');
+    check(field('parent').value===folder.id,'Creating a new channel would hide the current conversation');
+    setSelect('parent',child.id);
+    check(field('confirmFolder') && !field('confirmFolder').checked,'Conversation converted to a folder silently');
+    setSelect('action','overview');
+    dialog.querySelector('.navigation-admin-quick button').click();
+    await until(()=>field('mode') && dialog.textContent.includes(child.name),'Selected another channel but alerts used the active one');
+    dialog.querySelector('.dialog-close').click();
+    roster.channels.splice(1);
+    Object.assign(roster.capabilities,{channelNavigation:false,editableNavigation:false});
+    window.dispatchEvent(new Event('online'));
+    await until(()=>management.hidden,'Revoked management remained available');
     const typed = 'New version of the reply draft';
     editor.value = typed;
     editor.dispatchEvent(new Event('input',{bubbles:true}));

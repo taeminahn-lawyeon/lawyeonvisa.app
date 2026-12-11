@@ -101,17 +101,25 @@
     return room?.nav_id ? '참여자 관리' : actions.lifecycle;
   }
 
-  function permitted(tree, mode) {
-    const all = [...tree.rooms, ...tree.matters];
-    if (mode === 'lifecycle') return app.manageLifecycle && (!app.canManageLifecycle || app.canManageLifecycle()) ? [...all,...tree.archived].filter(room =>
-      room.kind === 'case' && room.sidebar_group !== 'case_root' && room.can_rename === true &&
-      (!room.nav_id || room.archived_at || (room.members || []).some(person =>
-        person.id !== serviceAuthor && person.id !== app.getStaffId?.()))) : [];
-    if (mode === 'delete') return app.removeChannel ? [...all,...tree.archived].filter(room => room.can_delete === true && room.kind !== 'announcement' && room.sidebar_group !== 'case_root') : [];
-    if (mode === 'invite') return app.canInvite?.() ? all.filter(room => room.can_add_members === true) : [];
-    if (mode === 'rename') return all.filter(room => room.can_rename === true);
-    if (mode === 'move') return [...tree.rooms, ...tree.matters.filter(room => room.can_post === true)];
-    return [];
+  function permitted(tree, mode, room) {
+    if (mode === 'create') return true;
+    if (!room || tree.byId.get(room.id) !== room) return false;
+    if (mode === 'lifecycle') {
+      if (!app.manageLifecycle || (app.canManageLifecycle && !app.canManageLifecycle()) ||
+          tree.isFolder(room) || room.kind !== 'case' || room.sidebar_group === 'case_root' ||
+          room.can_rename !== true) return false;
+      // Structural channels cannot be archived, so only show this if someone can be removed.
+      return !room.nav_id || Boolean(room.archived_at) || (room.members || []).some(person =>
+        person.id !== serviceAuthor && person.id !== app.getStaffId?.());
+    }
+    if (mode === 'delete') return app.removeChannel && room.can_delete === true &&
+      room.kind !== 'announcement' && room.sidebar_group !== 'case_root';
+    if (room.archived_at) return false;
+    if (mode === 'invite') return !tree.isFolder(room) && app.canInvite?.() &&
+      room.can_add_members === true && invitees(room).length > 0;
+    if (mode === 'rename') return room.can_rename === true;
+    if (mode === 'move') return Boolean(room.nav_id) || room.can_post === true;
+    return false;
   }
 
   function open(channel = null, initialPhase = 'active') {
@@ -153,7 +161,7 @@
       state.parent = '';
       state.before = '';
       state.expectedPhase = room?.case_phase || '';
-      state.phase = state.expectedPhase || initialPhase || 'active';
+      state.phase = state.expectedPhase || window.WorkspaceTree?.phaseOf?.(room?.nav_id) || initialPhase || 'active';
       selectedPeople.clear();
       // Creating next to a conversation must never silently turn it into a folder.
       if (state.mode === 'create' && room?.nav_id) {
@@ -277,7 +285,7 @@
       if (enabled('lifecycle')) quick.append(button(lifecycleLabel(room), () => {
         if (busy || !current()) return;
         const live = layout(), selected = live.byId.get(room.id);
-        if (permitted(live, 'lifecycle').includes(selected)) app.manageLifecycle(selected);
+        if (permitted(live, 'lifecycle', selected)) app.manageLifecycle(selected);
         else void reload(false, '참여자 관리 권한이 변경되었습니다. 채널을 다시 확인해 주세요.');
       }));
       if (canNotify(tree, room)) quick.append(button('내 알림 설정', () => {
@@ -295,10 +303,7 @@
       const form = element('form', 'dialog-form navigation-admin-form');
       const fields = element('div', 'dialog-fields');
       const room = tree.byId.get(state.target);
-      const allowed = new Set(Object.keys(actions).filter(key => key === 'create' || (room &&
-        permitted(tree,key).includes(room) && (!tree.isFolder(room) || !['invite','lifecycle'].includes(key)) &&
-        (key !== 'invite' || invitees(room).length))));
-      const enabled = key => allowed.has(key);
+      const enabled = key => permitted(tree, key, room);
       if (!enabled(state.mode)) state.mode = 'overview';
       const viewing = state.mode === 'overview';
       const choices = [['overview', '작업 선택'], ...Object.entries(actions).filter(([key]) => enabled(key))
@@ -433,7 +438,7 @@
         form.addEventListener('submit', event => event.preventDefault());
         form.append(fields, error);
         modal.body.replaceChildren(form);
-        (form.elements.namedItem(focusName || (room ? 'channel' : 'channelSearch')) || mode).focus();
+        (form.elements.namedItem(focusName || 'channel') || mode).focus();
         return;
       }
       const bar = element('div', 'dialog-actions');
@@ -458,8 +463,7 @@
         if (creatingMatter) { app.createCase(state.phase); return; }
         const live = layout(), liveRoom = live.byId.get(state.target);
         if ((hierarchy && (!app.canManage() || !Number.isSafeInteger(state.version))) ||
-            (!creating && !permitted(live,state.mode).includes(liveRoom)) ||
-            ((managingLifecycle || inviting) && live.isFolder(liveRoom)) ||
+            !permitted(live, state.mode, liveRoom) ||
             ((renaming || deleting) && liveRoom.name !== state.expected) ||
             (movingMatter && liveRoom.case_phase !== state.expectedPhase) ||
             (hierarchy && ((state.parent && !live.parents(moving ? liveRoom : null).some(row => row.id === state.parent)) ||
@@ -483,7 +487,7 @@
           route = app.path('channel-info', { channel: state.target });
           payload = { action: 'phase', phase: state.phase, expectedPhase: state.expectedPhase };
         } else if (inviting) {
-          const approved = new Set(app.getPeople().filter(person => person.id !== serviceAuthor).map(person => person.id));
+          const approved = new Set(invitees(liveRoom).map(person => person.id));
           const members = [...selectedPeople];
           if (!members.length || members.some(id => !approved.has(id))) {
             await reload(false,'초대할 수 있는 팀원이 변경되었습니다. 최신 명단을 확인해 주세요.'); return;
