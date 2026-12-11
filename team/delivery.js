@@ -32,11 +32,11 @@
     if(!remember(identity))return;
     if(!reminder && document.hasFocus() && !document.hidden && ctx()?.channel===item.channel_id &&
       (!item.parent_id || ctx(replyForm)?.parent===item.parent_id))return;
-    const label=reminder?'설정한 리마인더 시간이 되었습니다.':'팀 메신저에 새 메시지가 있습니다.';
+    const label=reminder?'설정한 리마인더 시간이 되었습니다.':'로연 ERP에 새 메시지가 있습니다.';
     if(window.MessengerPush?.subscribed())return;
     if(prefs?.desktop && window.Notification?.permission==='granted'){
       try {
-        const marker=session, notice=new Notification('로연 팀 메신저',{body:label,tag:'lawyeon-'+identity});
+        const marker=session, notice=new Notification('로연 ERP',{body:label,tag:'lawyeon-'+identity});
         displayed.add(notice);notice.onclose=()=>displayed.delete(notice);
         notice.onclick=()=>{notice.close();if(session!==marker || ctx()?.session!==marker)return;
           window.focus();

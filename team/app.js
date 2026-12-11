@@ -265,7 +265,7 @@
     const notice = deviceNotice();
     if (notice.startsWith('active:') && !notice.endsWith(':' + deviceId)) { void startSession(); return; }
     void forgetSession('invalid');
-    void showLogin(denied ? '이 계정의 메신저 접근 권한을 확인해 주세요.' : '로그인이 만료되었습니다. 다시 로그인해 주세요.');
+    void showLogin(denied ? '이 계정의 로연 ERP 접근 권한을 확인해 주세요.' : '로그인이 만료되었습니다. 다시 로그인해 주세요.');
   }
   function showBoot(message, retry = false, recoverLogin = false) {
     $('login').hidden = $('workspace').hidden = true;
@@ -294,7 +294,7 @@
       if (error.status === 401 || error.status === 403) {
         endInvalidSession(error.status === 403);
       } else {
-        showBoot('메신저에 연결할 수 없습니다. 연결 상태를 확인한 후 다시 시도해 주세요.', true);
+        showBoot('로연 ERP에 연결할 수 없습니다. 연결 상태를 확인한 후 다시 시도해 주세요.', true);
       }
     }
   }
@@ -529,7 +529,7 @@
     availability.hidden = Boolean(fullWorkspace && fileLimits);
     if (!availability.hidden) availability.textContent = (fullWorkspace ? '파일 첨부는' : '채널 만들기와 파일 첨부는') + ' 운영 서버 적용 후 사용할 수 있습니다.';
     $('inbox-threads').parentElement.hidden = !fullWorkspace;
-    $('search-open').querySelector('span').textContent = fullWorkspace ? '로연 팀 메신저에서 검색' : '현재 대화와 채널 찾기';
+    $('search-open').querySelector('span').textContent = fullWorkspace ? '로연 ERP에서 검색' : '현재 대화와 채널 찾기';
     if (active) {
       const updated = channels.find(c => c.id === active.id);
       if (!updated) {
@@ -550,7 +550,7 @@
     window.MessengerActions?.setEnabled(messageActionsEnabled);
     window.ConversationTabs?.setContext(active, staff?.sessionMarker, conversationFilesEnabled, messageActionsEnabled, channelWorkEnabled, features.personalWorkspace);
     $('channel-title').textContent = active?.name || '업무 대화';
-    document.title = active ? active.name + ' · 로연 팀 메신저' : workspaceTitle;
+    document.title = active ? active.name + ' · 로연 ERP' : workspaceTitle;
     $('thread-channel-name').textContent = active?.name || '';
     $('channel-symbol').textContent = active?.kind === 'direct' ? initial(active.name) : '#';
     const count = active?.members?.length;
@@ -1326,7 +1326,7 @@
       await api('staff', data);
       const roster = await api('channels');
       if (!modal.current()) return;
-      applyRoster(roster); closeDialog(); notify('팀원의 메신저 접속을 승인했습니다.');
+      applyRoster(roster); closeDialog(); notify('팀원의 로연 ERP 접속을 승인했습니다.');
     });
     content.append(el('h3', 'field-label', '팀원 추가'), field('표시 이름', name), field('Google 계정 이메일', email));
     const advanced = el('details', 'advanced');

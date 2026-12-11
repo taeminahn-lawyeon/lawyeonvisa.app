@@ -47,7 +47,7 @@
       hold.replaceChildren(el('h3','field-label','사건 기록 보존'),
         el('p','field-note',state.held ? '보존 중입니다. 기존 메시지, 첨부파일, 문서와 할 일의 수정·삭제 및 채널 삭제가 제한됩니다.' :
           '보존을 시작하면 새 자료를 추가하면서 기존 사건 기록을 유지할 수 있습니다.'),
-        el('p','field-note','이 설정은 메신저와 데이터베이스의 일반 변경 작업에 적용됩니다. 데이터베이스 최고 관리자는 보존을 집행하는 트리거를 해제할 수 있습니다.'));
+        el('p','field-note','이 설정은 로연 ERP와 데이터베이스의 일반 변경 작업에 적용됩니다. 데이터베이스 최고 관리자는 보존을 집행하는 트리거를 해제할 수 있습니다.'));
       const action = button(state.held ? '보존 해제' : '보존 시작',() => {
         hold.replaceChildren(el('h3','field-label',state.held ? '기록 보존 해제' : '기록 보존 시작'));
         const note = el('p','field-note',state.held ? '해제하면 기존 기록을 다시 수정하거나 삭제할 수 있습니다. 현재 채널 이름을 입력해 주세요.' :

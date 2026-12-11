@@ -1,4 +1,4 @@
-# Production team messenger
+# 로연 ERP
 
 The private workspace opens at [lawyeon-immigration.com/team](https://www.lawyeon-immigration.com/team). GitHub Pages serves `team/`. The existing Supabase project runs the `lawyeon-messenger` Edge Function and keeps messages, approved staff, and conversation membership in the private `lawyeon_messenger` schema.
 
@@ -6,12 +6,12 @@ The interface can be published ahead of the backend upgrade. With the earlier AP
 
 ## Google sign-in and staff approval
 
-1. A messenger manager approves a staff member's exact Google email and display name in the workspace. The new member receives access to shared announcements. Case access is granted separately, and the two participants see their own direct messages.
+1. A workspace administrator approves a staff member's exact Google email and display name in the workspace. The new member receives access to shared announcements. Case access is granted separately, and the two participants see their own direct messages.
 2. The staff member opens `/team` and uses Google's sign-in button. Google can reuse its existing account session or show its account chooser. The Edge Function checks the Google signature, issuer, client ID, token expiry, nonce, and verified email.
 3. For an approved Gmail address or a Google Workspace account carrying a signed hosted-domain claim, the first successful sign-in binds the Google account's numeric subject to that staff record. Future requests must match the enabled employee.
 4. A Google account using an externally managed email is also eligible. The sign-in screen gives the account holder their own numeric Google subject for manager confirmation. The manager verifies the account holder through an existing staff contact, then submits the same approved name and email with that subject. The employee can then sign in. An existing binding can only be changed through a separately reviewed administrative operation.
 
-A successful Google sign-in starts a 30-day messenger session for that browser profile. The deadline is measured from sign-in. The browser restores its credential when a tab or installed app reopens, then the server checks that the session is active and the staff account still has access. Signing out revokes that session and signs out other messenger tabs in the same profile. Credentials issued before migration 029 keep their original expiry.
+A successful Google sign-in starts a 30-day session for that browser profile. The deadline is measured from sign-in. The browser restores its credential when a tab or installed app reopens, then the server checks that the session is active and the staff account still has access. Signing out revokes that session and signs out other 로연 ERP tabs in the same profile. Credentials issued before migration 029 keep their original expiry.
 
 The browser posts ordinary messages under the signed-in employee's name. New case channels include the creator, the selected staff and Relo. A case creator or a participating manager can add approved staff later. A direct conversation is restricted to its original pair.
 
@@ -43,7 +43,7 @@ Relo has a distinct database identity and must have posting membership in the ta
 - Serve the repository's `team/` assets at the existing Pages origin. Keep employee names, addresses, Google subjects, client records and message content out of public source.
 - Keep `https://www.lawyeon-immigration.com` as the authorized JavaScript origin of the Google web client. The browser retrieves the public client ID from the sign-in endpoint.
 - The channel and attachment release uses numbered SQL files through 006 in `internal-messenger/db/`. Check migration history and apply only outstanding changes. Migration 007 separately enables message editing, deletion, pins and personal saves. The Edge Function checks the runtime role's access to this optional feature in each authenticated transaction. Without that grant it serves the channel and attachment features and returns 404 for the message-action and message-list endpoints.
-- Deploy `index.ts`, `core.mjs`, `workspace.mjs`, `activity.mjs`, `inbox.mjs`, `files.mjs` and `message-actions.mjs` from `internal-messenger/edge/` with `index.ts` as the entrypoint. This function verifies Google ID tokens and its own messenger sessions internally, so its gateway setting is `verify_jwt=false`.
+- Deploy `index.ts`, `core.mjs`, `workspace.mjs`, `activity.mjs`, `inbox.mjs`, `files.mjs` and `message-actions.mjs` from `internal-messenger/edge/` with `index.ts` as the entrypoint. This function verifies Google ID tokens and its own sessions internally, so its gateway setting is `verify_jwt=false`.
 - Configure `LAWHO_MESSENGER_GOOGLE_ID`, `LAWHO_MESSENGER_SESSION_KEY` (at least 32 random bytes encoded as base64url), and `LAWHO_MESSENGER_DB_URL` (TLS connection for a dedicated login with the private messenger runtime role). Store values in Edge secrets. Other functions and the website's administrator login use their own settings.
 
 ## Verification

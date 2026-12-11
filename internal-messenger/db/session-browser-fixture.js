@@ -71,6 +71,9 @@
     await until(() => !byId('workspace').hidden && !byId('thread').hidden
       && byId('channel-title').textContent === room.name
       && byId('replies').textContent.includes(root.body), 'Authorized channel and thread did not load');
+    check(document.querySelector('.rail-brand strong').textContent === '로연 ERP', 'Workspace name is stale');
+    check(byId('search-open').querySelector('span').textContent === '로연 ERP에서 검색', 'Search uses a stale workspace name');
+    check(document.title === room.name + ' · 로연 ERP', 'Channel window title is stale');
     check(location.search === query, 'Private deep link changed');
     check(rosterChecks > 0, 'Restored private workspace without verifying roster');
     for (const storage of [localStorage, sessionStorage]) {
@@ -82,6 +85,8 @@
   }
   async function signedOut() {
     await until(() => byId('qa-google') && byId('workspace').hidden, 'Google sign-in did not appear');
+    check(byId('login-title').textContent === '로연 ERP', 'Sign-in heading is stale');
+    check(document.title.startsWith('로연 ERP'), 'Sign-in window title is stale');
     check(!byId('channel-title').textContent && !byId('replies').textContent, 'Private conversation was retained');
   }
   async function signIn() {
