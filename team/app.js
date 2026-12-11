@@ -127,6 +127,7 @@
     $('workspace').dataset.nav = 'closed';
     $('thread').hidden = true;
     $('manage-members').hidden = true;
+    $('notification-settings').hidden = $('notification-inbox').hidden = $('unread-replies').hidden = true;
     for (const form of [channelForm, replyForm]) {
       form.reset();
       delete form.elements.files.dataset.draft;
@@ -483,7 +484,8 @@
         if (c.unread > 0) {
           control.classList.add('unread');
           const badge = el('span', 'unread-count', c.unread > 99 ? '99+' : String(c.unread));
-          badge.setAttribute('aria-label', '읽지 않은 메시지 ' + c.unread + '개');
+          control.setAttribute('aria-label', c.name + ', 읽지 않은 메시지 ' + c.unread + '개');
+          badge.setAttribute('aria-hidden','true');
           control.append(badge);
         }
         li.append(control);
@@ -547,6 +549,8 @@
     window.MessengerTeamDirectory?.configure(Boolean(features.teamDirectory),staff);
     if (refreshPush) void window.MessengerPush?.refresh();
     $('personal-open').hidden = !features.personalWorkspace;
+    $('notification-settings').hidden = !features.notificationPreferences || !features.delivery;
+    $('notification-inbox').hidden = !features.pushNotifications;
     channels = roster.channels;
     window.MessengerDrafts?.configure(roster.capabilities?.privateDrafts ? staff.sessionMarker : null, new Set(channels.map(c => c.id)));
     directory = fullWorkspace ? roster.directory : [];
@@ -602,6 +606,9 @@
     else if (active?.kind === 'announcement') summary.push('공지 채널');
     if (count && active.kind !== 'direct') summary.push('멤버 ' + count + '명');
     $('channel-subtitle').textContent = summary.join('  ·  ');
+    const pending = $('unread-replies');
+    pending.hidden = !active?.unread_root || !active.unread_replies;
+    pending.textContent = pending.hidden ? '' : '안 읽은 답글 ' + active.unread_replies + '개';
     $('channel-details').disabled = !active;
     channelForm.hidden = !active || active.can_post === false;
     replyForm.hidden = !active || active.can_post === false;
@@ -1135,6 +1142,7 @@
       view.cursor = cursor; view.parent = data.root || null; view.rows = rows; view.ready = true; view.failed = false;
       if (changed) renderView(view, older ? 'older' : first ? 'first' : '');
       if (!view.root) void markRead();
+      else if (features.notificationPreferences) void markRepliesRead();
       else if (features.personalWorkspace && changed && !document.hidden) {
         const latest = rows.at(-1)?.created_at || view.parent?.created_at;
         if (latest) void window.PersonalWorkspace?.markRead(view.channel,view.root,latest);
@@ -1160,6 +1168,27 @@
     }
   }
 
+  async function markRepliesRead() {
+    const view = discussion, holder = $('replies');
+    if (!features.notificationPreferences || !staff || !view?.ready || openTarget || dialog.open ||
+        document.hidden || !document.hasFocus() || !holder.clientHeight ||
+        holder.scrollHeight - holder.scrollTop - holder.clientHeight > 24) return;
+    const latest = view.rows.at(-1);
+    if (!latest || view.acknowledged === latest.id) return;
+    const version = loginVersion;
+    view.acknowledged = latest.id;
+    try {
+      await api(path('read',{channel:view.channel}),{parentId:view.root,messageId:latest.id});
+      if (version === loginVersion && channels.some(c=>c.id===view.channel && c.unread_replies)) {
+        const roster = await api('channels');
+        if (version === loginVersion && staff?.sessionMarker === roster.staff.sessionMarker) applyRoster(roster);
+      }
+    } catch (error) {
+      if (version !== loginVersion) return;
+      if (view.acknowledged === latest.id) view.acknowledged = null;
+      authError(error);
+    }
+  }
   async function markRead() {
     const view = timeline;
     if (!fullWorkspace || !staff || !view?.ready || view.fromSearch || document.hidden || !document.hasFocus() || dialog.open) return;
@@ -1170,7 +1199,13 @@
     if (!last || readMessages.get(view.channel) === last.id) return;
     const version = loginVersion;
     readMessages.set(view.channel, last.id);
-    try { await api(path('read', { channel: view.channel }), { messageId: last.id }); }
+    try {
+      await api(path('read', { channel: view.channel }), { messageId: last.id });
+      if (version === loginVersion && channels.some(c=>c.id===view.channel && c.unread > (c.unread_replies || 0))) {
+        const roster = await api('channels');
+        if (version === loginVersion && staff?.sessionMarker === roster.staff.sessionMarker) applyRoster(roster);
+      }
+    }
     catch (error) {
       if (version !== loginVersion) return;
       if (readMessages.get(view.channel) === last.id) readMessages.delete(view.channel);
@@ -1685,6 +1720,13 @@
   $('nav-open').addEventListener('click', () => setNav(true));
   $('nav-close').addEventListener('click', () => setNav(false));
   $('nav-shade').addEventListener('click', () => setNav(false));
+  $('unread-replies').addEventListener('click', () => {
+    if (!active?.unread_root) return;
+    window.ConversationTabs?.messages();
+    openThread(active.unread_root, active.unread_reply);
+  });
+  $('replies').addEventListener('scroll', markRepliesRead, {passive:true});
+  window.addEventListener('focus', markRepliesRead);
   $('thread-close').addEventListener('click', closeThread);
   $('thread-link').addEventListener('click', async () => {
     const url = new URL(location.href);
@@ -1771,12 +1813,14 @@
   window.MessengerTeamDirectory?.init({api,path,beginDialog,getSession:()=>staff?.sessionMarker,getPeople:()=>directory,startDirect,notify,authError});
   window.PersonalWorkspace?.init({api,path,beginDialog,closeDialog,getSession:()=>staff?.sessionMarker,getChannels:()=>channels.filter(isChannel),
     openKey:(channelId,root)=>openOriginal(channelId,root,root),notify,authError});
+  $('notification-settings').addEventListener('click', () => window.MessengerDelivery?.preferences(true));
+  $('notification-inbox').addEventListener('click', () => window.MessengerPush?.inbox());
   $('personal-open').addEventListener('click',() => window.PersonalWorkspace?.show());
   window.MessengerSharing?.init({api,beginDialog,closeDialog,getSession:() => staff?.sessionMarker,
     getChannels:() => channels.filter(isChannel),getPeople:() => directory.filter(p => p.id !== staff?.id),
     enterCreated,openOriginal,notify,authError});
   window.MessengerDelivery?.init({api,path,beginDialog,notify,authError,
-    getContext:form=>({session:staff?.sessionMarker,channel:active?.id,parent:form===replyForm?threadId:null,enabled:features.delivery===true}),
+    getContext:form=>({session:staff?.sessionMarker,channel:active?.id,parent:form===replyForm?threadId:null,inFeed:inFeed(),enabled:features.delivery===true}),
     openMessage:(channelId,messageId,parentId)=>openOriginal(channelId,parentId||messageId,messageId)
   });
   window.MessengerWorkItems?.init({api,path,authError,notify,beginDialog,closeDialog,linkText,

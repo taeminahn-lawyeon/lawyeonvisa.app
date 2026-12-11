@@ -7,13 +7,18 @@ function threadFeedFixture(room, root) {
   const source = {...business, id:room.id, name:room.name, nav_id:'inquiries', nav_parent:'business', nav_order:2};
   const custom = {...business, id:id(11), name:'영업', nav_id:'qa-sales', nav_parent:'business', nav_order:3};
   const posts = {...business, id:id(12), name:'아티클 발행', nav_id:'qa-posts', nav_parent:custom.nav_id};
+  const dm = {...room, id:id(13), kind:'direct', name:'QA Direct', unread:2};
+  const archived = {...room, id:id(14), name:'QA Past', archived_at:'2026-11-30T00:00:00Z', unread:15};
+  client.unread = 4;
+  posts.unread = 100;
+  custom.unread = 22; // A parent is only a disclosure, even if it was once a chat.
   const roots = [
     {...root, channel_id:source.id, replies:1},
     {...root, id:id(6), channel_id:client.id, body:'Other channel root', replies:1}
   ];
   const replies = roots.map((row, i) => ({...row, id:id(7+i), parent_id:row.id,
     created_at:'2026-12-10T00:05:00Z', replies:0, body:'Latest response ' + i}));
-  const roster = {channels:[source, business, folder, client, custom, posts],
+  const roster = {channels:[source, business, folder, client, custom, posts, dm, archived],
     capabilities:{channelNavigation:true, editableNavigation:true, messageActions:true, personalWorkspace:true,
       attachments:{max_files:4,max_total_bytes:10485760}}};
   const posted = [];
@@ -61,10 +66,20 @@ function threadFeedFixture(room, root) {
         location.href === initial && byId('channel-title').textContent === room.name && !byId('thread').hidden,
         'Parent click changed the current conversation or did not toggle ' + channel.name);
     }
+    const badge = element => element?.querySelector('.unread-count')?.textContent;
+    check(badge(child()) === '4' && badge(nav(custom)) === '99+' && !badge(nav(business)) && !badge(tree()),
+      'Only a leaf or its closest collapsed ancestor should show an unread count');
+    check(badge(byId('direct')) === '2' && Number(getComputedStyle(child().querySelector('.nav-name')).fontWeight) >= 700,
+      'Unread direct message or bold client channel label missing');
+    check(['nav-open','feed-nav'].every(key=>badge(byId(key)) === '99+' && byId(key).getAttribute('aria-label').includes('106')),
+      'Mobile total missed a chat or counted hidden folders or archived channels');
     toggleParent(business, '.nav-name', false);
+    check(badge(nav(business)) === '99+' && nav(business).getAttribute('aria-label').includes('104'),
+      'Collapsed root does not expose the precise visible descendant count');
     check(!nav(custom), 'Top-level collapse left descendants visible');
     toggleParent(business, '.workspace-tree-mark', true);
     toggleParent(custom, '.nav-name', true);
+    check(!badge(nav(custom)) && badge(nav(posts)) === '99+', 'Expanded folder duplicated its child count');
     check(nav(posts)?.getAttribute('aria-level') === '3', 'Custom child did not appear at the third level');
     toggleParent(custom, '.workspace-tree-mark', false);
     check(!nav(posts), 'Second-level collapse left descendants visible');
@@ -72,8 +87,14 @@ function threadFeedFixture(room, root) {
     tree().querySelector('.nav-name').click();
     check(tree().getAttribute('aria-expanded') === 'false' && !child() && location.href === initial,
       'Clicking the folder label did not just collapse its children');
+    check(badge(tree()) === '4' && !badge(nav(business)), 'Case count was not transferred to its folder');
     tree().click();
     check(child()?.getAttribute('aria-level') === '3' && location.href === initial, 'Case tree did not reopen in place');
+
+    client.unread = posts.unread = dm.unread = 0;
+    window.dispatchEvent(new Event('online'));
+    await until(() => !badge(child()) && !badge(nav(custom)) && !badge(byId('direct')) &&
+      !badge(byId('nav-open')) && !badge(byId('feed-nav')), 'Read counts did not clear after a roster update');
 
     const sidebar = byId('inbox-threads'), feed = () => byId('thread-feed');
     const shown = () => feed()?.getClientRects().length && byId('thread').hidden && !byId('workspace-dialog').open;

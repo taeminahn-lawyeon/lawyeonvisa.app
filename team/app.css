@@ -314,7 +314,20 @@ h1, h2, p, ul { margin: 0; }
 .channel-intro h2 { font-size: 1.35rem; font-weight: 600; margin-bottom: .3rem; }
 .channel-intro p { font-size: .93rem; color: var(--muted); }
 .message { position: relative; }
-.nav-item.unread, .nav-item.is-unread { font-weight: 650; color: var(--ink); }
+.nav-item:is(.unread, .is-unread) .nav-name { color: var(--ink); font-weight: 750; }
+.nav-item .unread-count, :is(#nav-open, #feed-nav) .unread-count {
+  background: var(--danger); color: var(--on-accent); font-weight: 700;
+  line-height: 1; min-width: 1.32rem; height: 1.32rem; font-size: .78rem; white-space: nowrap;
+}
+:is(#nav-open, #feed-nav) { position: relative; }
+:is(#nav-open, #feed-nav) .unread-count {
+  position: absolute; inset: -.12rem -.25rem auto auto; pointer-events: none;
+  min-width: 1.1rem; height: 1.1rem; padding-inline: .24rem; font-size: .69rem;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+@media (forced-colors: active) {
+  .unread-count { border: 1px solid currentColor; }
+}
 .nav-item[aria-current="true"] { color: var(--ink); }
 .unread-count, .nav-count { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 1.18rem; height: 1.18rem; padding: 0 .32rem; border-radius: .65rem; background: var(--accent); color: var(--on-accent); font-size: .73rem; font-variant-numeric: tabular-nums; }
 .message-actions { display: flex; gap: .12rem; justify-content: flex-end; align-items: center; }
@@ -553,4 +566,11 @@ h1, h2, p, ul { margin: 0; }
   }
   .file-preview-dialog .dialog-heading { padding-top: max(.5rem, env(safe-area-inset-top)); }
   .file-preview-stage { padding: .4rem .4rem max(.4rem, env(safe-area-inset-bottom)); }
+}
+.toast { overflow-wrap:anywhere; }
+#unread-replies { padding:.32rem .45rem; color:var(--link); border:1px solid var(--line); border-radius:.4rem; background:var(--surface); font-size:.82rem; font-weight:650; flex:none; white-space:nowrap; }
+#unread-replies:hover { background:var(--hover); }
+@media (max-width:480px) {
+  #unread-replies { font-size:.76rem; padding:.3rem; }
+  #notification-settings { min-height:2.45rem; }
 }

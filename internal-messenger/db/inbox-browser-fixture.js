@@ -5,7 +5,7 @@ function inboxBrowserFixture(person, room, root) {
   const roster = {
     staff:{...person, canManageStaff:true}, directory:[person,{id:teammate.id,name:teammate.name}],
     channels:[{...room, members:[person,teammate]}],
-    capabilities:{teamDirectory:true, privateDrafts:true, messageActions:true}
+    capabilities:{delivery:true,notificationPreferences:true,pushNotifications:true,teamDirectory:true, privateDrafts:true, messageActions:true}
   };
   const roots = [root, {...root,id:id(11),body:'Saved conversation'}].map(row => ({...row, channel_id:room.id, replies:1}));
   const hits = roots.map((row,i) => ({...row, id:id(12+i), root_id:row.id, parent_id:row.id,
@@ -13,6 +13,8 @@ function inboxBrowserFixture(person, room, root) {
     body:i ? 'Saved reply' : '@' + person.name + ' please review'}));
   const draft = {channel_id:room.id, parent_id:root.id, body:'Original draft', version:1, updated_at:root.created_at};
   const changes = [];
+  const prefs = {alert_mode:'default',show_preview:true,desktop:false,dnd_until:null};
+  const activity = {id:id(81),channel_id:room.id,message_id:root.id,created_at:root.created_at};
   function response(route, params, options) {
     if (route === 'inbox' && params.get('view') === 'mentions') {
       return Response.json({messages:[{...hits[0], last_activity_at:hits[0].created_at}]});
@@ -36,6 +38,18 @@ function inboxBrowserFixture(person, room, root) {
       }
       return Response.json(draft);
     }
+    if (route === 'delivery') {
+      if (options.method === 'POST') {
+        const update=JSON.parse(options.body);
+        if (update.action !== 'preferences') return Response.json({error:'Unexpected action'},{status:400});
+        prefs.alert_mode=update.alert_mode; prefs.show_preview=update.show_preview;
+        return Response.json({ok:true});
+      }
+      if(params.get('view')==='settings') return Response.json({...prefs,mode:'default'});
+      return Response.json({prefs,messages:[],reminders:[],cursor:new Date().toISOString(),more:false});
+    }
+    if (route === 'push-notifications') return Response.json({unread:1,items:[{...activity,
+      sender:prefs.show_preview?'Fixture Sender':null,label:prefs.show_preview?'Sample text':'새 메시지가 있습니다.'}],next:null});
     if (route === 'team-directory') {
       if (options.method !== 'POST') return Response.json({people:[{...person,self:true,revision:0},teammate]});
       const update = JSON.parse(options.body);
@@ -104,6 +118,28 @@ function inboxBrowserFixture(person, room, root) {
     await until(() => manage.hidden && !dialog.open, 'Losing administrator access left team management open');
     manage.click();
     check(!dialog.open && !byId('team-directory-open'), 'A regular member could still open profile controls');
+    const options=async()=>{
+      check(!byId('notification-settings').hidden, 'Member cannot access personal notification settings');
+      byId('notification-settings').click();
+      await until(()=>dialog.open && byId('notification-save'), 'No personal settings');
+      return [dialog.querySelector('[name=alert_mode]'),dialog.querySelector('[name=show_preview]')];
+    };
+    const close=()=>dialog.querySelector('.dialog-close').click();
+    const inbox=async()=>{
+      byId('notification-inbox').click();
+      await until(()=>dialog.querySelector('.picker-item'),'No notification item');
+      return dialog.textContent;
+    };
+    const shown=await inbox();
+    check(shown.includes('Fixture Sender') && shown.includes('Sample text'),'Missing default preview');close();
+    const [mode,preview]=await options();
+    check(preview.checked && mode.value==='default','Wrong default alert choice');
+    mode.value='mentions';preview.click();byId('notification-save').click();
+    await until(()=>!prefs.show_preview && prefs.alert_mode==='mentions' && !byId('notification-save').disabled,'Preference not saved');close();
+    const [saved,hidden]=await options();
+    check(!hidden.checked && saved.value==='mentions','Lost account preference');close();
+    const masked=await inbox();
+    check(!masked.includes('Fixture Sender') && !masked.includes('Sample text'),'Notification leaked hidden details');close();
   }
   return {roster, response, exercise};
 }
