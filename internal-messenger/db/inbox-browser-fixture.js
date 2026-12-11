@@ -8,6 +8,9 @@ function inboxBrowserFixture(person, room, root) {
     capabilities:{delivery:true,notificationPreferences:true,pushNotifications:true,teamDirectory:true, privateDrafts:true, messageActions:true}
   };
   const roots = [root, {...root,id:id(11),body:'Saved conversation'}].map(row => ({...row, channel_id:room.id, replies:1}));
+  Object.assign(roots[1],{is_own:true,revision:0});
+  const trash=[], actions=[];
+  let held=false;
   const hits = roots.map((row,i) => ({...row, id:id(12+i), root_id:row.id, parent_id:row.id,
     author_name:teammate.name, author_id:teammate.id, replies:0, created_at:'2026-12-10T00:05:00Z',
     body:i ? 'Saved reply' : '@' + person.name + ' please review'}));
@@ -24,6 +27,24 @@ function inboxBrowserFixture(person, room, root) {
   function response(route, params, options) {
     if (route === 'inbox' && params.get('view') === 'mentions') {
       return Response.json({messages:[{...hits[0], last_activity_at:hits[0].created_at}]});
+    }
+    if (route==='message-list' && params.get('view')==='deleted') {
+      if(!roster.staff.canManageStaff || params.get('channel')!==room.id)return Response.json({},{status:403});
+      return Response.json({items:trash,held,next:null});
+    }
+    if (route==='message-action') {
+      const update=JSON.parse(options.body);
+      actions.push(update.action);
+      if(update.action==='delete' && update.messageId===roots[1].id && update.revision===0){
+        const [item]=roots.splice(1,1);
+        trash.push({id:item.id,channel_id:room.id,author_name:person.name,replies:1,files:1,revision:1,
+          created_at:item.created_at,deleted_at:new Date().toISOString()});
+        return Response.json({ok:true});
+      }
+      if(update.action==='purge' && !held && roster.staff.canManageStaff && update.messageId===trash[0]?.id && update.revision===1){
+        trash.pop();return Response.json({ok:true});
+      }
+      return Response.json({},{status:403});
     }
     if (route === 'message-list' && params.get('view') === 'saved') {
       return Response.json({messages:[{...hits[1], marked_at:'2026-12-11 05:00:00.123456+00'}], next:null});
@@ -364,6 +385,38 @@ function inboxBrowserFixture(person, room, root) {
     shortcut.click();
     await until(() => seenReply === hits[1].id && shortcut.hidden && !dot(),
       'Opening the unread reply did not clear its marker');
+    const rootSelector='[data-message-id="'+roots[1].id+'"]';
+    document.querySelector('#replies '+rootSelector+' .message-more').click();
+    document.querySelector('.message-menu .is-danger').click();
+    check(dialog.querySelector('.delete-message-note')?.textContent.includes('답글'),'Missing thread deletion warning');
+    dialog.querySelector('.message-delete-confirm').click();
+    await until(()=>actions.length===1 && byId('thread').hidden && !dialog.open && !document.querySelector(rootSelector),
+      'Deleting a thread left a message or its replies visible');
+    check(!byId('messages').textContent.includes('삭제한 메시지입니다') && byId('messages').textContent.includes(added.body),
+      'A deleted stub remained or a neighboring message disappeared');
+    const adminList=()=>[...dialog.querySelectorAll('button')].find(btn=>btn.textContent==='삭제한 메시지');
+    byId('channel-details').click();
+    check(!adminList(),'Member could open deleted messages');close();
+    roster.staff.canManageStaff=true;roster.capabilities.deletedMessages=true;
+    window.dispatchEvent(new Event('online'));
+    await until(()=>!manage.hidden,'Administrator was not restored');
+    const openList=async()=>{
+      byId('channel-details').click();adminList().click();
+      await until(()=>dialog.querySelector('.deleted-entry'),'No admin list');
+      check(!dialog.textContent.includes('Saved conversation'),'Removed content leaked into the deleted list');
+    };
+    held=true;await openList();
+    check(!dialog.querySelector('.deleted-open'),'Purge allowed under hold');close();
+    held=false;await openList();
+    dialog.querySelector('.deleted-open').click();
+    check(dialog.querySelector('.deleted-confirm').textContent.includes('첨부파일 1개'),'Purge scope missing');
+    dialog.querySelector('.deleted-confirm .secondary').click();
+    check(actions.length===1 && trash.length===1,'Cancel still purged');
+    dialog.querySelector('.deleted-open').click();
+    dialog.querySelector('.deleted-confirm .message-delete-confirm').click();
+    await until(()=>!dialog.querySelector('.deleted-entry') && actions.join(',')==='delete,purge' && !trash.length,
+      'Administrator could not purge a previously deleted thread');
+    close();
   }
   return {roster, response, exercise};
 }

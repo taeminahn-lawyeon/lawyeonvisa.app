@@ -147,6 +147,7 @@
   async function deleted({api,path,beginDialog,notify,authError,channel,canManage}) {
     if(!canManage())return;
     const modal=beginDialog('삭제한 메시지');
+    const when=new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'medium',timeZone:'Asia/Seoul'});
     const current=()=>modal.current() && canManage();
     modal.body.dataset.deletedChannel=channel.id;
     const title=el('strong','channel-display-name',channel.name);
@@ -171,9 +172,9 @@
       const kind=item.parent_id?'답글':'메시지';
       const summary=[item.replies?'답글 '+item.replies+'개':'',item.files?'첨부파일 '+item.files+'개':''].filter(Boolean).join(' · ');
       const author=item.author_name || '팀원';
-      const sent=dateFormat.format(new Date(item.created_at));
+      const sent=when.format(new Date(item.created_at));
       const name=el('strong','',author+' · '+kind);
-      meta.append(name,el('span','field-note','작성 '+sent),el('span','field-note','삭제 '+dateFormat.format(new Date(item.deleted_at))));
+      meta.append(name,el('span','field-note','작성 '+sent),el('span','field-note','삭제 '+when.format(new Date(item.deleted_at))));
       if(summary)meta.append(el('span','field-note',summary));
       li.append(meta);
       if(held)return li;
@@ -196,13 +197,13 @@
             li.remove();
             status.textContent=list.childElementCount || next?'영구 삭제했습니다.':'더 이상 삭제한 메시지가 없습니다.';
             notify(item.files?'영구 삭제했습니다. 저장된 첨부파일은 순차적으로 삭제됩니다.':'영구 삭제했습니다.');
-            (list.querySelector('button') || (!more.hidden && more) || modal.body.parentElement.querySelector('.dialog-close'))?.focus();
           }catch(e){failure(e);}
           finally{
             busy=false;
             if(current()){
               modal.body.querySelectorAll('button').forEach(n=>n.disabled=false);
               if(!retry.hidden)retry.focus();
+              else (list.querySelector('button:not([hidden])') || (!more.hidden && more) || modal.body.parentElement.querySelector('.dialog-close'))?.focus();
             }
           }
         },'message-delete-confirm');

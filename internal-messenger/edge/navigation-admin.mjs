@@ -30,7 +30,6 @@ export async function navigationRequest(client,staff,method,payload) {
     const phases=['inquiry','active','closed'];
     if (parent || !phases.includes(payload.phase) || !phases.includes(payload.expectedPhase)) throw invalid();
     const target=channelId(payload.channel);
-    await client.query('select pg_advisory_xact_lock(hashtextextended($1, 3028))', [target]);
     result=await client.query('select lawyeon_messenger.move_case_channel($1::uuid,$2,$3,$4::uuid,$5::bigint) as result',
       [target,payload.phase,payload.expectedPhase,before,payload.version]);
   } else if (payload.action === 'move') {
