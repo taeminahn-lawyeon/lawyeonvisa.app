@@ -45,14 +45,17 @@ begin
   assert not has_function_privilege(current_user,'lawyeon_messenger.apply_room_lifecycle(uuid,text,uuid,bigint)','EXECUTE');
   assert lawyeon_messenger.can_rename_channel(leaf) and not lawyeon_messenger.can_delete_channel(leaf);
   state:=lawyeon_messenger.channel_lifecycle(leaf);
-  assert state->>'can_archive'='false' and state->>'can_leave'='false';
+  assert (state->>'can_archive')::boolean=(to_regprocedure('lawyeon_messenger.archivable_navigation_leaf(uuid)') is not null)
+    and state->>'can_leave'='false';
   perform lawyeon_messenger.rename_channel(leaf,'Renamed department fixture',before_name);
   assert exists(select 1 from lawyeon_messenger.channels where id=leaf and name='Renamed department fixture'
     and nav_id='hr' and nav_parent='operations' and nav_order=2);
   begin perform lawyeon_messenger.delete_channel(leaf,'Renamed department fixture'); raise exception 'Deleted a structural leaf';
   exception when insufficient_privilege then null; end;
-  begin perform lawyeon_messenger.change_channel_lifecycle(leaf,'archive',null,room_version); raise exception 'Archived a structural leaf';
-  exception when insufficient_privilege then null; end;
+  if to_regprocedure('lawyeon_messenger.archivable_navigation_leaf(uuid)') is null then
+    begin perform lawyeon_messenger.change_channel_lifecycle(leaf,'archive',null,room_version); raise exception 'Archived a structural leaf';
+    exception when insufficient_privilege then null; end;
+  end if;
   begin perform lawyeon_messenger.change_channel_lifecycle(leaf,'leave',null,room_version); raise exception 'Left a structural leaf';
   exception when insufficient_privilege then null; end;
   begin perform lawyeon_messenger.matter_governance(leaf);

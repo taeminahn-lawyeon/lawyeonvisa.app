@@ -2,6 +2,57 @@
   'use strict';
   const endpoint='team-directory';
   let hooks, staff, epoch=0, timer, view, lastBeat=0, activity=0, beating=false;
+  let activePeople=new Set(), directoryRead, lastRead=0, refreshQueued=false;
+  const presenceSelector='[data-presence-person]';
+  function showPresence(row) {
+    const dot=row.querySelector('.presence-dot');
+    if(!dot)return;
+    const active=activePeople.has(row.dataset.presencePerson);
+    dot.hidden=!active;
+    const description=row.querySelector('input[type=checkbox]') || row;
+    if(active)description.setAttribute('aria-description','활동 중');
+    else description.removeAttribute('aria-description');
+  }
+  function updatePresence(people=[]) {
+    activePeople=new Set(people.filter(p=>p.presence==='active' && !p.away).map(p=>p.id));
+    document.querySelectorAll(presenceSelector).forEach(showPresence);
+  }
+  function invalidatePresence() {
+    directoryRead=null;lastRead=0;updatePresence();
+  }
+  // The directory panel and DM list share one authenticated read. Only the
+  // identifiers of currently active teammates are kept between refreshes.
+  function profiles() {
+    if(directoryRead)return directoryRead;
+    const own=epoch;
+    lastRead=Date.now();
+    const read=hooks.api(endpoint).then(data=>{
+      if(own===epoch && directoryRead===read)updatePresence(data.people);
+      return data;
+    }).catch(error=>{
+      if(own===epoch && directoryRead===read)updatePresence();
+      throw error;
+    }).finally(()=>{if(directoryRead===read)directoryRead=null;});
+    directoryRead=read;
+    return read;
+  }
+  function refreshPresence(force=false) {
+    if(!staff || document.hidden || navigator.onLine===false || directoryRead ||
+        (!force && Date.now()-lastRead<30000) || !document.querySelector(presenceSelector))return;
+    const own=epoch;
+    void profiles().catch(error=>{if(own===epoch)hooks.authError?.(error);});
+  }
+  function attachPresence(row,person) {
+    if(!person?.id || person.id==='626f7400-0000-4000-8000-000000000001' || row.dataset.presencePerson)return;
+    row.dataset.presencePerson=person.id;
+    const dot=make('span','presence-dot');
+    dot.title='활동 중';dot.setAttribute('aria-hidden','true');
+    (row.querySelector('.nav-avatar,.avatar') || row).append(dot);
+    showPresence(row);
+    if(refreshQueued)return;
+    refreshQueued=true;
+    queueMicrotask(()=>{refreshQueued=false;refreshPresence();});
+  }
   function make(tag,css,text) {
     const item=document.createElement(tag); if(css)item.className=css;
     if(text!==undefined)item.textContent=text; return item;
@@ -69,7 +120,7 @@
     const read=Symbol();
     open.read=read;
     try {
-      const data=await hooks.api(endpoint);
+      const data=await profiles();
       if(!live(open)||open.read!==read||open.editor)return;
       const people=new Map(data.people.map(person=>[person.id,person]));
       for(const person of hooks.getPeople?.()||[]) {
@@ -170,6 +221,7 @@
           status:status.value.trim(),expiry:Number(expiry.value),away:away.checked,revision:person.revision});
         if(current()){
           if(person.id===staff.id)void heartbeat(true);
+          directoryRead=null;
           hooks.notify?.(person.name+' 프로필을 저장했습니다.');finish();
         }
       } catch(e) {
@@ -192,7 +244,12 @@
     hooks=options;
     const mark=()=>{activity=Date.now();};
     document.addEventListener('pointerdown',mark,{passive:true});document.addEventListener('keydown',mark,{passive:true});
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden){mark();void heartbeat(); if(view)void load(view);}});
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){invalidatePresence();return;}
+      mark();void heartbeat();if(view)void load(view);refreshPresence();
+    });
+    window.addEventListener('offline',invalidatePresence);
+    window.addEventListener('online',()=>refreshPresence(true));
   }
   function configure(enabled,person) {
     if(!hooks)return;
@@ -202,9 +259,16 @@
       view.modal.body.replaceChildren();view.modal.body.closest('dialog')?.close();
     }
     epoch++;clearInterval(timer);timer=null;view=null;staff=next;lastBeat=0;beating=false;
+    invalidatePresence();
     if(!staff)return;
     activity=Date.now();void heartbeat();
-    timer=setInterval(()=>{if(document.hidden)return;void heartbeat();if(view){if(live(view))void load(view);else view=null;}},35000);
+    queueMicrotask(()=>refreshPresence());
+    timer=setInterval(()=>{
+      if(document.hidden)return;
+      void heartbeat();
+      if(view){if(live(view))void load(view);else view=null;}
+      refreshPresence();
+    },35000);
   }
-  window.MessengerTeamDirectory=Object.freeze({init,configure,mount});
+  window.MessengerTeamDirectory=Object.freeze({init,configure,mount,attachPresence});
 })();

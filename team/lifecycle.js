@@ -20,7 +20,7 @@
   }
 
   // request() reads the latest state; request(payload) performs a mutation.
-  async function mount(container, {channel,staffId,request,onChanged,selfOnly=false,isCurrent = () => true}) {
+  async function mount(container, {channel,staffId,request,onChanged,selfOnly=false,action:requested,onBack,isCurrent = () => true}) {
     if (!channel || channel.kind !== 'case' || channel.sidebar_group === 'case_root') return;
     const section = el('section','dialog-fields channel-lifecycle');
     const options = el('div','dialog-actions');
@@ -43,8 +43,16 @@
       reset();
       options.replaceChildren();
       const controls = [];
-      if (!selfOnly && state.can_archive) controls.push('archive');
-      if (!selfOnly && state.can_unarchive) controls.push('unarchive');
+      if (!selfOnly && requested) {
+        title.hidden = true;
+        if ((requested === 'archive' && state.can_archive) || (requested === 'unarchive' && state.can_unarchive)) {
+          confirm(requested);
+        } else {
+          options.append(el('p','field-note','이 채널에서는 현재 해당 작업을 할 수 없습니다.'),
+            button('채널 관리로 돌아가기','secondary',onBack));
+        }
+        return;
+      }
       if (!selfOnly && state.can_remove_members && removable.length) controls.push('remove');
       if (selfOnly && state.can_leave) controls.push('leave');
       title.textContent = controls.every(action => action === 'leave') ? '채널 참여' : '채널 관리';
@@ -77,11 +85,12 @@
       const buttons = el('div','dialog-actions');
       const cancel = button('취소','secondary',() => {
         if (busy) return;
+        if (requested) { onBack(); return; }
         reset();
         [...options.children].find(node => node.textContent === labels[action][0])?.focus();
       });
       const submit = button(labels[action][0],action === 'remove' || action === 'leave' ? 'message-delete-confirm' : 'primary',async () => {
-        if (busy || (people && !people.value)) return;
+        if (busy || !live() || (people && !people.value)) return;
         busy = submit.disabled = cancel.disabled = true;
         if (people) people.disabled = true;
         alert.textContent = '';
@@ -92,12 +101,13 @@
           const result = await request(data);
           if (!live()) return;
           if (result.conflict) {
-            state = result; draw();
+            state = result; busy = false; draw();
             alert.textContent = '다른 구성원이 채널 상태를 변경했습니다. 다시 확인해 주세요.';
             return;
           }
           committed = true;
-          if (!result.left) { state = result; draw(); }
+          if (requested) prompt.replaceChildren();
+          else if (!result.left) { state = result; draw(); }
           else section.hidden = true;
           await onChanged?.(result, action);
         } catch (error) {
@@ -121,7 +131,7 @@
       if (live()) draw();
     } catch (error) {
       if (!live()) return;
-      if (error?.status === 404) section.remove();
+      if (error?.status === 404 && selfOnly) section.remove();
       else {
         options.replaceChildren();
         alert.textContent = error?.message || '채널 관리 정보를 불러오지 못했습니다.';

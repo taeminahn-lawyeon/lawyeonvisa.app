@@ -515,6 +515,10 @@
           badge.setAttribute('aria-hidden','true');
           control.append(badge);
         }
+        if (direct && !c.is_group_dm) {
+          const peers = (c.members || []).filter(person => person.id !== staff.id);
+          if (peers.length === 1) window.MessengerTeamDirectory?.attachPresence?.(control, peers[0]);
+        }
         li.append(control);
         return li;
       });
@@ -525,6 +529,7 @@
           const control = button('', 'nav-item', () => startDirect(person));
           control.title = person.name;
           control.append(avatar(person.name, false, 'nav-symbol nav-avatar'), el('span', 'nav-name', person.name));
+          window.MessengerTeamDirectory?.attachPresence?.(control, person);
           item.append(control); items.push(item);
         }
       }
@@ -1416,6 +1421,7 @@
     for (const person of members) {
       const item = el('li', 'member-item');
       item.append(avatar(person.name), el('span', '', person.name + (person.id === staff.id ? ' (나)' : '')));
+      window.MessengerTeamDirectory?.attachPresence?.(item, person);
       box.append(item);
     }
     return box;
@@ -1440,32 +1446,6 @@
       if (current()) await enterCreated(id, { current });
     } catch (error) { if (current() && !authError(error)) notify(error.message); }
   }
-  function createChannel(initialPhase) {
-    if (!canManageNavigation() || !fullWorkspace) return;
-    const modal = beginDialog('채널 추가');
-    const name = input('text', 100, true); name.placeholder = '사건명'; name.autocomplete = 'off';
-    const phase = features.channelNavigation ? window.WorkspaceTree?.phaseSelect(initialPhase) : null;
-    const automaticMembers = new Set(features.defaultChannelMembers || []);
-    const chosen = new Set([staff.id, ...automaticMembers]);
-    const content = modalForm(modal, '채널 만들기', async () => {
-      if (!name.value.trim()) throw new Error('사건명을 입력해 주세요.');
-      const result = await api('channels', { kind: 'case', name: name.value.trim(), members: [...chosen],
-        ...(phase ? {casePhase:phase.value} : {}) });
-      await enterCreated(result.id, modal);
-    });
-    content.append(field('사건명', name));
-    if (phase) content.append(field('사건 목록',phase));
-    const members = el('fieldset', 'member-choices');
-    members.append(el('legend', 'field-label', '참여할 팀원'));
-    if (automaticMembers.size) members.append(el('p', 'field-note', '승인된 팀원은 새 채널에 자동으로 참여합니다.'));
-    for (const person of directory) {
-      const label = el('label', 'member-choice');
-      const check = input('checkbox'); check.checked = check.disabled = chosen.has(person.id);
-      check.addEventListener('change', () => { if (check.checked) chosen.add(person.id); else chosen.delete(person.id); });
-      label.append(check, el('span', '', person.name + (person.id === staff.id ? ' (나)' : ''))); members.append(label);
-    }
-    content.append(members); name.focus();
-  }
   function createDirect() {
     if (!fullWorkspace) return;
     if (features.sharing && window.MessengerSharing) return window.MessengerSharing.groupDialog(directory.filter(p => p.id !== staff.id && p.id !== '626f7400-0000-4000-8000-000000000001'));
@@ -1489,7 +1469,9 @@
           } catch (e) { if (modal.current() && !authError(e)) errorBox.textContent = e.message; }
           finally { opening = false; }
         });
-        choice.append(avatar(person.name), el('span', '', person.name)); return choice;
+        choice.append(avatar(person.name), el('span', '', person.name));
+        window.MessengerTeamDirectory?.attachPresence?.(choice, person);
+        return choice;
       }));
       if (!matches.length) choices.append(el('p', 'list-notice', people.length ? '일치하는 팀원이 없습니다.' : '개인 메시지를 보낼 다른 승인 팀원이 없습니다.'));
     }
@@ -1515,12 +1497,15 @@
     renderSidebar();
     if (active?.id === id) select(safeChannel(), {history:'replace'});
   }
-  function mountChannelLifecycle(channel, modal, container, selfOnly) {
+  function mountChannelLifecycle(channel, modal, container, selfOnly, action, onBack) {
     if (!features.channelLifecycle || !window.MessengerLifecycle) return;
     return window.MessengerLifecycle.mount(container,{
-      channel,staffId:staff.id,selfOnly,isCurrent:modal.current,
+      channel,staffId:staff.id,selfOnly,action,onBack,
+      isCurrent:()=>modal.current() && (selfOnly || canManageNavigation()),
       request:data=>api(path('channel-lifecycle',{channel:channel.id}),data),
-      onChanged:async()=>{
+      onChanged:async(result, change)=>{
+        if (change==='archive') notify('채널을 보관했습니다.');
+        if (change==='unarchive') notify('채널 보관을 해제했습니다.');
         const roster=await api('channels');
         if (!modal.current()) return;
         applyRoster(roster);
@@ -1528,15 +1513,15 @@
       }
     });
   }
-  function manageLifecycle(room) {
+  function manageLifecycle(room, action) {
     if (!canManageNavigation() || !features.channelLifecycle) return;
     const current=channels.find(channel=>channel.id===room.id);
-    if (!current) return;
-    const modal=beginDialog(current.nav_id?'참여자 관리':'채널 보관·참여자 관리');
+    if (!current || Boolean(current.archived_at)!==Boolean(room.archived_at)) return;
+    const modal=beginDialog(action==='archive'?'채널 보관':action==='unarchive'?'보관 해제':'참여자 관리');
     modal.body.append(el('strong','channel-display-name',current.name));
-    const back=button('채널 관리로 돌아가기','secondary',()=>window.MessengerNavigationAdmin.open(current));
-    void mountChannelLifecycle(current,modal,modal.body,false);
-    modal.body.append(back);
+    const onBack=()=>window.MessengerNavigationAdmin.open(current);
+    void mountChannelLifecycle(current,modal,modal.body,false,action,onBack);
+    if (!action) modal.body.append(button('채널 관리로 돌아가기','secondary',onBack));
   }
   function canPurge() {
     return staff?.canManageStaff===true && features.deletedMessages===true && Boolean(window.MessengerGovernance?.deleted);
@@ -1917,7 +1902,7 @@
     getSession:()=>staff?.sessionMarker,getChannels:()=>channels,getPeople:()=>directory,
     getActive:()=>inFeed()?null:active,getStaffId:()=>staff?.id,isChannel,canNotify:()=>features.delivery===true,
     canOpen:canManageNavigation,canManage:canManageNavigation,canInvite:()=>features.channelInvites===true,
-    createCase:createChannel,removeChannel,manageLifecycle,canPurge,openDeleted,canOrderCases:()=>features.caseOrder===true,
+    getDefaultMembers:()=>features.defaultChannelMembers||[],removeChannel,manageLifecycle,canPurge,openDeleted,canOrderCases:()=>features.caseOrder===true,
     canManageLifecycle:()=>features.channelLifecycle===true,
     refresh:async()=>{const session=staff?.sessionMarker,roster=await api('channels');if(session&&session===staff?.sessionMarker)applyRoster(roster);},
     openChannel:room=>{const current=channels.find(c=>c.id===room?.id);if(current)select(current);}

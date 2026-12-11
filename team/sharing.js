@@ -64,7 +64,9 @@
           if (check.checked) chosen.add(person.id); else chosen.delete(person.id);
           draw(); list.querySelectorAll('input')[matches.indexOf(person)]?.focus();
         });
-        option.append(check,node('span','',person.name)); list.append(option);
+        option.append(check,node('span','',person.name));
+        window.MessengerTeamDirectory?.attachPresence?.(option,person);
+        list.append(option);
       }
       if (!matches.length) list.append(node('p','search-status','일치하는 팀원이 없습니다.'));
       count.textContent = chosen.size ? [...chosen].map(id=>people.find(p=>p.id===id)?.name).filter(Boolean).join(', ') : '';
