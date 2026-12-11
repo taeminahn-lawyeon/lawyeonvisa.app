@@ -45,8 +45,9 @@
   function remember() {
     if (staffKey) try {localStorage.setItem('lawyeon.room-tree.'+staffKey,JSON.stringify({open:[...expanded],selected:scope?.active?.id||null}));} catch {}
   }
-  // Keep the structural room for case placement, never open it from the sidebar.
-  const isFolder = room => room?.nav_id === phaseKeys.active;
+  // The same membership-filtered tree drives both navigation and channel selection.
+  // Active cases remains a disclosure even between cases.
+  const isFolder = room => Boolean(room?.nav_id && (room.nav_id === phaseKeys.active || kids(room.nav_id).length));
   const caseKey = id => 'matter:' + id;
   const phaseOf = key => Object.keys(phaseKeys).find(phase=>phaseKeys[phase]===key);
   function selectCurrent(id) {
@@ -84,46 +85,39 @@
       if (depth===1) list.setAttribute('aria-label','업무 채널');
       for(const room of kids(parent)) {
         const key=room.nav_id, folder=isFolder(room), isExpanded=expanded.has(key);
-        const branch=folder || kids(key).length>0;
         const li=node('li','workspace-tree-branch'),row=node('div','workspace-tree-row');
         li.setAttribute('role','none');row.setAttribute('role','none');
-        const go = button('','nav-item workspace-tree-channel',()=>folder||!room.id?toggleOpen(key):selectCurrent(room.id));
+        const go = button('','nav-item workspace-tree-channel',()=>folder?toggleOpen(key):selectCurrent(room.id));
         go.dataset.nav=key;go.title=room.name;go.setAttribute('role','treeitem');go.setAttribute('aria-level',depth);
         if (key===caseKey(room.id)) {go.classList.add('workspace-tree-client');go.dataset.channel=room.id;}
         go.tabIndex=-1;
         if (!folder && key===selectedKey) go.setAttribute('aria-current','page');
-        if (branch) go.setAttribute('aria-expanded',String(isExpanded));
         if (folder) {
+          go.setAttribute('aria-expanded',String(isExpanded));
           go.classList.add('workspace-tree-folder');
           go.title=room.name+(isExpanded?' 접기':' 펼치기');
           const arrow=node('span','workspace-tree-mark');
           arrow.setAttribute('aria-hidden','true');go.append(arrow);
-        } else if (branch) {
-          const toggle = button('','workspace-tree-toggle',()=>toggleOpen(key));
-          const desc = room.name+' 하위 채널';
-          toggle.title=desc;toggle.setAttribute('aria-label',desc);
-          toggle.setAttribute('aria-expanded',String(isExpanded));toggle.tabIndex=-1;toggle.dataset.nav=key;
-          row.append(toggle);
         } else {
           const mark=node('span','workspace-tree-mark','#');mark.setAttribute('aria-hidden','true');row.append(mark);
         }
         go.append(node('span','nav-name',room.name));
-        const count=total(room,branch&&!isExpanded);
+        const count=total(room,folder&&!isExpanded);
         if (count) {
           go.classList.add('unread');
-          const includesChildren = folder || count>unread(room);
+          const includesChildren = folder;
           go.append(badge(count,includesChildren?'하위 대화 포함 읽지 않은 메시지 '+count+'개':undefined));
         }
         row.append(go);
         li.append(row);
-        if (branch && isExpanded) {
+        if (folder && isExpanded) {
           const sub=group(key,depth+1);
-          if (folder && !kids(key).length) {
+          if (!kids(key).length) {
             const empty=node('li','workspace-tree-empty','표시할 사건이 없습니다.');
             empty.setAttribute('role','treeitem');empty.setAttribute('aria-disabled','true');
             sub.append(empty);
           }
-          sub.id='workspace-node-'+key;go.setAttribute('aria-owns',sub.id);row.firstElementChild.setAttribute('aria-controls',sub.id);
+          sub.id='workspace-node-'+key;go.setAttribute('aria-owns',sub.id);go.setAttribute('aria-controls',sub.id);
           li.append(sub);
         }
         list.append(li);

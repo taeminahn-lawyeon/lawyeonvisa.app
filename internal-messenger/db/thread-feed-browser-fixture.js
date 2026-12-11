@@ -5,14 +5,17 @@ function threadFeedFixture(room, root) {
   const folder = {...business, id:id(4), name:'진행 사건', nav_id:'active_cases', nav_parent:'business'};
   const client = {...room, id:id(5), name:'Case QA', case_phase:'active'};
   const source = {...business, id:room.id, name:room.name, nav_id:'inquiries', nav_parent:'business', nav_order:2};
+  const custom = {...business, id:id(11), name:'영업', nav_id:'qa-sales', nav_parent:'business', nav_order:3};
+  const posts = {...business, id:id(12), name:'아티클 발행', nav_id:'qa-posts', nav_parent:custom.nav_id};
   const roots = [
     {...root, channel_id:source.id, replies:1},
     {...root, id:id(6), channel_id:client.id, body:'Other channel root', replies:1}
   ];
   const replies = roots.map((row, i) => ({...row, id:id(7+i), parent_id:row.id,
     created_at:'2026-12-10T00:05:00Z', replies:0, body:'Latest response ' + i}));
-  const roster = {channels:[source, business, folder, client],
-    capabilities:{channelNavigation:true, editableNavigation:true, messageActions:true, personalWorkspace:true}};
+  const roster = {channels:[source, business, folder, client, custom, posts],
+    capabilities:{channelNavigation:true, editableNavigation:true, messageActions:true, personalWorkspace:true,
+      attachments:{max_files:4,max_total_bytes:10485760}}};
   const posted = [];
   function response(route, params, options) {
     if (route === 'inbox' && params.get('view') === 'threads') {
@@ -47,9 +50,24 @@ function threadFeedFixture(room, root) {
   }
 
   async function exercise({until, check, byId}) {
-    const tree = () => document.querySelector('#workspace-tree [role=treeitem][data-nav="active_cases"]');
+    const nav = channel => document.querySelector('#workspace-tree [role=treeitem][data-nav="' + channel.nav_id + '"]');
+    const tree = () => nav(folder);
     const child = () => document.querySelector('#workspace-tree [data-channel="' + client.id + '"]');
     const initial = location.href;
+    function toggleParent(channel, target, expanded) {
+      nav(channel).querySelector(target).click();
+      check(nav(channel).getAttribute('aria-expanded') === String(expanded) &&
+        (!nav(source) || nav(source).getAttribute('aria-current') === 'page') &&
+        location.href === initial && byId('channel-title').textContent === room.name && !byId('thread').hidden,
+        'Parent click changed the current conversation or did not toggle ' + channel.name);
+    }
+    toggleParent(business, '.nav-name', false);
+    check(!nav(custom), 'Top-level collapse left descendants visible');
+    toggleParent(business, '.workspace-tree-mark', true);
+    toggleParent(custom, '.nav-name', true);
+    check(nav(posts)?.getAttribute('aria-level') === '3', 'Custom child did not appear at the third level');
+    toggleParent(custom, '.workspace-tree-mark', false);
+    check(!nav(posts), 'Second-level collapse left descendants visible');
     check(tree()?.getAttribute('aria-expanded') === 'true' && child(), 'Missing active case folder or client');
     tree().querySelector('.nav-name').click();
     check(tree().getAttribute('aria-expanded') === 'false' && !child() && location.href === initial,
@@ -62,6 +80,10 @@ function threadFeedFixture(room, root) {
     const entry = i => [...feed().querySelectorAll('.thread-entry')].find(el => el.textContent.includes(roots[i].body));
     sidebar.click();
     await until(shown, 'Threads did not replace the conversation in the main pane');
+    const refresh = byId('workspace-refresh');
+    const box = refresh.getBoundingClientRect();
+    check(!refresh.disabled && refresh.tabIndex >= 0 && refresh.contains(document.elementFromPoint(
+      box.left + box.width / 2, box.top + box.height / 2)), 'Workspace refresh is not reachable');
     check(sidebar.getAttribute('aria-current') === 'page', 'Sidebar does not identify the active threads view');
     await until(() => roots.every((_, i) => entry(i)?.textContent.includes(replies[i].body)), 'Missing latest reply under its own root');
     check(feed().querySelectorAll('.thread-entry').length === 2 && feed().querySelector('.thread-entry') === entry(1),
@@ -103,6 +125,24 @@ function threadFeedFixture(room, root) {
       !byId('thread').hidden && pane.textContent.includes(replies[0].body), 'Original channel and thread did not open together');
     child().click();
     await until(() => byId('channel-title').textContent === client.name && byId('thread').hidden, 'Client is no longer clickable');
+    nav(custom).click();
+    nav(posts).click();
+    await until(() => byId('channel-title').textContent === posts.name, 'Custom leaf did not open');
+    const composer = byId('channel-form');
+    const files = new DataTransfer();
+    files.items.add(new File(['QA'], 'draft.txt', {type:'text/plain'}));
+    composer.querySelector('.attach-button').click();
+    composer.elements.files.files = files.files;
+    composer.elements.files.dispatchEvent(new Event('change'));
+    posts.nav_parent = business.nav_id;
+    refresh.click();
+    await until(() => nav(custom) && !nav(custom).hasAttribute('aria-expanded') &&
+      nav(posts)?.getAttribute('aria-level') === '2', 'Moving the last child did not restore a leaf channel');
+    check(composer.querySelector('.draft-file .file-name')?.textContent === 'draft.txt' &&
+      byId('channel-title').textContent === posts.name, 'Refresh lost the pending attachment or channel');
+    composer.querySelector('.file-remove').click();
+    nav(custom).click();
+    await until(() => byId('channel-title').textContent === custom.name, 'Former parent did not open as a leaf');
   }
   return {roster, response, exercise};
 }

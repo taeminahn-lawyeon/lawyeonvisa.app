@@ -310,5 +310,6 @@
     drafts.delete(id+'/canvas'); drafts.delete(id+'/tasks');
     if (state?.channel === id) show(null);
   }
-  window.ChannelWork = {init(hooks){app=hooks;},context,show,refresh,forgetChannel};
+  window.ChannelWork = {init(hooks){app=hooks;},context,show,refresh,forgetChannel,
+    hasDrafts: () => drafts.size > 0 || Boolean(state?.action)};
 })();

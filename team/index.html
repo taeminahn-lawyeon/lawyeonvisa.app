@@ -16,10 +16,10 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="preload" href="/team/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/team/app.css?v=20261211-6">
+  <link rel="stylesheet" href="/team/app.css?v=20261211-7">
   <link rel="stylesheet" href="/team/message-actions.css?v=20261211-6">
   <link rel="stylesheet" href="/team/conversation-tabs.css?v=20261210-32">
-  <link rel="stylesheet" href="/team/workspace-tree.css?v=20261211-6">
+  <link rel="stylesheet" href="/team/workspace-tree.css?v=20261211-7">
   <link rel="stylesheet" href="/team/team-directory.css?v=1">
   <link rel="stylesheet" href="/team/video-clips.css?v=20261210-27">
   <link rel="stylesheet" href="/team/reaction-library.css?v=20261211-6">
@@ -29,10 +29,10 @@
   <link rel="stylesheet" href="/team/thread-feed.css?v=1">
   <script src="/team/social.js?v=20261211-6" defer></script>
   <script src="/team/formatting.js?v=20261210-1" defer></script>
-  <script src="/team/workspace-tree.js?v=20261211-6" defer></script>
+  <script src="/team/workspace-tree.js?v=20261211-7" defer></script>
   <script src="/team/navigation-admin.js?v=20261210-28" defer></script>
   <script src="/team/message-actions.js?v=20261211-6" defer></script>
-  <script src="/team/channel-work.js?v=20261210-3" defer></script>
+  <script src="/team/channel-work.js?v=20261211-7" defer></script>
   <script src="/team/conversation-tabs.js?v=20261211-3" defer></script>
   <script src="/team/drafts.js?v=20261210-2" defer></script>
   <script src="/team/sidebar-width.js?v=20261210-32" defer></script>
@@ -51,13 +51,14 @@
   <script src="/team/file-preview.js?v=3" defer></script>
   <script src="/team/file-thumbnails.js?v=3" defer></script>
   <script src="/team/thread-feed.js?v=1" defer></script>
-  <script src="/team/app.js?v=20261211-6" defer></script>
+  <script src="/team/app.js?v=20261211-7" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
     <defs>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></symbol>
       <symbol id="i-attach" viewBox="0 0 24 24"><path d="m8 13 7.2-7.2a3 3 0 0 1 4.3 4.2L10 19.5a5 5 0 0 1-7-7l9-9M6.8 15.3a1.5 1.5 0 0 0 2.1 0l7.5-7.5"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
       <symbol id="i-thread" viewBox="0 0 24 24"><path d="M3.5 4.5h14v10h-8l-4.4 3.1v-3.1H3.5zM20.5 9v10h-2v2l-3.7-2H11"/></symbol>
@@ -98,6 +99,7 @@
   <div id="workspace" class="workspace" hidden>
     <header class="workspace-bar">
       <button type="button" id="search-open" class="rail-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>로연 ERP에서 검색</span><kbd class="search-shortcut" aria-hidden="true">Ctrl / ⌘ K</kbd></button>
+      <button type="button" id="workspace-refresh" class="workspace-refresh" title="새로고침" aria-label="새로고침"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>새로고침</span></button>
     </header>
     <nav id="team-sidebar" class="rail" aria-label="채널 및 개인 메시지">
       <div class="rail-brand">
@@ -229,6 +231,7 @@
     <aside id="thread" class="thread" aria-labelledby="thread-title" hidden>
       <header class="thread-header">
         <div class="heading-group thread-heading"><h2 id="thread-title">스레드</h2><span id="thread-channel-name"></span></div>
+        <button type="button" id="thread-refresh" class="icon-button mobile-only" title="새로고침" aria-label="새로고침"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
         <button type="button" id="thread-link" class="icon-button" title="스레드 링크 복사" aria-label="스레드 링크 복사"><svg class="icon"><use href="#i-link"/></svg></button>
         <button type="button" id="thread-close" class="icon-button" title="스레드 닫기" aria-label="스레드 닫기"><svg class="icon"><use href="#i-close"/></svg></button>
       </header>

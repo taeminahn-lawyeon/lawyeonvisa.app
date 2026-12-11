@@ -8,17 +8,15 @@
 .workspace-tree-client .nav-name { flex: 1; min-width: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
 .workspace-tree-channel[aria-level="1"] { font-weight: 650; }
 .workspace-tree-channel[aria-level="2"] { font-weight: 550; }
-.workspace-tree-toggle, .workspace-tree-mark {
+.workspace-tree-mark {
   display: grid; place-items: center; flex: 0 0 1.45rem; min-height: 1.9rem;
   border: 0; border-radius: .28rem; background: transparent; color: var(--rail-muted); font-size: .78rem;
 }
-.workspace-tree-toggle:hover { color: var(--ink); background: var(--hover); }
 .workspace-tree-folder { padding-block: 0; padding-inline-start: 0; gap: .33rem; }
 .workspace-tree-folder:hover .workspace-tree-mark { color: var(--ink); }
 .workspace-tree-empty { padding: .36rem .33rem; color: var(--rail-muted); font-size: .82rem; }
-.workspace-tree-toggle::before, .workspace-tree-folder .workspace-tree-mark::before { content: ''; width: .36rem; height: .36rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-.workspace-tree-toggle[aria-expanded="true"]::before,
+.workspace-tree-folder .workspace-tree-mark::before { content: ''; width: .36rem; height: .36rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 .workspace-tree-folder[aria-expanded="true"] .workspace-tree-mark::before { transform: rotate(45deg); }
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
-  .workspace-tree-toggle, .workspace-tree-mark { flex-basis: 2rem; min-height: 2.5rem; }
+  .workspace-tree-mark { flex-basis: 2rem; min-height: 2.5rem; }
 }
