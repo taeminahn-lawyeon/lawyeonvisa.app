@@ -2,26 +2,41 @@
   'use strict';
   const endpoint='team-directory';
   let hooks, staff, epoch=0, timer, view, lastBeat=0, activity=0, beating=false;
-  let activePeople=new Set(), directoryRead, lastRead=0, refreshQueued=false;
+  let presenceById=new Map(), directoryRead, lastRead=0, refreshQueued=false;
   const presenceSelector='[data-presence-person]';
+  function elapsedLabel(person) {
+    if(person.away || person.presence!=='inactive')return '';
+    const {last_active_minutes:minutes,last_active_days:days}=person;
+    if(!Number.isSafeInteger(days) || days<0)return '';
+    // Preserve short intervals across midnight. Calendar days come from the server in Seoul time.
+    if(Number.isSafeInteger(minutes) && minutes>=0 && minutes<60)return minutes ? minutes+'분 전' : '방금 전';
+    if(days>0)return days===1 ? '어제' : days+'일 전';
+    return Number.isSafeInteger(minutes) && minutes>=60 ? Math.floor(minutes/60)+'시간 전' : '';
+  }
   function showPresence(row) {
     const dot=row.querySelector('.presence-dot');
     if(!dot)return;
-    const active=activePeople.has(row.dataset.presencePerson);
+    const state=presenceById.get(row.dataset.presencePerson);
+    const active=state?.active===true;
     dot.hidden=!active;
+    const time=row.querySelector('.presence-time');
+    if(time) {
+      time.textContent=state?.elapsed || '';
+      time.hidden=!time.textContent;
+    }
     const description=row.querySelector('input[type=checkbox]') || row;
     if(active)description.setAttribute('aria-description','활동 중');
+    else if(time && !time.hidden)description.setAttribute('aria-description','마지막 접속 '+time.textContent);
     else description.removeAttribute('aria-description');
   }
   function updatePresence(people=[]) {
-    activePeople=new Set(people.filter(p=>p.presence==='active' && !p.away).map(p=>p.id));
+    presenceById=new Map(people.map(p=>[p.id,{active:p.presence==='active' && !p.away,elapsed:elapsedLabel(p)}]));
     document.querySelectorAll(presenceSelector).forEach(showPresence);
   }
   function invalidatePresence() {
     directoryRead=null;lastRead=0;updatePresence();
   }
-  // The directory panel and DM list share one authenticated read. Only the
-  // identifiers of currently active teammates are kept between refreshes.
+  // Share a single authenticated read. Only display state is retained between refreshes.
   function profiles() {
     if(directoryRead)return directoryRead;
     const own=epoch;
@@ -48,6 +63,12 @@
     const dot=make('span','presence-dot');
     dot.title='활동 중';dot.setAttribute('aria-hidden','true');
     (row.querySelector('.nav-avatar,.avatar') || row).append(dot);
+    const name=row.querySelector('.nav-name');
+    if(name && row.classList.contains('nav-item')) {
+      const time=make('span','presence-time');
+      time.title='마지막 접속';time.setAttribute('aria-hidden','true');
+      name.after(time);
+    }
     showPresence(row);
     if(refreshQueued)return;
     refreshQueued=true;
