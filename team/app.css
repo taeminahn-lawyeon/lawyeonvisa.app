@@ -60,6 +60,23 @@ h1, h2, p, ul { margin: 0; }
 .brand-mark { display: block; flex: none; width: 2.35rem; height: 2.35rem; object-fit: contain; }
 .mobile-only, .nav-shade { display: none; }
 
+/* Match the installed app's native splash until the saved session is resolved.
+   The sign-in form and workspace continue to follow the system scheme. */
+@media (display-mode: standalone) {
+  :root:has(#boot:not([hidden])) {
+    color-scheme: dark;
+    background: #000000;
+    --surface: #000000;
+    --canvas: #000000;
+    --ink: #ededed;
+    --secondary-ink: #cecece;
+    --muted: #a3a3a3;
+    --line: #343434;
+    --control-line: #525252;
+    --focus: #d3d3d3;
+  }
+}
+
 /* The sign-in card carries the firm's identity while the Google control remains native. */
 .sign-in { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 2rem; background: var(--canvas); }
 .session-boot { text-align: center; color: var(--secondary-ink); }

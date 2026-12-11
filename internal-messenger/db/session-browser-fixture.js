@@ -15,6 +15,9 @@
   const nativeFetch = window.fetch.bind(window);
   const phaseKey = 'qa.browser.phase';
   const phase = sessionStorage.getItem(phaseKey);
+  let releaseRestore;
+  const pendingRestore = scenario === 'mobile' && phase === 'mobile-restore'
+    ? new Promise(resolve => { releaseRestore = resolve; }) : null;
   const peer = location.hash === '#second-tab';
   let offline = scenario === 'offline-and-sign-out' && !peer;
   let googleButtons = 0, challenges = 0, rosterChecks = 0, signOuts = 0, prompts = 0;
@@ -50,6 +53,7 @@
     }
     if (route === 'channels') {
       rosterChecks++;
+      if (pendingRestore) await pendingRestore;
       if (offline) throw new TypeError('Failed to fetch');
       if (phase === 'deny') return Response.json({error:'Session denied'}, {status:scenario === 'expired' ? 401 : 403});
       if (feed) return Response.json({staff:person, directory:[person], ...feed.roster});
@@ -192,7 +196,22 @@
           reloadFor('mobile-restore');
           return;
         }
+        await until(() => rosterChecks > 0, 'Saved session was not checked');
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        check(!byId('boot').hidden && byId('workspace').hidden && byId('login').hidden,
+          'A different screen appeared during session restore');
+        mobileBrand('.entry-brand');
+        const theme = document.querySelector('meta[name="theme-color"]');
+        check(theme.media === '(display-mode: standalone)' && theme.content === '#000000',
+          'Wrong installed launch theme');
+        for (const layer of [document.documentElement, document.body, byId('boot').parentElement]) {
+          check(getComputedStyle(layer).backgroundColor === 'rgb(0, 0, 0)', 'Launch background differs from manifest');
+        }
+        releaseRestore();
         await signedIn();
+        check(!matchMedia(theme.media).matches && byId('boot').hidden, 'Launch theme remained after restore');
+        check(getComputedStyle(document.documentElement).colorScheme ===
+          (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), 'System palette did not return');
         noGoogle();
         byId('thread-close').click();
         mobileBrand('.bar-brand');

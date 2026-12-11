@@ -47,6 +47,10 @@ async function runBrowser(profile, url, result, size) {
 }
 
 test('a real Chrome profile retains only authorized messenger sessions across restarts', {timeout: 240000}, async t => {
+  const manifest = JSON.parse(await readFile(new URL('manifest.webmanifest', team), 'utf8'));
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.background_color, '#000000');
+  assert.equal(manifest.theme_color, manifest.background_color);
   const fixtureSource = await readFile(fixture, 'utf8');
   const previewFixture = await readFile(new URL('./file-preview-browser-fixture.js', import.meta.url), 'utf8');
   const feedFixture = await readFile(new URL('./thread-feed-browser-fixture.js', import.meta.url), 'utf8');
@@ -82,7 +86,11 @@ test('a real Chrome profile retains only authorized messenger sessions across re
         const asset = await readFile(new URL(pathname.slice('/team/'.length), team));
         const types = {'.css':'text/css', '.js':'text/javascript', '.json':'application/json'};
         res.writeHead(200, {'Content-Type':types[path.extname(pathname)]});
-        res.end(asset);
+        // A loopback tab has no Android WebAPK. Exercise its launch styles
+        // under the tab's display mode without changing the system palette.
+        if (scenario === 'mobile' && pathname === '/team/app.css') {
+          res.end(asset.toString().replace('(display-mode: standalone)', '(display-mode: browser)'));
+        } else res.end(asset);
         return;
       }
       res.writeHead(404);
