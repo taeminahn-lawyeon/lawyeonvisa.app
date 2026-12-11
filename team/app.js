@@ -284,6 +284,10 @@
     void forgetSession('invalid');
     void showLogin(denied ? '이 계정의 로연 ERP 접근 권한을 확인해 주세요.' : '로그인이 만료되었습니다. 다시 로그인해 주세요.');
   }
+  function setBootVisible(visible) {
+    $('boot').hidden = !visible;
+    $('launch-theme').media = visible ? '(display-mode: standalone)' : 'not all';
+  }
   function showBoot(message, retry = false, recoverLogin = false) {
     if (dialog.classList.contains('file-preview-dialog')) closeDialog();
     window.MessengerFileThumbnails?.clear();
@@ -291,7 +295,7 @@
     $('boot-message').textContent = message;
     $('boot-retry').hidden = !retry;
     if ($('boot-login')) $('boot-login').hidden = !recoverLogin;
-    $('boot').hidden = false;
+    setBootVisible(true);
   }
   async function verifySession() {
     const version = ++loginVersion;
@@ -304,7 +308,8 @@
         return;
       }
       applyRoster(roster);
-      $('boot').hidden = $('login').hidden = true;
+      $('login').hidden = true;
+      setBootVisible(false);
       $('workspace').hidden = false;
       navigateFromUrl();
       const priorTab = history.state?.erpTab;
@@ -366,7 +371,8 @@
     token = ''; deviceId = '';
     writeTab(sessionKey, null); writeTab(tabDeviceKey, null);
     clearPrivateState();
-    $('workspace').hidden = $('boot').hidden = true;
+    $('workspace').hidden = true;
+    setBootVisible(false);
     $('login').hidden = false;
     const errorBox = $('login-error');
     errorBox.textContent = message;
