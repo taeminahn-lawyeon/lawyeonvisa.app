@@ -1,3 +1,7 @@
+.dm-list .presence-time {
+  flex: none; white-space: nowrap; color: var(--rail-muted);
+  font-size: .78rem; font-weight: 400; font-variant-numeric: tabular-nums;
+}
 .directory-panel, .directory-overview, .directory-editor { min-width: 0; }
 .directory-storage {
   margin-bottom: .9rem; padding: .35rem .85rem .75rem; border: 1px solid var(--line);

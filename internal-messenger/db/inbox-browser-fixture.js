@@ -191,9 +191,35 @@ function inboxBrowserFixture(person, room, root) {
     check(badge.width>0 && badge.width===badge.height && badge.width===unread.width &&
       badge.right<unread.left && getComputedStyle(green).backgroundColor!==getComputedStyle(red).backgroundColor,
       'Active and unread badges must be distinct and the same size');
+    const visibleTimes=()=>byId('direct').querySelectorAll('.presence-time:not([hidden])');
+    const dmTime=()=>byId('direct').querySelector('[data-presence-person="'+teammate.id+'"] .presence-time:not([hidden])');
+    check(!visibleTimes().length,'An active teammate, group or Relo showed an elapsed time');
+    teammate.presence='inactive';
+    for (const [minutes,days,label] of [[8,1,'8분 전'],[120,0,'2시간 전'],[null,1,'어제'],[null,3,'3일 전']]) {
+      Object.assign(teammate,{last_active_minutes:minutes,last_active_days:days});
+      window.dispatchEvent(new Event('online'));
+      await until(()=>dmTime()?.textContent===label,'Wrong last activity label, expected '+label);
+      const time=dmTime(), name=time.previousElementSibling, dot=time.nextElementSibling;
+      check(!activeDot() && visibleTimes().length===1 && name?.matches('.nav-name') && dot?.matches('.unread-dot'),
+        'Last activity must follow the name, precede unread status and appear only on the inactive personal DM');
+      const text=time.getBoundingClientRect(), left=name.getBoundingClientRect(), right=dot.getBoundingClientRect();
+      check(text.width>0 && left.width>0 && right.width>0 && left.right<=text.left && text.right<=right.left &&
+        text.top<right.bottom && text.bottom>right.top && text.top<left.bottom && text.bottom>left.top &&
+        time.scrollWidth<=time.clientWidth+1 && time.closest('button').scrollWidth<=time.closest('button').clientWidth+1,
+        'DM name, last activity and unread dot must fit on one line');
+    }
+    Object.assign(teammate,{last_active_minutes:null,last_active_days:null});
+    window.dispatchEvent(new Event('online'));
+    await until(()=>!visibleTimes().length && !activeDot(),'Absent last activity retained a stale time or implied active status');
+    Object.assign(teammate,{last_active_minutes:8,last_active_days:0});
+    window.dispatchEvent(new Event('online'));
+    await until(()=>dmTime()?.textContent==='8분 전','Last activity did not return when available');
+    Object.assign(teammate,{presence:'active',last_active_minutes:null,last_active_days:null});
+    window.dispatchEvent(new Event('online'));
+    await until(()=>activeDot() && !visibleTimes().length,'An active teammate retained a stale last activity time');
     teammate.away=true;
     window.dispatchEvent(new Event('online'));
-    await until(()=>!activeDot(),'Away teammate still appeared active');
+    await until(()=>!activeDot() && !visibleTimes().length,'Away teammate still showed personal activity');
     teammate.away=false;
     window.dispatchEvent(new Event('online'));
     await until(activeDot,'Returning teammate did not regain the activity dot');

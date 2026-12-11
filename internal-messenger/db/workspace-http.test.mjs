@@ -97,7 +97,7 @@ async function prepareDatabase(admin) {
 
 test('private workspace requests on PostgreSQL', async t => {
   assert.ok(localDb.port > 0 && localDb.port <= 65535, 'Set TEAM_TEST_PORT to the disposable service port');
-  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 36 && schemaVersion !== 14, 'Choose a supported messenger schema');
+  assert.ok(Number.isInteger(schemaVersion) && schemaVersion >= 6 && schemaVersion <= 37 && schemaVersion !== 14, 'Choose a supported messenger schema');
   const admin = new pg.Pool({ ...localDb, user: 'postgres', password: 'local-ci-only' });
   t.after(() => admin.end());
   await prepareDatabase(admin);
@@ -121,6 +121,7 @@ test('private workspace requests on PostgreSQL', async t => {
     [19,"./reaction-library.test.sql","이모지 반응"],
     [20,"./personal-workspace.test.sql","개인 섹션과 북마크"],
     [34,"./hidden-message-threads.test.sql","삭제한 메시지와 스레드 숨김 및 관리자 영구 삭제"],
+    [37,"./last-active.test.sql","개인 메시지의 마지막 접속 시간과 상태 공개 범위"],
     [36,"./channel-archive.test.sql","채널 보관 및 복원"],
     [35,"./case-order.test.sql","관리자 사건 목록 순서 변경"],
     [33,"./relo-channel-membership.test.sql","업무·사건 채널 Relo 자동 참여 및 DM 분리"],
