@@ -119,7 +119,10 @@
     const head = el('div','thread-entry-head');
     const link = button('', 'thread-entry-channel', () => visit('channel'));
     link.title = '원래 대화에서 스레드 열기';
-    const badge = el('span','thread-entry-new');
+    const badge = el('span','thread-entry-new unread-dot');
+    badge.setAttribute('role','img');
+    badge.setAttribute('aria-label','안 읽은 답글 있음');
+    badge.hidden = true;
     const time = el('time','thread-entry-time');
     head.append(link, badge, time);
     const body = el('div','thread-entry-body');
@@ -258,8 +261,7 @@
       const item = entries.get(key) || create(row);
       const room = app.getChannel(item.channel);
       item.link.textContent = (room.kind === 'direct' ? '' : '# ') + room.name;
-      item.badge.hidden = !(row.unread > 0) || (key === selected && item.readThrough >= Date.parse(row.activity));
-      item.badge.textContent = row.unread > 0 ? '새 답글 ' + row.unread + '개' : '';
+      item.badge.hidden = !(row.unread > 0) || item.readThrough >= Date.parse(row.activity);
       item.time.dateTime = row.activity;
       item.time.textContent = date.format(new Date(row.activity));
       const changed = item.activity !== row.activity || (row.replies != null && item.total !== row.replies) ||
@@ -329,17 +331,21 @@
       }
     }
   }
-  function update(view) {
+  function acknowledge(channel, root, through) {
+    const item = entries.get(root);
+    if (mode !== 'threads' || item?.channel !== channel) return;
+    item.readThrough = Math.max(item.readThrough || 0, Date.parse(through));
+    if (item.readThrough >= Date.parse(item.activity)) item.badge.hidden = true;
+  }
+  function update(view, waitForReceipt) {
     if (!view.parent) return;
     for (const item of entries.values()) {
       if (item.root !== view.root || item.channel !== view.channel) continue;
       item.job?.abort();
       pending.delete(item);
       if (mode === 'threads') {
-        item.badge.hidden = true;
-        item.badge.textContent = '';
         const newest = view.rows.findLast(row => !row.deleted_at)?.created_at || view.parent.created_at;
-        item.readThrough = Date.parse(newest);
+        if (!waitForReceipt) acknowledge(view.channel, view.root, newest);
         item.time.dateTime = newest;
         item.time.textContent = date.format(new Date(newest));
       }
@@ -354,7 +360,7 @@
       if (!fromFeed || mode !== 'threads') render(item);
     }
   }
-  window.MessengerThreads = {init, show, hide, checkAccess, discard, update, react, refresh, containsFile,
+  window.MessengerThreads = {init, show, hide, checkAccess, discard, update, acknowledge, react, refresh, containsFile,
     navigation, get mode() { return mode; }, get title() { return title(); },
     get visible() { return !pane.hidden; }};
 })();

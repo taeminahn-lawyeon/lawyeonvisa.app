@@ -5,6 +5,7 @@
 .workspace-tree-group .workspace-tree-group { padding-inline-start: .8rem; }
 .workspace-tree-row { display: flex; align-items: center; min-width: 0; }
 .workspace-tree-channel { flex: 1; min-width: 0; gap: .3rem; padding: .36rem .33rem; }
+.workspace-tree-channel .unread-dot { margin-inline-end: .2rem; }
 .workspace-tree-client .nav-name { flex: 1; min-width: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
 .workspace-tree-channel[aria-level="1"] { font-weight: 650; }
 .workspace-tree-channel[aria-level="2"] { font-weight: 550; }

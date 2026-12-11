@@ -142,7 +142,12 @@
             void markRead(c.id,row.root_id,row.last_activity);app.closeDialog();app.openKey(c.id,row.root_id);
           },'picker-item');
           item.append(el('strong','',c.name+' · '+(row.author_name || '팀원')),el('span','search-status',date.format(new Date(row.last_activity))),
-            el('span','draft-preview',row.body||'첨부파일'),el('span','search-status','답글 '+row.replies+'개'+(row.unread?' · 안 읽음 '+row.unread+'개':'')));
+            el('span','draft-preview',row.body||'첨부파일'),el('span','search-status','답글 '+row.replies+'개'));
+          if (row.unread) {
+            const dot=el('span','unread-dot');
+            dot.setAttribute('role','img');dot.setAttribute('aria-label','안 읽은 답글 있음');
+            item.querySelector('strong').append(' ',dot);
+          }
           holder.append(item);
         }
         offset=data.next;more.hidden=offset===null;status.textContent=holder.childElementCount?'':'팔로우한 스레드가 없습니다.';
