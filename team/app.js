@@ -45,11 +45,14 @@
     const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== ''));
     return name + (query.size ? '?' + query : '');
   }
-  async function request(route, data, extraHeaders = {}, download = false) {
+  async function request(route, data, extraHeaders = {}, download = false, signal) {
     const version = loginVersion;
     const headers = { ...extraHeaders };
     if (token) headers.Authorization = 'Bearer ' + token;
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, {once:true});
     const options = { cache: 'no-store', credentials: 'omit', headers, signal: controller.signal };
     if (data !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -62,7 +65,7 @@
       payload = download && response.ok ? await response.blob() : await response.json().catch(() => null);
     } catch {
       throw new Error(controller.signal.aborted ? '서버 응답이 지연되고 있습니다. 다시 시도해 주세요.' : '연결이 끊겼습니다. 네트워크 연결을 확인해 주세요.');
-    } finally { clearTimeout(timeout); }
+    } finally { clearTimeout(timeout); signal?.removeEventListener('abort', abort); }
     if (version !== loginVersion) throw Object.assign(new Error('이전 로그인 요청이 종료되었습니다.'), { authVersion: version });
     if (!payload || typeof payload !== 'object') {
       throw Object.assign(new Error('서버 응답을 확인할 수 없습니다. 다시 시도해 주세요.'), { status: response.status, authVersion: version, rosterDenied: route === 'channels' && data === undefined });
@@ -77,6 +80,7 @@
     return payload;
   }
   function clearPrivateState() {
+    window.MessengerFileThumbnails?.clear();
     features = {};
     window.WorkspaceTree?.clear();
     window.MessengerSocial?.setReactionLibrary(null);
@@ -268,6 +272,8 @@
     void showLogin(denied ? '이 계정의 로연 ERP 접근 권한을 확인해 주세요.' : '로그인이 만료되었습니다. 다시 로그인해 주세요.');
   }
   function showBoot(message, retry = false, recoverLogin = false) {
+    if (dialog.classList.contains('file-preview-dialog')) closeDialog();
+    window.MessengerFileThumbnails?.clear();
     $('login').hidden = $('workspace').hidden = true;
     $('boot-message').textContent = message;
     $('boot-retry').hidden = !retry;
@@ -377,6 +383,7 @@
     }
   }
   function closeDialog() {
+    window.MessengerFilePreview?.clear();
     window.MessengerVoice?.closePlayer();
     dialogVersion++;
     if (dialog.open) dialog.close();
@@ -503,6 +510,10 @@
       JSON.stringify([channels, directory]) !== JSON.stringify([roster.channels, roster.directory || []]);
     const lostNavigationAdmin = canManageNavigation() &&
       (roster.staff.canManageStaff!==true || roster.capabilities?.editableNavigation!==true || staff?.id!==roster.staff.id);
+    if (filesChanged && !fileLimits) {
+      window.MessengerFileThumbnails?.clear();
+      if (dialog.classList.contains('file-preview-dialog')) closeDialog();
+    }
     if (switched || lostNavigationAdmin) {
       closeDialog();
       window.MessengerSocial?.dismiss();
@@ -770,29 +781,53 @@
       reader.readAsDataURL(file);
     });
   }
-  async function readFile(file, channel) {
+  async function readFile(file, channel, signal) {
     if (!staff || !fileLimits || active?.id !== channel) return null;
     const version = loginVersion, session = staff.sessionMarker;
-    const { payload } = await request(path('file', { channel, id: file.id }), undefined, {}, true);
+    let payload;
+    try {
+      ({payload} = await request(path('file', { channel, id: file.id }), undefined, {}, true, signal));
+    } catch (error) {
+      if (signal?.aborted || version !== loginVersion || session !== staff?.sessionMarker || active?.id !== channel) return null;
+      if (error.status === 403 || error.status === 404) window.MessengerFilePreview?.unavailable(file.id);
+      if (authError(error)) return null;
+      throw error;
+    }
     if (version !== loginVersion || session !== staff?.sessionMarker || active?.id !== channel) return null;
     if (payload.size !== file.size) throw new Error('파일 크기를 확인할 수 없습니다. 다시 시도해 주세요.');
     return payload;
   }
-  async function saveFile(file, channel, control) {
-    if (control.disabled || !staff || !fileLimits) return;
-    const version = loginVersion, session = staff.sessionMarker;
-    const current = () => version === loginVersion && session === staff?.sessionMarker && active?.id === channel;
-    control.disabled = true;
-    control.setAttribute('aria-busy', 'true');
-    try {
-      const payload = await readFile(file, channel);
-      if (!payload || !current()) return;
-      const href = URL.createObjectURL(payload), link = el('a');
-      link.href = href; link.download = file.name;
-      document.body.append(link); link.click(); link.remove();
-      setTimeout(() => URL.revokeObjectURL(href), 10000);
-    } catch (e) { if (current() && !authError(e)) notify(e.message); }
-    finally { control.disabled = false; control.removeAttribute('aria-busy'); }
+  async function saveFile(file, channel, signal) {
+    const blob = await readFile(file, channel, signal);
+    if (!blob || signal?.aborted) return;
+    const href = URL.createObjectURL(blob), link = el('a');
+    link.href = href; link.download = file.name;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 10000);
+  }
+  function attachFileAction(control, label, file, channel) {
+    const preview = window.MessengerFilePreview;
+    if (!preview) {
+      control.disabled = true;
+      label.textContent = '파일 보기를 불러올 수 없습니다.';
+      return;
+    }
+    const supported = preview.supports(file.name);
+    const action = supported ? '미리보기' : '다운로드';
+    label.textContent = action;
+    control.setAttribute('aria-label', file.name + ' ' + action);
+    const read = signal => readFile(file, channel, signal);
+    const save = signal => saveFile(file, channel, signal);
+    if (supported) {
+      control.dataset.previewFile = file.id;
+      control.classList.add('with-file-thumbnail');
+      window.MessengerFileThumbnails?.attach(control, file, read);
+      control.addEventListener('click', () => preview.open(file, control, {beginDialog, read, save, authError}));
+    } else control.addEventListener('click', async () => {
+      control.disabled = true;
+      try { await save(); } catch (error) { notify(error.message); }
+      finally { control.disabled = false; }
+    });
   }
   function restoreDraft(form) {
     if (form === replyForm) replyAuthor.value = 'staff';
@@ -810,6 +845,7 @@
     if (open) $('nav-close').focus();
   }
   function select(c, options = {}) {
+    window.MessengerFileThumbnails?.clear();
     navigationTicket++;
     window.ConversationTabs?.messages();
     window.MessengerSocial?.dismiss();
@@ -901,10 +937,11 @@
       const list = el('ul', 'message-files'); list.setAttribute('aria-label', '첨부 파일');
       for (const file of row.attachments) {
         const item = el('li');
-        const download = button('', 'file-download', () => saveFile(file, channel, download));
-        download.setAttribute('aria-label', file.name + ' 다운로드');
-        download.append(el('span', 'file-name', file.name), el('span', 'file-size', fileSize(file.size)), el('span', 'download-label', '다운로드'));
-        item.append(download);
+        const control = button('', 'file-download');
+        const label = el('span', 'download-label');
+        control.append(el('span', 'file-name', file.name), el('span', 'file-size', fileSize(file.size)), label);
+        attachFileAction(control, label, file, channel);
+        item.append(control);
         window.MessengerVoice?.addPlayer(item, file, () => readFile(file, channel));
         list.append(item);
       }
@@ -1001,6 +1038,7 @@
       if (!view) continue;
       const row = view.parent?.id === id ? view.parent : view.rows.find(item => item.id === id);
       if (row?.revision !== revision) continue;
+      if (patch.deleted_at) for (const file of row.attachments || []) window.MessengerFilePreview?.unavailable(file.id);
       Object.assign(row, update);
       view.changeVersion = (view.changeVersion || 0) + 1;
       renderView(view);
@@ -1034,6 +1072,12 @@
         cursor = view.cursor;
       }
       const changed = first || view.failed || view.cursor !== cursor || JSON.stringify([view.parent, view.rows]) !== JSON.stringify([data.root || null, rows]);
+      if (changed) {
+        const deleted = new Set([data.root, ...data.messages].filter(row => row?.deleted_at).map(row => row.id));
+        if (deleted.size) for (const row of [view.parent, ...view.rows]) {
+          if (row && deleted.has(row.id)) for (const file of row.attachments || []) window.MessengerFilePreview?.unavailable(file.id);
+        }
+      }
       view.cursor = cursor; view.parent = data.root || null; view.rows = rows; view.ready = true; view.failed = false;
       if (changed) renderView(view, older ? 'older' : first ? 'first' : '');
       if (!view.root) void markRead();
@@ -1606,6 +1650,8 @@
   });
   window.addEventListener('online', reconnect);
   window.addEventListener('pagehide', event => {
+    if (dialog.classList.contains('file-preview-dialog')) closeDialog();
+    window.MessengerFileThumbnails?.clear();
     if (event.persisted) showBoot('로그인 상태를 확인하고 있습니다.');
   });
   window.addEventListener('pageshow', event => { if (event.persisted) startSession(); });
@@ -1654,7 +1700,7 @@
       select(channel,{root}); formForDraft(key)?.elements.body.focus();
     }
   });
-  window.ConversationTabs?.init({api, path, saveFile, fileSize, resultButton, authError, openThread, linkText, notify, beginDialog, closeDialog});
+  window.ConversationTabs?.init({api, path, attachFileAction, fileSize, resultButton, authError, openThread, linkText, notify, beginDialog, closeDialog});
   window.MessengerVoice?.init({beginDialog,authError});
   startSession();
 })();

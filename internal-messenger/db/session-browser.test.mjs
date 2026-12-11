@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { previewSamples } from './preview-samples.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const team = new URL('../../team/', import.meta.url);
@@ -16,7 +17,7 @@ const thread = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002';
 async function runBrowser(profile, url, result) {
   const binary = process.env.CHROME_BIN || (process.platform === 'win32'
     ? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' : 'google-chrome');
-  const browser = spawn(binary, ['--headless', '--disable-gpu', '--disable-extensions', '--disable-popup-blocking',
+  const browser = spawn(binary, ['--headless', '--window-size=1440,1000', '--disable-gpu', '--disable-extensions', '--disable-popup-blocking',
     '--disable-background-networking', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check',
     '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1', '--remote-debugging-pipe', '--user-data-dir=' + profile,
     ...(process.platform === 'linux' ? ['--no-sandbox'] : []), url],
@@ -47,6 +48,7 @@ async function runBrowser(profile, url, result) {
 
 test('a real Chrome profile retains only authorized messenger sessions across restarts', {timeout: 240000}, async t => {
   const fixtureSource = await readFile(fixture, 'utf8');
+  const previewFixture = await readFile(new URL('./file-preview-browser-fixture.js', import.meta.url), 'utf8');
   let scenario, finish;
   const server = createServer(async (req, res) => {
     try {
@@ -69,12 +71,14 @@ test('a real Chrome profile retains only authorized messenger sessions across re
       }
       if (pathname === '/fixture.js') {
         res.writeHead(200, {'Content-Type':'text/javascript', 'Cache-Control':'no-store'});
-        res.end('window.qaScenario = ' + JSON.stringify(scenario) + ';\n' + fixtureSource);
+        const attachments = scenario === 'attachments' ? 'window.qaSamples = ' + JSON.stringify(previewSamples()) + ';\n' + previewFixture + '\n' : '';
+        res.end('window.qaScenario = ' + JSON.stringify(scenario) + ';\n' + attachments + fixtureSource);
         return;
       }
-      if (/^\/team\/[\w-]+\.(js|css)$/.test(pathname)) {
-        const asset = await readFile(new URL(path.basename(pathname), team));
-        res.writeHead(200, {'Content-Type':pathname.endsWith('.css') ? 'text/css' : 'text/javascript'});
+      if (/^\/team\/(?:vendor\/pdfjs-[\d.]+\/)?[\w.-]+\.(js|css|json)$/.test(pathname)) {
+        const asset = await readFile(new URL(pathname.slice('/team/'.length), team));
+        const types = {'.css':'text/css', '.js':'text/javascript', '.json':'application/json'};
+        res.writeHead(200, {'Content-Type':types[path.extname(pathname)]});
         res.end(asset);
         return;
       }
@@ -96,6 +100,7 @@ test('a real Chrome profile retains only authorized messenger sessions across re
     await runBrowser(path.join(profile, family), url, result);
   }
   try {
+    await t.test('attachments show thumbnails, preview in the workspace and download only when chosen', () => launch('files','attachments'));
     await t.test('same-tab reload, full browser restart and protected channel/thread', async () => {
       await launch('continuity', 'sign-in');
       await launch('continuity', 'cold-restore');

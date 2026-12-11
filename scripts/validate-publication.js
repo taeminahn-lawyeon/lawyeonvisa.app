@@ -26,6 +26,10 @@ const files = [
   'team/video-clips.js', 'team/video-clips.css', 'team/reaction-library.css', 'team/governance.js',
   'team/personal-workspace.js', 'team/advanced-search.js', 'team/team-directory.js', 'team/team-directory.css',
   'team/push-notifications.js', 'team/notification-worker.js',
+  'team/file-preview.js', 'team/file-thumbnails.js', 'team/pdf-preview.js',
+  'team/vendor/pdfjs-6.5.438/pdf.min.js', 'team/vendor/pdfjs-6.5.438/pdf.worker.min.js',
+  'team/vendor/pdfjs-6.5.438/cmaps-fonts.json', 'team/vendor/pdfjs-6.5.438/LICENSE.txt',
+  'team/vendor/pdfjs-6.5.438/jbig2_nowasm_fallback.js', 'team/vendor/pdfjs-6.5.438/openjpeg_nowasm_fallback.js',
   'favicon.ico', 'favicon.png', 'apple-touch-icon.png'
 ];
 function walk(directory) {

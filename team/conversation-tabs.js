@@ -64,13 +64,13 @@
   }
   function fileItem(file) {
     const item = node('li','conversation-file');
-    const download = node('button','conversation-filename',file.name);
-    download.type = 'button'; download.title = file.name;
-    const label = node('span','conversation-download-label','다운로드');
-    label.setAttribute('aria-hidden','true'); download.append(label);
-    download.setAttribute('aria-label', file.name + ' 다운로드');
+    const control = node('button','conversation-filename');
+    control.type = 'button'; control.title = file.name;
+    const label = node('span','conversation-download-label');
+    label.setAttribute('aria-hidden','true');
+    control.append(node('span','file-name',file.name),label);
     const channelId = channel.id;
-    download.addEventListener('click', () => app.saveFile(file, channelId, download));
+    app.attachFileAction(control, label, file, channelId);
     const info = node('span','conversation-file-meta',[app.fileSize(file.size),file.author_name,dateFormat.format(new Date(file.created_at))].filter(Boolean).join(' · '));
     const source = node('a','conversation-source','원문 보기');
     const href = new URL(location.href);
@@ -86,7 +86,7 @@
       select('messages'); app.openThread(file.root_id, file.message_id);
       document.getElementById('replies')?.focus({preventScroll:true});
     });
-    item.append(download,info,source); return item;
+    item.append(control,info,source); return item;
   }
   function pinItem(message) {
     const item = node('li','conversation-pin');
