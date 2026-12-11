@@ -10,7 +10,7 @@ const output = path.join(root, '_site');
 const directories = ['ko', 'vi', 'blog', 'css', 'js', 'images'];
 const files = [
   'CNAME', 'robots.txt', 'sitemap.xml',
-  'team/index.html', 'team/app.js', 'team/social.js', 'team/app.css',
+  'team/index.html', 'team/app.js', 'team/social.js', 'team/app.css', 'team/mobile.css',
   'team/manifest.webmanifest', 'team/app-icon-180.png', 'team/app-icon-512.png', 'team/app-icon-maskable-512.png',
   'team/mark-v2.ico', 'team/mark-v2-32.png', 'team/mark-v2-48.png',
   'team/mark-v2-192.png', 'team/mark-v2-512.png',
