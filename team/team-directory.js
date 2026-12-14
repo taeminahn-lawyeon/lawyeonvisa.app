@@ -2,7 +2,7 @@
   'use strict';
   const endpoint='team-directory';
   let hooks, staff, epoch=0, timer, view, lastBeat=0, activity=0, heartbeatWrite=null;
-  let presenceById=new Map(), directoryRead, lastRead=0, refreshQueued=false, service=null;
+  let presenceById=new Map(), directoryRead, lastRead=0, refreshQueued=false;
   const presenceSelector='[data-presence-person]';
   function elapsedLabel(person) {
     if(person.away || person.presence!=='inactive')return '';
@@ -52,14 +52,7 @@
     const read=Promise.resolve(heartbeatWrite).catch(()=>{}).then(()=>{
       return own===epoch ? hooks.api(endpoint) : {people:[]};
     }).then(data=>{
-      if(own===epoch && directoryRead===read) {
-        updatePresence(data.people);
-        const profile=data.people.find(p=>p.service===true);
-        if(service?.id!==profile?.id || service?.name!==profile?.name) {
-          service=profile?{id:profile.id,name:profile.name}:null;
-          hooks.refreshDirectContacts?.();
-        }
-      }
+      if(own===epoch && directoryRead===read)updatePresence(data.people);
       return data;
     }).catch(error=>{
       if(own===epoch && directoryRead===read)updatePresence();
@@ -301,7 +294,7 @@
     if(view?.modal.current()){
       view.modal.body.replaceChildren();view.modal.body.closest('dialog')?.close();
     }
-    epoch++;clearInterval(timer);timer=null;view=null;staff=next;lastBeat=0;heartbeatWrite=null;service=null;
+    epoch++;clearInterval(timer);timer=null;view=null;staff=next;lastBeat=0;heartbeatWrite=null;
     invalidatePresence();
     if(!staff)return;
     activity=Date.now();void heartbeat();
@@ -313,5 +306,5 @@
       refreshPresence();
     },35000);
   }
-  window.MessengerTeamDirectory=Object.freeze({init,configure,mount,attachPresence,serviceContact:()=>service});
+  window.MessengerTeamDirectory=Object.freeze({init,configure,mount,attachPresence});
 })();

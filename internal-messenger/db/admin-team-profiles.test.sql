@@ -72,7 +72,10 @@ begin
     exception when insufficient_privilege then null; end;
   else
     result:=lawyeon_messenger.team_directory_profiles();
-    assert jsonb_array_length(result)=2;
+    -- Only schema 039 projected service activity alongside an outside viewer.
+    assert jsonb_array_length(result)=case
+      when to_regclass('lawyeon_messenger.messages_relo_activity') is null then 1 else 2 end;
+    assert result @> jsonb_build_array(jsonb_build_object('id',x,'self',true));
     assert not exists(select from jsonb_array_elements(result) e
       where e->>'id' not in (x::text,'626f7400-0000-4000-8000-000000000001') or e ? 'title' or e ? 'revision');
   end if;
