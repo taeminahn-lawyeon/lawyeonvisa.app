@@ -13,7 +13,7 @@ The interface can be published ahead of the backend upgrade. With the earlier AP
 
 A successful Google sign-in starts a 30-day session for that browser profile. The deadline is measured from sign-in. The browser restores its credential when a tab or installed app reopens, then the server checks that the session is active and the staff account still has access. Signing out revokes that session and signs out other 로연 ERP tabs in the same profile. Credentials issued before migration 029 keep their original expiry.
 
-The browser posts ordinary messages under the signed-in employee's name. New case channels include the creator, the selected staff and Relo. A case creator or a participating manager can add approved staff later. A direct conversation is restricted to its original pair.
+Channel posts and thread replies default to the signed-in employee’s name. New case channels include the creator, the selected staff and Relo. A case creator or a participating manager can add approved staff later. A direct conversation is restricted to its original pair.
 
 ## File attachments
 
@@ -27,7 +27,7 @@ The authenticated download endpoint checks membership in the file's channel on e
 
 ## Cloud posting as Relo
 
-When the authorized owner is signed in, the assistant can use the thread reply composer at the request of the owner. Select Relo as the reply author before sending. The server checks the authenticated owner and the posting rights of both participants. It records the owner internally and attributes the reply to the Relo bot. The default author is the signed-in employee.
+When the authorized owner is signed in, the channel message composer and the thread reply composer each have an author selector in eligible shared channels. To publish as Relo at the owner’s request, choose Relo in the composer for the intended post or reply, then send it. The server verifies the owner’s identity and that both the owner and Relo can post in the channel. Readers see Relo as the author, and the database records who submitted the message.
 
 For an independently authorized post through the cloud connector, confirm the intended case or shared announcement channel from the instruction and use the trusted Supabase connector. The connector calls the private SQL function below with bound parameters. A successful call returns the new message UUID.
 

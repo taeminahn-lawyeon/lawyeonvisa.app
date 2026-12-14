@@ -4,7 +4,6 @@
   const endpoint = 'https://gqistzsergddnpcvuzba.supabase.co/functions/v1/lawyeon-messenger/';
   const channelForm = $('channel-form');
   const replyForm = $('reply-form');
-  const replyAuthor = $('reply-author');
   const dialog = $('workspace-dialog');
   const mobileLayout = matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px)');
   const dayFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
@@ -598,6 +597,9 @@
     const visibleIds = new Set(roster.channels.map(c => c.id));
     for (const previous of channels) if (!visibleIds.has(previous.id)) discardChannelData(previous.id);
     const refreshPush = staff?.sessionMarker !== roster.staff.sessionMarker || Boolean(features.pushNotifications) !== Boolean(roster.capabilities?.pushNotifications);
+    if (staff?.id !== roster.staff.id || staff?.sessionMarker !== roster.staff.sessionMarker) {
+      for (const form of [channelForm, replyForm]) form.elements.author.value = 'staff';
+    }
     staff = roster.staff;
     features = roster.capabilities || {};
     window.MessengerSharing?.configure(features.sharing === true);
@@ -669,7 +671,8 @@
     $('channel-details').disabled = !active;
     channelForm.hidden = !active || active.can_post === false;
     replyForm.hidden = !active || active.can_post === false;
-    updateReplyAuthor();
+    updateComposerAuthor(channelForm);
+    updateComposerAuthor(replyForm);
     channelForm.elements.body.placeholder = active ? (active.kind === 'direct' ? active.name + '님에게 메시지 보내기' : '# ' + active.name + '에 메시지 보내기') : '메시지 쓰기';
     if (active?.can_post === false) $('channel-subtitle').textContent += '  ·  읽기 전용';
   }
@@ -724,23 +727,29 @@
     observer.observe(channelForm);
     observer.observe(replyForm);
   }
-  function canReplyAsRelo() {
-    return Boolean(threadId && staff?.canPostAsRelo === true && active?.can_reply_as_relo === true && active.can_post !== false);
+  function canSendAsRelo(form, room, parent) {
+    if (!room || !['case','announcement'].includes(room.kind) || room.archived_at || room.can_post === false ||
+        staff?.canPostAsRelo !== true || room.can_reply_as_relo !== true) return false;
+    if (form === replyForm) return Boolean(parent);
+    return features.delegatedChannelPosts === true && isChannel(room);
   }
-  function updateReplyAuthor() {
-    const allowed = canReplyAsRelo();
-    $('reply-author-control').hidden = !allowed;
-    replyAuthor.options[0].textContent = (allowed && staff.name) || '내 이름';
-    if (!allowed) replyAuthor.value = 'staff';
-    replyAuthor.disabled = !allowed || Boolean(deliveries.get(draftKey(replyForm))?.sending);
-    const send = replyForm.querySelector('[type=submit]');
-    const asRelo = replyAuthor.value === 'relo';
-    const name = asRelo ? 'Relo로 답글 보내기' : '답글 보내기';
+  function updateComposerAuthor(form) {
+    const allowed = canSendAsRelo(form, active, threadId);
+    const control = form.elements.author;
+    control.closest('label').hidden = !allowed;
+    control.options[0].textContent = (allowed && staff.name) || '내 이름';
+    if (!allowed && control.value === 'relo') {
+      control.value = 'staff';
+      form.querySelector('[role=alert]').textContent = 'Relo로 보낼 권한이 없어 작성자를 내 이름으로 변경했습니다.';
+    }
+    control.disabled = !allowed || Boolean(deliveries.get(draftKey(form))?.sending);
+    const send = form.querySelector('[type=submit]');
+    const asRelo = control.value === 'relo';
+    const name = (asRelo ? 'Relo로 ' : '') + (form === replyForm ? '답글 보내기' : '메시지 보내기');
     send.setAttribute('aria-label', name);
     send.title = name;
     send.querySelector('span').textContent = asRelo ? 'Relo로 보내기' : '보내기';
   }
-  replyAuthor.addEventListener('change', updateReplyAuthor);
   function updateSubmit(form) {
     fitComposer(form.elements.body);
     const key = draftKey(form);
@@ -753,7 +762,7 @@
       count ? (deliveries.get(key)?.sending ? '파일 전송 중…' : '파일 ' + count + '개 첨부') : '';
   }
   function renderFiles(form) {
-    if (form === replyForm) updateReplyAuthor();
+    updateComposerAuthor(form);
     const key = draftKey(form), files = fileDrafts.get(key) || [];
     const pending = Boolean(deliveries.get(key)?.sending);
     const picker = form.querySelector('.attach-button'), list = form.querySelector('.attachment-drafts');
@@ -929,7 +938,7 @@
     });
   }
   function restoreDraft(form) {
-    if (form === replyForm) replyAuthor.value = 'staff';
+    form.elements.author.value = 'staff';
     const key = draftKey(form);
     form.classList.remove('is-file-drop');
     form.querySelector('.draft-sync-note')?.remove();
@@ -1735,6 +1744,8 @@
 
   for (const form of [channelForm, replyForm]) {
     const editor = form.elements.body, submit = form.querySelector('[type=submit]');
+    const authorControl = form.elements.author;
+    authorControl.addEventListener('change', () => updateComposerAuthor(form));
     const picker = form.elements.files;
     form.querySelector('.attach-button').addEventListener('click', () => {
       const key = draftKey(form);
@@ -1768,9 +1779,9 @@
       const parent = form === replyForm ? threadId : null, version = loginVersion;
       if (!key || (!body && !(fileLimits && fileDrafts.get(key)?.length)) || active?.can_post === false || deliveries.get(key)?.sending) return;
       const files = fileDrafts.get(key), session = staff.sessionMarker, rawText = editor.value;
-      const author = form === replyForm && replyAuthor.value === 'relo' ? 'relo' : 'staff';
-      if (author === 'relo' && !canReplyAsRelo()) {
-        form.querySelector('[role=alert]').textContent = '이 스레드에는 Relo로 답글을 보낼 수 없습니다.';
+      const author = authorControl.value;
+      if (author === 'relo' && !canSendAsRelo(form, active, parent)) {
+        updateComposerAuthor(form);
         return;
       }
       const previous = deliveries.get(key);
@@ -1790,6 +1801,9 @@
           if (!fileLimits || version !== loginVersion || staff?.sessionMarker !== session) throw new Error('세션이 변경되었습니다. 파일을 다시 선택해 주세요.');
           if (!channels.some(c => c.id === channel && c.can_post !== false)) throw new Error('대화에 파일을 보낼 권한이 없습니다.');
         }
+        if (author === 'relo' && !canSendAsRelo(form, channels.find(room => room.id === channel), parent)) {
+          throw Object.assign(new Error('Relo로 보낼 권한이 없습니다.'), {status:403});
+        }
         const sent = await api(path('messages', { channel, parent }), payload);
         if (!sent.id) throw new Error('메시지 전송을 확인할 수 없습니다. 다시 시도해 주세요.');
         if (!staff || version !== loginVersion || staff.sessionMarker !== session) return;
@@ -1799,7 +1813,7 @@
         deliveries.delete(key);
         if (key === draftKey(form)) {
           if (editor.value.trim() === body) editor.value = '';
-          if (form === replyForm) replyAuthor.value = 'staff';
+          authorControl.value = 'staff';
         }
         if (active?.id === channel) {
           if (parent && threadId === parent) void loadPage(discussion);
@@ -1808,7 +1822,11 @@
       } catch (e) {
         if (version !== loginVersion || session !== staff?.sessionMarker || authError(e)) return;
         delivery.sending = false;
-        if (key === draftKey(form)) form.querySelector('[role=alert]').textContent = e.message;
+        if (key === draftKey(form)) {
+          const denied = author === 'relo' && (e.status === 403 || e.status === 404);
+          if (denied) authorControl.value = 'staff';
+          form.querySelector('[role=alert]').textContent = denied ? e.message+' 작성자를 내 이름으로 변경했습니다.' : e.message;
+        }
         if (e.status === 403 || e.status === 404) void sync();
       } finally {
         window.MessengerDrafts?.finish(draftToken,draftAcknowledged,acknowledgedDraft);

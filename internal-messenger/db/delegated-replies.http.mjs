@@ -6,8 +6,10 @@ const bot = '626f7400-0000-4000-8000-000000000001';
 const messages = (channel, parent) => 'messages?channel=' + channel + (parent ? '&parent=' + parent : '');
 const delegated = () => ({body:'Reply prepared by Relo', author:'relo', request_id:randomUUID()});
 
-export async function verifyDelegatedReplies({admin, json, request, manager, teammate, outsider, direct}) {
-  const {staff:ahn} = await json(manager, 'channels');
+export async function verifyDelegatedReplies({admin, json, request, manager, teammate, outsider, direct, schemaVersion}) {
+  const {staff:ahn,capabilities} = await json(manager, 'channels');
+  const channelPosts = schemaVersion >= 41;
+  assert.equal(capabilities.delegatedChannelPosts, channelPosts);
   const {staff:colleague} = await json(teammate, 'channels');
   assert.equal(ahn.canPostAsRelo, true);
   assert.equal(colleague.canPostAsRelo, false);
@@ -26,7 +28,7 @@ export async function verifyDelegatedReplies({admin, json, request, manager, tea
   await json(teammate, thread, delegated(), 403);
   await json(manager, messages(direct, dmRoot.id), delegated(), 403);
   await json(manager, messages(room, dmRoot.id), delegated(), 404);
-  await json(manager, messages(room), delegated(), 403);
+  if (!channelPosts) await json(manager, messages(room), delegated(), 403);
   await json(manager, thread, {author:'relo', body:'No idempotency key'}, 400);
 
   const text = 'Delegated reply with attachment';
@@ -56,6 +58,32 @@ export async function verifyDelegatedReplies({admin, json, request, manager, tea
 
   const audit = async id => (await admin.query('select actor_id, delegated_by from ' + schema + '.messages where id=$1', [id])).rows[0];
   assert.deepEqual(await audit(sent.id), {actor_id:bot, delegated_by:ahn.id});
+  if (channelPosts) {
+    const channelRoute = messages(room);
+    await json(teammate, channelRoute, delegated(), 403);
+    await json(outsider, channelRoute, delegated(), 404);
+    await json(manager, messages(direct), delegated(), 403);
+    await json(manager, channelRoute, {author:'relo',body:'Missing request ID'}, 400);
+    const channelDraft = 'drafts?channel=' + room;
+    const savedDraft = await json(manager, channelDraft, {body:'Prepared announcement',version:0}, 200);
+    const announcement = {...delegated(),body:'',attachments:[attachment],draft_version:savedDraft.version};
+    const [posted, repeated] = await Promise.all([json(manager,channelRoute,announcement),json(manager,channelRoute,announcement)]);
+    assert.equal(posted.id,repeated.id);
+    assert.deepEqual(await audit(posted.id),{actor_id:bot,delegated_by:ahn.id});
+    const item = (await json(teammate,channelRoute)).messages.find(m=>m.id===posted.id);
+    assert.equal(item.author_name,'Relo');
+    assert.equal(item.attachment_only,true);
+    assert.equal(item.attachments[0].name,attachment.name);
+    const cleared = await json(manager,channelDraft);
+    assert.equal(cleared.body,'');
+    const next = await json(manager,channelDraft,{body:'Next announcement',version:cleared.version},200);
+    assert.equal((await json(manager,channelRoute,announcement)).id,posted.id);
+    assert.equal((await json(manager,channelDraft)).version,next.version);
+    await json(manager,channelRoute,{...announcement,author:'staff'},409);
+    await json(manager,thread,announcement,409);
+    await json(manager,channelRoute,{...announcement,body:'Changed'},409);
+    assert.equal((await json(manager,channelDraft)).body,'Next announcement');
+  }
   await json(manager, messages(room, sent.id), delegated(), 404);
   await json(manager, thread, {...post, body:'Different retry'}, 409);
   await json(manager, thread, {...post, author:'staff'}, 409);
@@ -93,4 +121,5 @@ export async function verifyDelegatedReplies({admin, json, request, manager, tea
   await json(manager, lifecycle, {action:'archive', version:current.version}, 200);
   assert.equal(await canDelegate(manager, room), false);
   await json(manager, thread, delegated(), 403);
+  if (channelPosts) await json(manager, messages(room), delegated(), 403);
 }
