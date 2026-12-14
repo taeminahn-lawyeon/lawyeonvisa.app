@@ -10,7 +10,8 @@
     created_at:'2026-12-10T00:00:00Z', display_author:'staff', replies:0, attachments:[]};
   const preview = scenario === 'attachments' ? attachmentFixture(window.qaSamples, room, root) : null;
   const feed = scenario === 'threads' ? threadFeedFixture(room, root) :
-    scenario === 'inbox' ? inboxBrowserFixture(person, room, root) : null;
+    scenario === 'inbox' ? inboxBrowserFixture(person, room, root) :
+    scenario === 'formatting' ? formattingBrowserFixture(room, root) : null;
   const credential = 'qa-google-only', session = 'qa-messenger-only';
   const nativeFetch = window.fetch.bind(window);
   const phaseKey = 'qa.browser.phase';
@@ -56,6 +57,10 @@
       if (pendingRestore) await pendingRestore;
       if (offline) throw new TypeError('Failed to fetch');
       if (phase === 'deny') return Response.json({error:'Session denied'}, {status:scenario === 'expired' ? 401 : 403});
+      if (feed && options.method === 'POST') {
+        const response = feed.response(route, target.searchParams, options);
+        if (response) return response;
+      }
       if (feed) return Response.json({staff:person, directory:[person], ...feed.roster});
       return Response.json({staff:person, directory:[person], channels:[room], capabilities:preview
         ? {conversationFiles:true, attachments:{max_files:4, max_total_bytes:10485760}} : {}});

@@ -216,7 +216,7 @@
           row.dataset.sourceMessage=item.message_id || '';
           row.dataset.sourceRoot=item.parent_id || item.message_id || '';
           const sender=item.reminder?'리마인더':item.sender || '새 메시지';
-          const body=item.reminder || item.sender ? item.label : '새 메시지가 있습니다.';
+          const body=item.reminder || item.sender ? window.MessengerRichText.plainText(item.label) : '새 메시지가 있습니다.';
           row.append(el('strong',(item.read_at?'':'안 읽음 · ')+sender,'result-meta'),
             el('span',body || '새 메시지가 있습니다.','result-body'),el('small',new Date(item.created_at).toLocaleString('ko-KR'),'result-meta'));
           list.append(row);

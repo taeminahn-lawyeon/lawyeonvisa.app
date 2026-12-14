@@ -40,7 +40,7 @@
     });
     return {form,submit};
   }
-  function groupDialog(people) {
+  function groupDialog(getPeople, singleOnly = new Set()) {
     if (!active) return false;
     const chosen = new Set();
     const {form,submit} = operation('새 개인 메시지','대화 열기',async (modal,current) => {
@@ -54,12 +54,16 @@
     count.setAttribute('role','status');
     choices.append(search,list,count); search.setAttribute('aria-label','팀원 검색');
     function draw() {
+      const people=getPeople();
+      for (const id of chosen) if (!people.some(p=>p.id===id)) chosen.delete(id);
       const value = search.value.trim().toLocaleLowerCase();
       const matches = people.filter(p=>p.name.toLocaleLowerCase().includes(value));
+      const exclusive = [...chosen].some(id => singleOnly.has(id));
       list.replaceChildren();
       for (const person of matches) {
         const option = node('label','member-choice'), check = node('input');
-        check.type='checkbox'; check.checked=chosen.has(person.id); check.disabled=chosen.size>=8 && !check.checked;
+        check.type='checkbox'; check.checked=chosen.has(person.id);
+        check.disabled=!check.checked && (chosen.size>=8 || exclusive || (chosen.size>0 && singleOnly.has(person.id)));
         check.addEventListener('change',()=>{
           if (check.checked) chosen.add(person.id); else chosen.delete(person.id);
           draw(); list.querySelectorAll('input')[matches.indexOf(person)]?.focus();
@@ -72,14 +76,12 @@
       count.textContent = chosen.size ? [...chosen].map(id=>people.find(p=>p.id===id)?.name).filter(Boolean).join(', ') : '';
       submit.disabled=!chosen.size;
     }
+    list.dataset.directContacts=''; list.addEventListener('contactschange',draw);
     search.addEventListener('input',draw); form.prepend(choices); draw(); search.focus();
     return true;
   }
   function forward(row,channel) {
     if (!active || !row || row.deleted_at || !channel) return;
-    const destinations = app.getChannels().filter(c=>c.can_post!==false);
-    const directMembers = new Set(destinations.filter(c=>c.kind==='direct' && !c.is_group_dm).flatMap(c=>(c.members || []).map(m=>m.id)));
-    const newDMs = (app.getPeople?.() || []).filter(p=>!directMembers.has(p.id));
     const destination = node('select');
     destination.required=true;
     const empty = node('option','','대화를 선택하세요'); empty.value=''; destination.append(empty);
@@ -91,9 +93,18 @@
       }
       destination.append(section);
     }
-    group('채널',destinations.filter(c=>c.kind!=='direct'),'room/');
-    group('개인 메시지',destinations.filter(c=>c.kind==='direct'),'room/');
-    group('팀원',newDMs,'person/');
+    function loadDestinations() {
+      const selected=destination.value;
+      const destinations=app.getChannels().filter(c=>c.can_post!==false);
+      const directMembers=new Set(destinations.map(c=>app.directRecipient(c)?.id));
+      const newDMs=app.getPeople().filter(p=>!directMembers.has(p.id));
+      destination.replaceChildren(empty);
+      group('채널',destinations.filter(c=>c.kind!=='direct'),'room/');
+      group('개인 메시지',destinations.filter(c=>c.kind==='direct'),'room/');
+      group('개인 메시지 시작',newDMs,'person/');
+      destination.value=selected;
+    }
+    loadDestinations();
     const comment = node('textarea'); comment.rows=3; comment.maxLength=12000;
     let signature, requestId;
     const {form,submit} = operation('메시지 전달','전달',async (_,current) => {
@@ -108,9 +119,11 @@
     const original = node('blockquote','sharing-origin');
     original.dataset.sourceMessage=row.id;
     original.dataset.sourceRoot=row.parent_id || row.id;
-    original.append(node('strong','',row.author_name || '팀원'),node('p','',row.body || (row.attachments || []).map(f=>f.name).join(', ')));
+    original.append(node('strong','',row.author_name || '팀원'),node('p','',window.MessengerRichText.plainText(row.body) || (row.attachments || []).map(f=>f.name).join(', ')));
     form.prepend(original,labelled('받을 대화',destination),labelled('덧붙일 메시지 (선택)',comment),
       node('p','search-status','원본 대화의 참여자만 전달된 본문과 첨부파일을 열 수 있습니다.'));
+    destination.dataset.directContacts='';
+    destination.addEventListener('contactschange',()=>{loadDestinations();submit.disabled=!destination.value;});
     destination.addEventListener('change',()=>{submit.disabled=!destination.value;}); destination.focus();
   }
   function preview(content, row) {
@@ -122,7 +135,7 @@
     card.dataset.sourceMessage=source.id;
     card.dataset.sourceRoot=source.root_id || source.parent_id || source.id;
     card.append(node('strong','',source.author_name || '팀원'));
-    if (source.body) card.append(node('p','',source.body + (source.truncated ? '…' : '')));
+    if (source.body) card.append(node('p','',window.MessengerRichText.plainText(source.body) + (source.truncated ? '…' : '')));
     for (const name of source.files || []) card.append(node('span','forward-file',name));
     card.append(button(channel.name+'에서 원본 열기',()=>app.openOriginal(source.channel_id,source.root_id,source.id),'forward-open'));
     content.append(card);

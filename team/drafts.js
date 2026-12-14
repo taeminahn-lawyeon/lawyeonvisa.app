@@ -243,7 +243,8 @@
           const stamp = node('time','draft-entry-time',date.format(new Date(draft.updated_at)));
           stamp.dateTime = draft.updated_at; head.append(stamp);
         }
-        jump.append(head,node('span','draft-entry-preview',folder ? draft.body : draft.body.slice(0,240)));
+        const text = window.MessengerRichText.plainText(draft.body);
+        jump.append(head,node('span','draft-entry-preview',folder ? text : text.slice(0,240)));
         if (folder) jump.append(node('span','draft-entry-time','하위 채널이 생겨 이곳에 작성할 수 없습니다. 초안을 복사해 하위 채널에서 이어 쓰세요.'));
         const actions = node('div','draft-entry-actions');
         const remove = button('삭제', () => {

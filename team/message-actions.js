@@ -95,11 +95,12 @@
     const body = article.querySelector('.message-body');
     if (!holder || !body) return false;
     const form = node('form', 'message-inline-editor');
-    const input = node('textarea', 'message-edit-input');
+    let input = node('textarea', 'message-edit-input');
     input.maxLength = 12000;
     input.value = ctx.row.attachment_only ? '' : ctx.row.body;
     input.rows = Math.min(8, Math.max(2, input.value.split('\n').length));
     input.setAttribute('aria-label', '수정할 메시지');
+    input=window.MessengerFormatting?.inlineEditor(input) || input;
     const error = node('p', 'dialog-error');
     error.setAttribute('role', 'alert');
     const footer = node('div', 'message-action-footer');
@@ -158,7 +159,7 @@
     form.dataset.sourceRoot=ctx.row.parent_id || ctx.row.id;
     const preview = node('blockquote', 'delete-message-preview');
     preview.setAttribute('aria-label', '삭제할 메시지');
-    if (!ctx.row.attachment_only && ctx.row.body) preview.append(node('p', '', ctx.row.body));
+    if (!ctx.row.attachment_only && ctx.row.body) preview.append(node('p', '', window.MessengerFormatting?.plainText(ctx.row.body) ?? ctx.row.body));
     for (const file of ctx.row.attachments || []) preview.append(node('p', 'delete-file-name', file.name));
     const note = node('p', 'delete-message-note', ctx.row.parent_id
       ? '이 답글과 첨부파일이 대화에서 사라집니다.'
