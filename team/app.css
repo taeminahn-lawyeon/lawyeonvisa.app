@@ -229,9 +229,9 @@ message-editor:is(:empty, :has(> br:only-child))::before { content: attr(placeho
 .attach-button .icon { width: 1.04rem; height: 1.04rem; }
 .composer-controls { flex-wrap: wrap; }
 .composer-controls .send-button { margin-left: auto; }
-.reply-author { display: inline-flex; align-items: center; gap: .3rem; color: var(--muted); font-size: .78rem; white-space: nowrap; }
-.reply-author select { min-height: 2rem; padding: .2rem .28rem; border: 1px solid var(--control-line); border-radius: .38rem; background: var(--surface); color: var(--ink); }
-.reply-author:not([hidden]) ~ .key-hint { display: none; }
+.composer-author { display: inline-flex; align-items: center; gap: .3rem; min-width: 0; max-width: 100%; color: var(--muted); font-size: .78rem; white-space: nowrap; }
+.composer-author select { min-width: 0; max-width: 12rem; min-height: 2rem; padding: .2rem .28rem; border: 1px solid var(--control-line); border-radius: .38rem; background: var(--surface); color: var(--ink); }
+.composer-author:not([hidden]) ~ .key-hint { display: none; }
 .composer-controls .upload-status { font-size: .78rem; color: var(--muted); }
 .upload-status:empty { display: none; }
 .attachment-drafts, .message-files { display: flex; flex-wrap: wrap; gap: .38rem; max-width: 100%; list-style: none; padding: 0; margin: .35rem 0; }

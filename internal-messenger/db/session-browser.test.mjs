@@ -56,6 +56,7 @@ test('a real Chrome profile retains only authorized messenger sessions across re
   const feedFixture = await readFile(new URL('./thread-feed-browser-fixture.js', import.meta.url), 'utf8');
   const inboxFixture = await readFile(new URL('./inbox-browser-fixture.js', import.meta.url), 'utf8');
   const formattingFixture = await readFile(new URL('./formatting-browser-fixture.js', import.meta.url), 'utf8');
+  const authorFixture = await readFile(new URL('./channel-author-browser-fixture.js', import.meta.url), 'utf8');
   let scenario, finish;
   const server = createServer(async (req, res) => {
     try {
@@ -80,7 +81,8 @@ test('a real Chrome profile retains only authorized messenger sessions across re
         res.writeHead(200, {'Content-Type':'text/javascript', 'Cache-Control':'no-store'});
         const attachments = scenario === 'attachments' ? 'window.qaSamples = ' + JSON.stringify(previewSamples()) + ';\n' + previewFixture + '\n' : '';
         const threads = scenario === 'threads' ? feedFixture + '\n' : scenario === 'inbox' ? inboxFixture + '\n' :
-          scenario === 'formatting' ? formattingFixture + '\n' : '';
+          scenario === 'formatting' ? formattingFixture + '\n' :
+          scenario.startsWith('channel-author') ? authorFixture + '\n' : '';
         res.end('window.qaScenario = ' + JSON.stringify(scenario) + ';\n' + attachments + threads + fixtureSource);
         return;
       }
@@ -120,6 +122,12 @@ test('a real Chrome profile retains only authorized messenger sessions across re
     await t.test('phone layout supports presence and channel management', () => launch('personal-phone','inbox','390,844'));
     await t.test('formatting shortcuts style channel posts and thread replies', () => launch('compose','formatting'));
     await t.test('phone composers preserve rich drafts and render sent formatting', () => launch('compose-phone','formatting','390,844'));
+    await t.test('Relo channel posts, retries, and replies use independent author choices',
+      () => launch('delegation','channel-author'));
+    await t.test('ordinary staff post only as themselves in channels and threads',
+      () => launch('ordinary-staff','channel-author-denied'));
+    await t.test('older servers retain Relo replies and use staff identity for channel posts',
+      () => launch('legacy-author','channel-author-legacy'));
     await t.test('same-tab reload, full browser restart and protected channel/thread', async () => {
       await launch('continuity', 'sign-in');
       await launch('continuity', 'cold-restore');

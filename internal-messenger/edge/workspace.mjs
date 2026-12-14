@@ -79,6 +79,7 @@ async function channelList(client, staff, sessionMarker) {
       channelRename: manageChannels, channelDelete: manageChannels,
       channelNavigation: staff.channel_navigation === true, defaultChannelMembers: automaticMembers,
       deletedMessages: staff.deleted_messages === true && staff.can_manage_staff === true, caseOrder: staff.case_order === true,
+      delegatedChannelPosts: staff.relo_channel_posts === true,
       editableNavigation: staff.editable_navigation === true, channelInvites: staff.channel_invites === true,
       notificationPreferences:staff.notification_preferences, delivery:staff.delivery, sharing:staff.sharing, channelLifecycle:staff.channel_lifecycle,
       workItems:staff.work_items, workflows:staff.workflows, governance:staff.governance,
@@ -196,8 +197,9 @@ async function messagePage(client, staff, url, channel, parent) {
 async function sendMessage(client, staff, channel, parent, data) {
   if (typeof data?.body !== 'string' || data.body.length > 12000) throw invalid();
   const delegated = data.author === 'relo';
-  if (delegated ? !staff.relo_replies || !staff.can_manage_staff || !parent :
-      data.author !== undefined && data.author !== 'staff') throw invalid(403);
+  if (delegated) {
+    if (!staff.can_manage_staff || !(staff.relo_channel_posts || (parent && staff.relo_replies))) throw invalid(403);
+  } else if (data.author !== undefined && data.author !== 'staff') throw invalid(403);
   const requestId = data.request_id === undefined ? null : id(data.request_id);
   if (delegated && !requestId) throw invalid();
   const files = parseFiles(data.attachments);
@@ -206,9 +208,10 @@ async function sendMessage(client, staff, channel, parent, data) {
   const attachmentOnly = !caption;
   const body = caption || '첨부파일';
   if (delegated) {
-    const {rows} = await client.query(`select ${schema}.post_delegated_relo_reply($1,$2,$3,$4,$5,$6::text[],$7::bytea[]) as reply`,
+    const procedure = staff.relo_channel_posts ? 'post_delegated_relo_message' : 'post_delegated_relo_reply';
+    const {rows} = await client.query(`select ${schema}.${procedure}($1,$2,$3,$4,$5,$6::text[],$7::bytea[]) as posted`,
       [channel,parent,body,requestId,attachmentOnly,files.map(f=>f.name),files.map(f=>f.bytes)]);
-    const {id: messageId, replayed} = rows[0].reply;
+    const {id: messageId, replayed} = rows[0].posted;
     const result = {id: messageId};
     if (staff.private_drafts && data.draft_version !== undefined) {
       result.draft = replayed ? await readDraft(client,channel,parent) : await writeDraft(client,channel,parent,'',data.draft_version);

@@ -11,7 +11,8 @@
   const preview = scenario === 'attachments' ? attachmentFixture(window.qaSamples, room, root) : null;
   const feed = scenario === 'threads' ? threadFeedFixture(room, root) :
     scenario === 'inbox' ? inboxBrowserFixture(person, room, root) :
-    scenario === 'formatting' ? formattingBrowserFixture(room, root) : null;
+    scenario === 'formatting' ? formattingBrowserFixture(room, root) :
+    scenario.startsWith('channel-author') ? channelAuthorBrowserFixture(person, room, root, scenario) : null;
   const credential = 'qa-google-only', session = 'qa-messenger-only';
   const nativeFetch = window.fetch.bind(window);
   const phaseKey = 'qa.browser.phase';
