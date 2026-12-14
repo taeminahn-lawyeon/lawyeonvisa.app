@@ -178,7 +178,7 @@ h1, h2, p, ul { margin: 0; }
 .list-notice, .info { max-width: 36rem; margin: 1.1rem auto; padding: .7rem 1.3rem; text-align: center; color: var(--muted); font-size: .91rem; white-space: pre-line; }
 .composer { flex: none; margin: .25rem 1.35rem max(1.05rem, env(safe-area-inset-bottom)); padding: .7rem .77rem .55rem; border-radius: 1rem; border: 1px solid var(--control-line); background: var(--surface); box-shadow: 0 2px 7px -3px var(--shadow-soft); }
 .composer:focus-within { border-color: var(--control-strong); }
-.composer textarea {
+.composer :is(textarea,message-editor) {
   --composer-min-height: 8.125rem;
   --composer-max-height: min(46vh, 30rem);
   display: block; width: 100%; min-height: min(var(--composer-min-height), var(--composer-max-height));
@@ -187,16 +187,19 @@ h1, h2, p, ul { margin: 0; }
   color: var(--ink); background: transparent; font-size: 1rem; line-height: 1.625;
 }
 @supports (height: 1dvh) {
-  .composer textarea { --composer-max-height: min(46dvh, 30rem); }
+  .composer :is(textarea,message-editor) { --composer-max-height: min(46dvh, 30rem); }
 }
 @media (max-height: 520px) {
-  .composer textarea { --composer-max-height: 28vh; }
+  .composer :is(textarea,message-editor) { --composer-max-height: 28vh; }
   @supports (height: 1dvh) {
-    .composer textarea { --composer-max-height: 28dvh; }
+    .composer :is(textarea,message-editor) { --composer-max-height: 28dvh; }
   }
 }
-.composer textarea:focus { outline: 0; }
-.composer textarea::placeholder { color: var(--muted); }
+.composer :is(textarea,message-editor):focus { outline: 0; }
+.composer :is(textarea,message-editor)::placeholder { color: var(--muted); }
+message-editor { overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+message-editor:is(:empty, :has(> br:only-child))::before { content: attr(placeholder); pointer-events: none; color: var(--muted); }
+.format-underline { text-decoration: underline; }
 .composer-controls { display: flex; align-items: center; justify-content: flex-end; gap: .7rem; margin-top: .25rem; }
 .key-hint { margin-right: auto; font-size: .74rem; color: var(--muted); }
 .send-button, .primary { display: inline-flex; justify-content: center; align-items: center; gap: .35rem; border-radius: .38rem; border: 1px solid transparent; padding: .36rem .68rem; background: var(--accent); color: var(--on-accent); font-size: .84rem; font-weight: 550; }
@@ -209,7 +212,7 @@ h1, h2, p, ul { margin: 0; }
     display: flex; flex-direction: column; height: var(--reply-composer-height, auto);
     overflow-y: auto;
   }
-  .workspace:has(#thread:not([hidden])) #channel-form textarea {
+  .workspace:has(#thread:not([hidden])) #channel-form :is(textarea,message-editor) {
     flex: 1 1 auto; min-height: 1.625em; max-height: none; resize: none;
   }
   .workspace:has(#thread:not([hidden])) #channel-form .composer-controls { flex: none; }
@@ -309,7 +312,7 @@ h1, h2, p, ul { margin: 0; }
   .avatar { width: 1.95rem; height: 1.95rem; }
   .composer, .thread .composer { margin: .25rem .65rem max(.65rem, env(safe-area-inset-bottom)); }
   .key-hint { display: none; }
-  .composer textarea { --composer-min-height: 6.5rem; resize: none; }
+  .composer :is(textarea,message-editor) { --composer-min-height: 6.5rem; resize: none; }
   .send-button { min-height: 2.1rem; }
   .toast { bottom: max(1.4rem, env(safe-area-inset-bottom)); }
 }

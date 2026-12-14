@@ -1,8 +1,8 @@
 (() => {
   'use strict';
   const endpoint='team-directory';
-  let hooks, staff, epoch=0, timer, view, lastBeat=0, activity=0, beating=false;
-  let presenceById=new Map(), directoryRead, lastRead=0, refreshQueued=false;
+  let hooks, staff, epoch=0, timer, view, lastBeat=0, activity=0, heartbeatWrite=null;
+  let presenceById=new Map(), directoryRead, lastRead=0, refreshQueued=false, service=null;
   const presenceSelector='[data-presence-person]';
   function elapsedLabel(person) {
     if(person.away || person.presence!=='inactive')return '';
@@ -17,20 +17,27 @@
     const dot=row.querySelector('.presence-dot');
     if(!dot)return;
     const state=presenceById.get(row.dataset.presencePerson);
-    const active=state?.active===true;
-    dot.hidden=!active;
+    const status=state?.status;
+    const active=status==='active';
     const time=row.querySelector('.presence-time');
+    const inactive=Boolean(time && (status==='inactive' || status==='away'));
+    dot.hidden=!active && !inactive;
+    dot.classList.toggle('is-inactive',inactive);
+    dot.title=active?'활동 중':status==='away'?'자리 비움':'비활성';
+    const lastActivity=state?.service?'마지막 활동':'마지막 접속';
     if(time) {
       time.textContent=state?.elapsed || '';
+      time.title=lastActivity;
       time.hidden=!time.textContent;
     }
     const description=row.querySelector('input[type=checkbox]') || row;
     if(active)description.setAttribute('aria-description','활동 중');
-    else if(time && !time.hidden)description.setAttribute('aria-description','마지막 접속 '+time.textContent);
+    else if(time && !time.hidden)description.setAttribute('aria-description',lastActivity+' '+time.textContent);
+    else if(inactive)description.setAttribute('aria-description',dot.title);
     else description.removeAttribute('aria-description');
   }
   function updatePresence(people=[]) {
-    presenceById=new Map(people.map(p=>[p.id,{active:p.presence==='active' && !p.away,elapsed:elapsedLabel(p)}]));
+    presenceById=new Map(people.map(p=>[p.id,{status:p.away?'away':p.presence,service:p.service===true,elapsed:elapsedLabel(p)}]));
     document.querySelectorAll(presenceSelector).forEach(showPresence);
   }
   function invalidatePresence() {
@@ -41,8 +48,18 @@
     if(directoryRead)return directoryRead;
     const own=epoch;
     lastRead=Date.now();
-    const read=hooks.api(endpoint).then(data=>{
-      if(own===epoch && directoryRead===read)updatePresence(data.people);
+    // Read after this tab's heartbeat so a returning user sees their current status.
+    const read=Promise.resolve(heartbeatWrite).catch(()=>{}).then(()=>{
+      return own===epoch ? hooks.api(endpoint) : {people:[]};
+    }).then(data=>{
+      if(own===epoch && directoryRead===read) {
+        updatePresence(data.people);
+        const profile=data.people.find(p=>p.service===true);
+        if(service?.id!==profile?.id || service?.name!==profile?.name) {
+          service=profile?{id:profile.id,name:profile.name}:null;
+          hooks.refreshDirectContacts?.();
+        }
+      }
       return data;
     }).catch(error=>{
       if(own===epoch && directoryRead===read)updatePresence();
@@ -58,7 +75,7 @@
     void profiles().catch(error=>{if(own===epoch)hooks.authError?.(error);});
   }
   function attachPresence(row,person) {
-    if(!person?.id || person.id==='626f7400-0000-4000-8000-000000000001' || row.dataset.presencePerson)return;
+    if(!person?.id || row.dataset.presencePerson)return;
     row.dataset.presencePerson=person.id;
     const dot=make('span','presence-dot');
     dot.title='활동 중';dot.setAttribute('aria-hidden','true');
@@ -86,13 +103,14 @@
   function timezone() { try{return Intl.DateTimeFormat().resolvedOptions().timeZone||null;}catch{return null;} }
   async function heartbeat(force=false) {
     const own=epoch, now=Date.now();
-    if (!staff || document.hidden || navigator.onLine===false || beating || now-activity>300000 || (!force&&now-lastBeat<30000)) return;
-    lastBeat=now; beating=true;
+    if (!staff || document.hidden || navigator.onLine===false || heartbeatWrite || now-activity>300000 || (!force&&now-lastBeat<30000)) return;
+    lastBeat=now;
     try {
-      await hooks.api(endpoint,{action:'heartbeat',time_zone:timezone()});
+      heartbeatWrite=hooks.api(endpoint,{action:'heartbeat',time_zone:timezone()});
+      await heartbeatWrite;
     } catch(error) {
       if (epoch===own) hooks.authError?.(error);
-    } finally {if(epoch===own)beating=false;}
+    } finally {if(epoch===own)heartbeatWrite=null;}
   }
   function personCard(person,open) {
     const line=make('li','directory-person'), text=make('div','directory-person-info');
@@ -143,7 +161,7 @@
     try {
       const data=await profiles();
       if(!live(open)||open.read!==read||open.editor)return;
-      const people=new Map(data.people.map(person=>[person.id,person]));
+      const people=new Map(data.people.filter(person=>!person.service).map(person=>[person.id,person]));
       for(const person of hooks.getPeople?.()||[]) {
         if (!people.has(person.id)) people.set(person.id,{id:person.id,name:person.name});
       }
@@ -283,7 +301,7 @@
     if(view?.modal.current()){
       view.modal.body.replaceChildren();view.modal.body.closest('dialog')?.close();
     }
-    epoch++;clearInterval(timer);timer=null;view=null;staff=next;lastBeat=0;beating=false;
+    epoch++;clearInterval(timer);timer=null;view=null;staff=next;lastBeat=0;heartbeatWrite=null;service=null;
     invalidatePresence();
     if(!staff)return;
     activity=Date.now();void heartbeat();
@@ -295,5 +313,5 @@
       refreshPresence();
     },35000);
   }
-  window.MessengerTeamDirectory=Object.freeze({init,configure,mount,attachPresence});
+  window.MessengerTeamDirectory=Object.freeze({init,configure,mount,attachPresence,serviceContact:()=>service});
 })();

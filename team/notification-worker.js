@@ -1,4 +1,5 @@
 'use strict';
+importScripts('/team/rich-message-text.js?v=20261214-1');
 // No fetch interception or cache. Adopt notification-only updates even with a tab open.
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 function previewText(value,limit) {
@@ -9,7 +10,7 @@ function previewText(value,limit) {
 self.addEventListener('push', event => {
   let value;try{value=event.data?.json();}catch{return;}
   if(value?.type!=='notification')return;
-  const sender=previewText(value.preview?.sender,80), body=previewText(value.preview?.body,140);
+  const sender=previewText(value.preview?.sender,80), body=previewText(self.MessengerRichText.plainText(value.preview?.body),140);
   const show=Boolean(sender && body);
   event.waitUntil(self.registration.showNotification(show?'로연 ERP · '+sender:'로연 ERP',{
     body:show?body:'로연 ERP에서 새 알림을 확인해 주세요.',icon:'/favicon.png',tag:'lawyeon-team-notifications'

@@ -59,7 +59,7 @@
     if(window.MessengerPush?.subscribed())return;
     const sender=preview ? excerpt(item.sender,80) : '';
     const label=reminder?'설정한 리마인더 시간이 되었습니다.':
-      (sender && excerpt(item.label,140)) || '로연 ERP에 새 메시지가 있습니다.';
+      (sender && excerpt(window.MessengerRichText.plainText(item.label),140)) || '로연 ERP에 새 메시지가 있습니다.';
     if(desktopEnabled(prefs?.desktop) && window.Notification?.permission==='granted'){
       try {
         const marker=session, notice=new Notification(sender || '로연 ERP',{body:label,tag:'lawyeon-'+identity});

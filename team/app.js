@@ -464,6 +464,21 @@
     return !!room && (Object.hasOwn(room, 'latest_unseen_reply')
       ? !!(room.first_unread_id || room.latest_unseen_reply) : room.unread > 0);
   }
+  const reloId = '626f7400-0000-4000-8000-000000000001';
+  function directRecipient(room) {
+    if (room.kind !== 'direct' || room.is_group_dm) return null;
+    if (room.self_direct) return staff;
+    const peers = (room.members || []).filter(person => person.id !== staff?.id);
+    return peers.length === 1 ? peers[0] : null;
+  }
+  function directContacts() {
+    if (!fullWorkspace || !staff) return [];
+    const contacts = new Map(directory.map(person => [person.id, person]));
+    contacts.set(staff.id, {id:staff.id, name:staff.name+' (나)'});
+    const service = window.MessengerTeamDirectory?.serviceContact?.();
+    if (service) contacts.set(service.id, service);
+    return [...contacts.values()];
+  }
   function renderSidebar() {
     const tree = window.WorkspaceTree?.render({enabled:features.channelNavigation===true && Boolean(staff),
       channels,active:inFeed() ? null : active,staff,select,beginDialog,channelUnread,dynamic:features.editableNavigation===true,
@@ -505,7 +520,8 @@
         const control = button('', 'nav-item', () => select(c));
         control.title = c.name;
         if (!inFeed() && c.id === active?.id) control.setAttribute('aria-current', 'true');
-        const symbol = direct ? avatar(c.name, false, 'nav-symbol nav-avatar') : el('span', 'nav-symbol', '#');
+        const person = direct ? directRecipient(c) : null;
+        const symbol = direct ? avatar(c.name, person?.id === reloId, 'nav-symbol nav-avatar') : el('span', 'nav-symbol', '#');
         symbol.setAttribute('aria-hidden', 'true');
         control.append(symbol, el('span', 'nav-name', c.name));
         if (channelUnread(c)) {
@@ -515,20 +531,17 @@
           badge.setAttribute('aria-hidden','true');
           control.append(badge);
         }
-        if (direct && !c.is_group_dm) {
-          const peers = (c.members || []).filter(person => person.id !== staff.id);
-          if (peers.length === 1) window.MessengerTeamDirectory?.attachPresence?.(control, peers[0]);
-        }
+        if (person) window.MessengerTeamDirectory?.attachPresence?.(control, person);
         li.append(control);
         return li;
       });
       if (direct) {
-        const known = new Set(rows.filter(row => !row.is_group_dm).flatMap(c => (c.members || []).map(p => p.id)));
-        for (const person of directory.filter(p => p.id !== staff.id && !known.has(p.id))) {
+        const known = new Set(rows.map(room => directRecipient(room)?.id));
+        for (const person of directContacts().filter(person => !known.has(person.id))) {
           const item = el('li');
           const control = button('', 'nav-item', () => startDirect(person));
           control.title = person.name;
-          control.append(avatar(person.name, false, 'nav-symbol nav-avatar'), el('span', 'nav-name', person.name));
+          control.append(avatar(person.name, person.id === reloId, 'nav-symbol nav-avatar'), el('span', 'nav-name', person.name));
           window.MessengerTeamDirectory?.attachPresence?.(control, person);
           item.append(control); items.push(item);
         }
@@ -542,6 +555,14 @@
     if (roster.order < appliedRoster) return;
     appliedRoster = roster.order;
     const supported = Boolean(roster.staff.id) && Array.isArray(roster.directory);
+    // The member list omits disabled accounts. Only the reserved room is a self DM.
+    for (const room of roster.channels) {
+      if (room.kind === 'direct' && !room.is_group_dm && room.name === '나와의 대화' &&
+          room.members?.length === 1 && room.members[0].id === roster.staff.id) {
+        room.self_direct = true;
+        room.name = roster.staff.name+' (나)';
+      }
+    }
     const switched = supported !== fullWorkspace;
     fullWorkspace = supported;
     const limits = roster.capabilities?.attachments;
@@ -1437,7 +1458,7 @@
   }
   async function startDirect(person) {
     if (!staff || !fullWorkspace) return;
-    const existing = channels.find(c => c.kind === 'direct' && !c.is_group_dm && c.members?.some(member => member.id === person.id));
+    const existing = channels.find(c => !c.archived_at && directRecipient(c)?.id === person.id);
     if (existing) { select(existing); return; }
     const ticket = ++navigationTicket, version = loginVersion;
     const current = () => staff && loginVersion === version && ticket === navigationTicket;
@@ -1448,15 +1469,18 @@
   }
   function createDirect() {
     if (!fullWorkspace) return;
-    if (features.sharing && window.MessengerSharing) return window.MessengerSharing.groupDialog(directory.filter(p => p.id !== staff.id && p.id !== '626f7400-0000-4000-8000-000000000001'));
+    if (features.sharing && window.MessengerSharing) {
+      return window.MessengerSharing.groupDialog(directContacts, new Set([staff.id, reloId]));
+    }
     const modal = beginDialog('새 개인 메시지');
     const filter = input('search', 100);
     filter.placeholder = '이름으로 찾기';
     const choices = el('div', 'picker-list');
+    choices.dataset.directContacts='';
     const errorBox = el('p', 'dialog-error'); errorBox.setAttribute('role', 'alert');
-    const people = directory.filter(p => p.id !== staff.id);
     let opening = false;
     function draw() {
+      const people = directContacts();
       const matches = people.filter(p => p.name.toLocaleLowerCase().includes(filter.value.trim().toLocaleLowerCase()));
       choices.replaceChildren(...matches.map(person => {
         const choice = button('', 'picker-item', async () => {
@@ -1476,6 +1500,7 @@
       if (!matches.length) choices.append(el('p', 'list-notice', people.length ? '일치하는 팀원이 없습니다.' : '개인 메시지를 보낼 다른 승인 팀원이 없습니다.'));
     }
     modal.body.append(field('받는 사람', filter), choices, errorBox);
+    choices.addEventListener('contactschange',draw);
     filter.addEventListener('input', draw); draw(); filter.focus();
   }
   function safeChannel() {
@@ -1617,7 +1642,7 @@
     const channelLabel = (channel?.kind === 'direct' ? '' : '# ') + (channel?.name || message.channel_name || '');
     const posted = new Date(message.last_activity_at || message.created_at);
     result.append(el('strong', 'result-meta', channelLabel + ' · ' + (message.author_name || '팀원')),
-      el('span', 'result-body', message.body || message.attachments?.map(file => file.name).join(', ') || '첨부 파일'),
+      el('span', 'result-body', window.MessengerRichText.plainText(message.body) || message.attachments?.map(file => file.name).join(', ') || '첨부 파일'),
       el('span', 'result-meta', dayFormat.format(posted)));
     return result;
   }
@@ -1911,14 +1936,19 @@
     getContext:() => ({session:staff?.sessionMarker,enabled:features.pushNotifications === true}),
     openMessage:(channelId,messageId,parentId) => openOriginal(channelId,parentId || messageId,messageId)
   });
-  window.MessengerTeamDirectory?.init({api,path,beginDialog,getSession:()=>staff?.sessionMarker,getPeople:()=>directory,startDirect,notify,authError});
+  window.MessengerTeamDirectory?.init({api,path,beginDialog,getSession:()=>staff?.sessionMarker,getPeople:()=>directory,
+    refreshDirectContacts:()=>{
+      if (!staff || !fullWorkspace) return;
+      renderSidebar();
+      if (dialog.open) dialog.querySelector('[data-direct-contacts]')?.dispatchEvent(new Event('contactschange'));
+    },startDirect,notify,authError});
   window.PersonalWorkspace?.init({api,path,beginDialog,closeDialog,getSession:()=>staff?.sessionMarker,getChannels:()=>channels.filter(isChannel),
     openKey:(channelId,root)=>openOriginal(channelId,root,root),notify,authError});
   $('notification-settings').addEventListener('click', () => window.MessengerDelivery?.preferences(true));
   $('notification-inbox').addEventListener('click', () => window.MessengerPush?.inbox());
   $('personal-open').addEventListener('click',() => window.PersonalWorkspace?.show());
   window.MessengerSharing?.init({api,beginDialog,closeDialog,getSession:() => staff?.sessionMarker,
-    getChannels:() => channels.filter(isChannel),getPeople:() => directory.filter(p => p.id !== staff?.id),
+    getChannels:() => channels.filter(isChannel),getPeople:directContacts,directRecipient,
     enterCreated,openOriginal,notify,authError});
   window.MessengerDelivery?.init({api,path,beginDialog,notify,authError,
     getChannels:()=>channels.filter(c=>!c.archived_at && isChannel(c) && (c.kind==='direct' ||

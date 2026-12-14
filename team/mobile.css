@@ -178,7 +178,7 @@
 #unread-replies .reply-glyph { display: none; }
 .conversation-tabs { flex: none; scrollbar-width: none; padding-inline: 1rem; gap: clamp(.4rem,calc(10vw - 1.6rem),.95rem); }
 .conversation-tabs button { flex: none; min-height: 2.65rem; }
-.composer textarea { --composer-min-height: 3.25rem; }
+.composer :is(textarea,message-editor) { --composer-min-height: 3.25rem; }
 .composer, .thread .composer { padding: .6rem .7rem .48rem; }
 .composer-controls { gap: .38rem; }
 .send-button { min-height: 2.4rem; border-radius: .65rem; }
@@ -206,7 +206,7 @@
   .entry-brand .erp-name b { font-size: 3.5rem; }
   .access::before, .access::after { display: none; }
   .workspace-bar, .rail-brand { min-height: 2.75rem; padding-block: .1rem; }
-  .composer textarea { --composer-min-height: 1.625rem; }
+  .composer :is(textarea,message-editor) { --composer-min-height: 1.625rem; }
   .composer, .thread .composer { padding-block: .35rem; }
   .pane-header, .thread-header { min-height: 2.75rem; padding-block: 0; }
 }

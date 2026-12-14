@@ -3,6 +3,10 @@ function inboxBrowserFixture(person, room, root) {
   const id = n => 'aaaaaaaa-aaaa-4aaa-8aaa-' + String(n).padStart(12, '0');
   const teammate = {id:id(10), name:'Other member', title:'Staff', emoji:'', status:'', away:false, presence:'active', revision:4};
   const relo = {id:'626f7400-0000-4000-8000-000000000001',name:'Relo'};
+  const selfProfile = {...person,self:true,presence:'active',revision:0};
+  const reloProfile = {...relo,service:true,presence:'inactive'};
+  const dmWrites = [];
+  let serviceVisible=true;
   const roster = {
     staff:{...person, canManageStaff:true}, directory:[person,{id:teammate.id,name:teammate.name}],
     channels:[{...room, case_phase:'active', case_order:1, can_rename:true, members:[person,teammate]}],
@@ -28,6 +32,17 @@ function inboxBrowserFixture(person, room, root) {
   const preferenceWrites = [];
   const activity = {id:id(81),channel_id:room.id,message_id:root.id,created_at:root.created_at};
   function response(route, params, options) {
+    if (route === 'channels' && options.method === 'POST') {
+      const {kind,members}=JSON.parse(options.body);
+      if (kind!=='direct' || members?.length!==1 || ![person.id,relo.id].includes(members[0])) {
+        return Response.json({error:'Unexpected direct recipient'},{status:400});
+      }
+      const self=members[0]===person.id;
+      const contactRoom={id:id(self?71:72),kind:'direct',name:self?'나와의 대화':relo.name,members:self?[person]:[person,relo],can_post:true};
+      dmWrites.push(members[0]);
+      if (!roster.channels.some(c=>c.id===contactRoom.id)) roster.channels.push(contactRoom);
+      return Response.json({id:contactRoom.id});
+    }
     if (route === 'inbox' && params.get('view') === 'mentions') {
       return Response.json({messages:[{...hits[0], last_activity_at:hits[0].created_at}]});
     }
@@ -146,7 +161,7 @@ function inboxBrowserFixture(person, room, root) {
     if (route === 'push-notifications') return Response.json({unread:1,items:[{...activity,
       sender:prefs.show_preview?'Fixture Sender':null,label:prefs.show_preview?'Sample text':'새 메시지가 있습니다.'}],next:null});
     if (route === 'team-directory') {
-      if (options.method !== 'POST') return Response.json({people:[{...person,self:true,revision:0},teammate]});
+      if (options.method !== 'POST') return Response.json({people:[selfProfile,teammate,...(serviceVisible?[reloProfile]:[])]});
       const update = JSON.parse(options.body);
       if (update.action === 'heartbeat') return Response.json({ok:true});
       changes.push(update);
@@ -166,8 +181,11 @@ function inboxBrowserFixture(person, room, root) {
       buttons.every(id => (byId(id).getAttribute('aria-current') === 'page') === (key === id)) &&
       byId('thread-feed-title').textContent.replace(/\s/g,'') === byId(key).textContent.replace(/\s/g,'');
     await until(() => editor.value === draft.body, 'The existing reply draft was not restored');
-    const activeDot = () => byId('direct').querySelector('[data-presence-person="'+teammate.id+'"] .nav-avatar .presence-dot:not([hidden])');
+    const contactRow = member => byId('direct').querySelector('[data-presence-person="'+member.id+'"]');
+    const activeDot = (member=teammate) => contactRow(member)?.querySelector('.nav-avatar .presence-dot:not([hidden]):not(.is-inactive)');
+    const inactiveDot = member => contactRow(member)?.querySelector('.nav-avatar .presence-dot.is-inactive:not([hidden])');
     await until(activeDot,'A teammate without a DM did not show active status');
+    await until(()=>activeDot(person) && inactiveDot(relo),'Missing self or enabled Relo before a DM was created');
     // Edit the selected channel without navigating to it or marking it read.
     const folder={...room,id:id(51),name:'Operations',nav_id:'operations',nav_order:1,nav_visible:true,can_rename:true};
     const child={...folder,id:id(52),name:'Staff reports',nav_id:'reports',nav_parent:'operations',nav_custom:true,
@@ -184,8 +202,8 @@ function inboxBrowserFixture(person, room, root) {
     window.dispatchEvent(new Event('online'));
     const management=byId('workspace-tree-manage');
     await until(()=>!management.hidden,'Admin had no channel management');
-    check(activeDot()?.closest('button')?.querySelector('.unread-dot') && byId('direct').querySelectorAll('.presence-dot').length===1,
-      'DM unread status hid the activity dot or the bot or group had a personal status');
+    check(activeDot()?.closest('button')?.querySelector('.unread-dot') && byId('direct').querySelectorAll('.presence-dot').length===3,
+      'Unread status hid the activity dot, a contact was duplicated, or a group had a personal status');
     const green=activeDot(),red=green.closest('button').querySelector('.unread-dot');
     const badge=green.getBoundingClientRect(),unread=red.getBoundingClientRect();
     check(badge.width>0 && badge.width===badge.height && badge.width===unread.width &&
@@ -223,6 +241,15 @@ function inboxBrowserFixture(person, room, root) {
     teammate.away=false;
     window.dispatchEvent(new Event('online'));
     await until(activeDot,'Returning teammate did not regain the activity dot');
+    Object.assign(selfProfile,{presence:'inactive',last_active_minutes:120,last_active_days:0});
+    Object.assign(reloProfile,{presence:'inactive',last_active_minutes:9,last_active_days:0});
+    window.dispatchEvent(new Event('online'));
+    await until(()=>inactiveDot(person) && contactRow(person)?.getAttribute('aria-description')==='마지막 접속 2시간 전' &&
+      inactiveDot(relo) && contactRow(relo)?.getAttribute('aria-description')==='마지막 활동 9분 전',
+      'Self and service last activity were not displayed independently');
+    selfProfile.presence='active';reloProfile.presence='active';
+    window.dispatchEvent(new Event('online'));
+    await until(()=>activeDot(person) && activeDot(relo) && !visibleTimes().length,'Active contacts kept obsolete times');
     management.click();
     const field=name=>dialog.querySelector('[name="'+name+'"]');
     const setSelect=(name,value)=>{
@@ -525,6 +552,35 @@ function inboxBrowserFixture(person, room, root) {
     await until(()=>!dialog.querySelector('.deleted-entry') && actions.join(',')==='delete,purge' && !trash.length,
       'Administrator could not purge a previously deleted thread');
     close();
+    // A room with a disabled peer can have only the current account in its visible members.
+    roster.channels.push({id:id(70),kind:'direct',name:'개인 메시지',members:[person],can_post:true});
+    roster.capabilities.sharing=true;
+    serviceVisible=false;
+    window.dispatchEvent(new Event('online'));
+    await until(()=>!contactRow(relo) && [...byId('direct').querySelectorAll('.nav-name')].some(n=>n.textContent==='개인 메시지'),'Missing historical direct');
+    byId('new-direct').click();
+    const choice=member=>dialog.querySelector('[data-presence-person="'+member.id+'"] input');
+    check(choice(person) && !choice(relo),'Picker displayed an unavailable service');
+    serviceVisible=true;
+    window.dispatchEvent(new Event('online'));
+    await until(()=>choice(relo),'Open DM picker did not update its service contact');
+    choice(person).click();
+    check(choice(relo).disabled && choice(teammate).disabled,'Self DM allowed another recipient');
+    close();
+    const messageMenu=byId('messages').querySelector('.message-more');
+    messageMenu.click();
+    [...document.querySelectorAll('.message-menu button')].find(b=>b.textContent==='메시지 전달').click();
+    check([person,relo].every(p=>dialog.querySelector('option[value="person/'+p.id+'"]')),
+      'An unrelated DM hid the first-use forward destination for self or service');
+    close();
+    for (const [member,roomId,label] of [[person,id(71),person.name+' (나)'],[relo,id(72),relo.name]]) {
+      contactRow(member).click();
+      await until(()=>new URLSearchParams(location.search).get('channel')===roomId && byId('channel-title').textContent===label,
+        'Wrong contact conversation for '+label);
+      check(byId('direct').querySelectorAll('[data-presence-person="'+member.id+'"]').length===1,'Duplicate contact after creating a DM');
+      contactRow(member).click();
+    }
+    check(dmWrites.join(',')===[person.id,relo.id].join(','),'Opening a saved contact used the wrong recipient or recreated a DM');
   }
   return {roster, response, exercise};
 }

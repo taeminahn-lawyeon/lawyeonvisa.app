@@ -66,9 +66,16 @@ begin
   select el into other from jsonb_array_elements(lawyeon_messenger.team_directory_profiles()) el where el->>'id'=a::text;
   assert other->>'title'='담당';
   perform set_config(k,sx,true);
-  begin
-    perform lawyeon_messenger.team_directory_profiles(); raise exception 'Outside identity read staff directory';
-  exception when insufficient_privilege then null; end;
+  if to_regprocedure('lawyeon_messenger.presence_actor()') is null then
+    begin
+      perform lawyeon_messenger.team_directory_profiles(); raise exception 'Outside identity read staff directory';
+    exception when insufficient_privilege then null; end;
+  else
+    result:=lawyeon_messenger.team_directory_profiles();
+    assert jsonb_array_length(result)=2;
+    assert not exists(select from jsonb_array_elements(result) e
+      where e->>'id' not in (x::text,'626f7400-0000-4000-8000-000000000001') or e ? 'title' or e ? 'revision');
+  end if;
   begin
     perform lawyeon_messenger.team_profile_save('fake','','',0,false,0); raise exception 'Outside identity wrote a profile';
   exception when insufficient_privilege then null; end;

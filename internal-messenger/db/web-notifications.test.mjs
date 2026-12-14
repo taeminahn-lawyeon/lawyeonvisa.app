@@ -96,7 +96,12 @@ test('device worker displays only bounded preview fields and never follows a URL
   const self={location:{origin},registration:{showNotification:(...args)=>{shown.push(args);}},
     clients:{matchAll:async()=>[{url:origin+'/other/'}],openWindow:async url=>{opened.push(url);}},
     addEventListener:(name,fn)=>{handlers[name]=fn;}};
-  runInNewContext(source,{self,URL});
+  const textHelper=await readFile(new URL('../../team/rich-message-text.js',import.meta.url),'utf8');
+  function importScripts(path) {
+    assert.equal(new URL(path,origin).pathname,'/team/rich-message-text.js');
+    runInNewContext(textHelper,self);
+  }
+  runInNewContext(source,{self,URL,importScripts});
   assert.deepEqual(Object.keys(handlers).sort(),['install','notificationclick','push']);
   let done;
   self.skipWaiting=async()=>true;
@@ -119,6 +124,9 @@ test('device worker displays only bounded preview fields and never follows a URL
   assert.equal(shown[2][0],manifest.name+' · 팀원');
   assert.equal(shown[2][1].body,'안녕 '+'👋'.repeat(137));
   assert.ok(!JSON.stringify(shown[2]).includes('example.invalid'));
+  handlers.push({data:{json:()=>({type:'notification',preview:{sender:'팀원',body:'\u2063\u2062\u2063<b>공지</b>'}})},waitUntil:x=>{done=x;}});
+  await done;
+  assert.equal(shown[3][1].body,'공지');
   handlers.notificationclick({notification:{close(){},data:{url:'https://example.invalid/untrusted'}},waitUntil:x=>{done=x;}});
   await done;assert.deepEqual(opened,[origin+'/team/?notifications=1']);
 });

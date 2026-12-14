@@ -216,7 +216,7 @@
   function queryAt(field) {
     const cursor = field.selectionStart;
     if (cursor == null || cursor !== field.selectionEnd) return null;
-    const match = mentionStart.exec(field.value.slice(0, cursor));
+    const match = mentionStart.exec((field.plainText ?? field.value).slice(0, cursor));
     if (!match) return null;
     return {start: cursor - match[1].length - 1, end: cursor, query: match[1]};
   }
@@ -233,7 +233,7 @@
       const name = state.choices[index];
       dismiss();
       if (!range || !name) return;
-      const needsSpace = !/^\s/u.test(field.value.slice(range.end));
+      const needsSpace = !/^\s/u.test((field.plainText ?? field.value).slice(range.end));
       field.setRangeText('@' + name + (needsSpace ? ' ' : ''), range.start, range.end, 'end');
       field.focus({preventScroll: true});
       field.dispatchEvent(new Event('input', {bubbles: true}));
