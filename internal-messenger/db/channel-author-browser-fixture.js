@@ -9,12 +9,16 @@ function channelAuthorBrowserFixture(person, room, root, scenario) {
   const direct = {id:crypto.randomUUID(), name:peer.name, kind:'direct', can_post:true, members:[person,peer]};
   const roster = {
     staff:{...person, canPostAsRelo:allowed}, directory:[person,peer], channels:[shared,second,other,direct],
-    capabilities:supported ? {delegatedChannelPosts:true} : {}
+    capabilities:{
+      ...(supported ? {delegatedChannelPosts:true} : {}),
+      attachments:{max_files:4, max_total_bytes:10485760}
+    }
   };
   const posts = new Map([[shared.id,[root]], [second.id,[]], [other.id,[]], [direct.id,[]]]);
   const replies = [];
   const attempts = [];
   let failNext = false;
+  let revokeNext = false;
 
   function response(route, params, options) {
     if (route !== 'messages') return;
@@ -24,6 +28,11 @@ function channelAuthorBrowserFixture(person, room, root, scenario) {
     if (options.method !== 'POST') return Response.json({root:parent ? root : null, messages:rows});
     const data = JSON.parse(options.body);
     attempts.push({roomId,parent,...data});
+    if (revokeNext) {
+      revokeNext = false;
+      shared.can_reply_as_relo = false;
+      return Response.json({error:'Relo posting permission was revoked'}, {status:403});
+    }
     if (failNext) {
       failNext = false;
       return Response.json({error:'Please retry'}, {status:503});
@@ -33,7 +42,9 @@ function channelAuthorBrowserFixture(person, room, root, scenario) {
     }
     const id = crypto.randomUUID();
     rows.push({...root, id, body:data.body, channel_id:roomId, parent_id:parent, created_at:new Date().toISOString(),
-      display_author:data.author, author_name:data.author === 'relo' ? 'Relo' : person.name});
+      display_author:data.author, author_name:data.author === 'relo' ? 'Relo' : person.name,
+      attachments:(data.attachments || []).map(file => ({id:crypto.randomUUID(), name:file.name, size:atob(file.data).length})),
+      attachment_only:!data.body && Boolean(data.attachments?.length)});
     return Response.json({id});
   }
 
@@ -109,6 +120,21 @@ function channelAuthorBrowserFixture(person, room, root, scenario) {
     await send(form, 'Personal channel post', shared.id, null, 'staff');
 
     choose(author, 'relo');
+    const files = new DataTransfer();
+    files.items.add(new File(['One'], 'notice.txt', {type:'text/plain'}));
+    form.querySelector('.attach-button').click();
+    form.elements.files.files = files.files;
+    form.elements.files.dispatchEvent(new Event('change'));
+    form.requestSubmit();
+    await until(() => {
+      const file = [...byId('messages').querySelectorAll('.file-name')].find(item => item.textContent === 'notice.txt');
+      return file?.closest('.message').querySelector('.message-meta strong').textContent === 'Relo';
+    }, 'Attachment-only Relo post did not render');
+    const upload = attempts.at(-1);
+    check(upload.author === 'relo' && !upload.body && upload.attachments[0].data === btoa('One') && author.value === 'staff',
+      'Attachment-only post lost its identity or file contents');
+
+    choose(author, 'relo');
     await openRoom(second);
     check(!control.hidden && !author.disabled && author.value === 'staff',
       'A second Relo-enabled channel inherited the previous channel author');
@@ -122,6 +148,18 @@ function channelAuthorBrowserFixture(person, room, root, scenario) {
     await openRoom(direct);
     unavailable();
     await send(form, 'Direct message', direct.id, null, 'staff');
+
+    await openRoom(shared);
+    choose(author, 'relo');
+    revokeNext = true;
+    const previousCount = posts.get(shared.id).length;
+    write(form, 'Unsent after permission change');
+    form.requestSubmit();
+    await until(() => control.hidden && author.disabled && author.value === 'staff',
+      'Author did not reset after permission was revoked');
+    check(posts.get(shared.id).length === previousCount && form.elements.body.value === 'Unsent after permission change',
+      'Revoked send lost the draft or silently posted it as staff');
+    await send(form, 'Unsent after permission change', shared.id, null, 'staff');
   }
   return {roster,response,exercise};
 }
