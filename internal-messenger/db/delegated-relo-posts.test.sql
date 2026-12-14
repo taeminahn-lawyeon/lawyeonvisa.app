@@ -20,10 +20,8 @@ begin
   insert into lawyeon_messenger.staff(google_subject,email,display_name,enabled)
     values(subject,subject||'@example.invalid','Channel colleague',true) returning id into colleague;
   room:=lawyeon_messenger.open_channel('case','Delegated channel post',array[colleague]);
-  insert into lawyeon_messenger.channels(kind,name,created_by) values('announcement','Announcement fixture',operator_id)
-    returning id into announcement;
-  insert into lawyeon_messenger.channel_members(channel_id,staff_id) values(announcement,operator_id) on conflict do nothing;
-  set constraints lawyeon_messenger.enroll_relo_channel immediate;
+  select id into strict announcement from lawyeon_messenger.channels where kind='announcement' and nav_id='assembly';
+  assert lawyeon_messenger.can_reply_as_relo(announcement);
   dm:=lawyeon_messenger.open_direct_conversation(array[colleague]);
   self_room:=lawyeon_messenger.open_direct_conversation(array[operator_id]);
   set local role lawyeon_messenger_runtime;

@@ -900,7 +900,8 @@ test('private workspace requests on PostgreSQL', async t => {
     const thread = await json(manager,messages(privateCase,first));
     assert.equal(thread.messages.find(message => message.id === posted).author_name,'Relo');
     await assert.rejects(admin.query(sql,[direct,'Private message',null,randomUUID()]),{code:'42501'});
-    await json(manager,messages(privateCase),{author:'relo',body:'Staff post'},403);
+    // Top-level delegation became available in 041 and requires a request ID.
+    await json(manager,messages(privateCase),{author:'relo',body:'No request ID'},schemaVersion >= 41 ? 400 : 403);
   });
 
   await t.test('permanent channel deletion removes all room content and preserves neighboring rooms', {skip:schemaVersion < 11}, async () => {
