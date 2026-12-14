@@ -18,7 +18,7 @@ const files = [
   'team/message-actions.js', 'team/message-actions.css',
   'team/thread-feed.js', 'team/thread-feed.css',
   'team/fonts/PretendardVariable.woff2', 'team/fonts/OFL.txt',
-  'team/conversation-tabs.css', 'team/conversation-tabs.js', 'team/formatting.js',
+  'team/conversation-tabs.css', 'team/conversation-tabs.js', 'team/formatting.js', 'team/rich-message-text.js',
   'team/drafts.js', 'team/sidebar-width.js',
   'team/channel-work.css', 'team/channel-work.js', 'team/voice-clips.js',
   'team/sharing.css', 'team/sharing.js', 'team/delivery.js',
