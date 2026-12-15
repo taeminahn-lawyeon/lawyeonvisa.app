@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const eventLabels = {
+    relo_message_edited:'Relo 메시지 수정',
     message_purged:'메시지 영구 삭제',room_created:'채널 개설',room_renamed:'채널 이름 변경',room_deleted:'채널 영구 삭제',
     room_archived:'채널 보관',room_unarchived:'채널 보관 해제',member_added:'참여자 추가',
     member_removed:'참여자 제외',member_left:'채널 나가기',member_post_enabled:'게시 권한 부여',

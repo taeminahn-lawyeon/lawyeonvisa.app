@@ -159,7 +159,12 @@ const messageFields = `m.id, m.channel_id, m.parent_id, m.created_at, m.body, m.
   ${schema}.visible_author(m.channel_id, m.id) as author_name`;
 
 function messageProjection(staff) {
-  return staff.message_actions ? messageFields + ', ' + actionFields : messageFields;
+  if (!staff.message_actions) return messageFields;
+  // Older schemas have no delegated edit policy. Ownership still controls deletion.
+  const canEditRelo = staff.relo_message_edits && staff.can_manage_staff
+    ? `case when m.display_author='relo' and m.deleted_at is null then ${schema}.can_edit_relo(m.channel_id) else false end`
+    : 'false';
+  return `${messageFields}, ${actionFields}, ${canEditRelo} as can_edit_relo`;
 }
 
 async function visibleChannel(client, channel) {

@@ -35,9 +35,15 @@
   function current(ctx) {
     return enabled && app.getSession() === ctx.session && app.getChannel()?.id === ctx.channel.id;
   }
+  function canEditRow(row) {
+    return !row.deleted_at && Number.isInteger(row.revision) &&
+      (row.display_author === 'relo' ? row.can_edit_relo === true : row.is_own === true);
+  }
   function canEdit(ctx) {
-    return ctx && current(ctx) && ctx.row.is_own && !ctx.row.deleted_at &&
-      Number.isInteger(ctx.row.revision) && app.getChannel().can_post !== false;
+    return ctx && current(ctx) && canEditRow(ctx.row) && app.getChannel().can_post !== false;
+  }
+  function canDelete(ctx) {
+    return canEdit(ctx) && ctx.row.is_own === true && ctx.row.display_author !== 'relo';
   }
   function feedback(err) {
     return err.status === 409 ? '다른 곳에서 메시지가 변경되었습니다. 최신 내용을 확인한 뒤 다시 시도해 주세요.' : err.message;
@@ -130,7 +136,7 @@
     });
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (submit.disabled || !canEdit(ctx) || editor?.form !== form) return;
+      if (submit.disabled || !form.isConnected || !canEdit(ctx) || editor?.form !== form) return;
       const text = input.value.trim();
       if (!text && !ctx.row.attachments?.length && !ctx.row.attachment_only) {
         error.textContent = '메시지를 입력해 주세요.'; input.focus(); return;
@@ -151,7 +157,7 @@
     return true;
   }
   function confirmDelete(ctx) {
-    if (!canEdit(ctx)) return;
+    if (!canDelete(ctx)) return;
     ctx.trigger.focus({preventScroll:true});
     const modal = app.beginDialog('메시지를 삭제하시겠습니까?');
     const form = node('form', 'message-change-form');
@@ -174,7 +180,7 @@
     cancel.focus();
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (submit.disabled || !canEdit(ctx)) return;
+      if (submit.disabled || !canDelete(ctx)) return;
       submit.disabled = cancel.disabled = true;
       error.textContent = '';
       try {
@@ -245,8 +251,9 @@
     actionIcon(trigger, 'M5 12h.01 M12 12h.01 M19 12h.01');
     const ctx = {row, channel, session: app.getSession(), trigger, open};
     messages.set(meta, ctx);
-    if (canEdit(ctx)) bar.classList.add('is-own');
-    trigger.title = canEdit(ctx) ? '메시지 수정·삭제 및 추가 작업' : '메시지 작업';
+    if (canDelete(ctx)) bar.classList.add('is-own');
+    trigger.title = canDelete(ctx) ? '메시지 수정·삭제 및 추가 작업' :
+      canEdit(ctx) ? '메시지 수정 및 추가 작업' : '메시지 작업';
     trigger.setAttribute('aria-label', '메시지 작업');
     trigger.setAttribute('aria-haspopup', 'menu'); trigger.setAttribute('aria-expanded', 'false');
     bar.append(trigger); meta.append(bar);
@@ -276,7 +283,7 @@
         item(row.saved ? '저장 취소' : '나중을 위해 저장', () => toggle(ctx, 'save', !row.saved));
         if (channel.can_post !== false) {
           item(row.pinned ? '고정 해제' : '대화에 고정', () => toggle(ctx, 'pin', !row.pinned));
-          if (canEdit(ctx)) item('메시지 삭제', () => confirmDelete(ctx), 'Delete', true);
+          if (canDelete(ctx)) item('메시지 삭제', () => confirmDelete(ctx), 'Delete', true);
         }
       }
       document.body.append(menu); trigger.setAttribute('aria-expanded', 'true');
@@ -347,9 +354,11 @@
       if (article && (e.target === article || openMenu?.menu.contains(e.target)) &&
           !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.repeat) {
         const ctx = messages.get(article.querySelector('.message-meta'));
-        if (canEdit(ctx) && (e.key.toLowerCase() === 'e' || e.key === 'Delete' || e.key === 'Backspace')) {
+        const edit = e.key.toLowerCase() === 'e' && canEdit(ctx);
+        const remove = (e.key === 'Delete' || e.key === 'Backspace') && canDelete(ctx);
+        if (edit || remove) {
           e.preventDefault(); dismiss();
-          if (e.key.toLowerCase() === 'e') editMessage(article);
+          if (edit) editMessage(article);
           else confirmDelete(ctx);
           return;
         }
@@ -365,5 +374,5 @@
       e.preventDefault(); options[next].focus();
     }, true);
   }
-  window.MessengerActions = { init, attach, arrange, setEnabled, clear, editMessage, editingId };
+  window.MessengerActions = { init, attach, arrange, setEnabled, clear, editMessage, editingId, canEditRow };
 })();

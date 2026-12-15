@@ -29,6 +29,8 @@ The authenticated download endpoint checks membership in the file's channel on e
 
 When the authorized owner is signed in, the channel message composer and the thread reply composer each have an author selector in eligible shared channels. To publish as Relo at the owner’s request, choose Relo in the composer for the intended post or reply, then send it. The server verifies the owner’s identity and that both the owner and Relo can post in the channel. Readers see Relo as the author, and the database records who submitted the message.
 
+To revise an existing Relo post or reply, open the message’s actions, select 메시지 수정, edit the text and save. The authorized operator can edit earlier Relo messages in eligible shared channels, including messages originally posted through the cloud connector. The message keeps its Relo byline, and the audit log records the operator who edited it.
+
 For an independently authorized post through the cloud connector, confirm the intended case or shared announcement channel from the instruction and use the trusted Supabase connector. The connector calls the private SQL function below with bound parameters. A successful call returns the new message UUID.
 
 ```sql

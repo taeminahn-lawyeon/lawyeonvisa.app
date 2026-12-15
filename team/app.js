@@ -1115,7 +1115,8 @@
     const editingId = window.MessengerActions?.editingId?.(holder);
     const editing = editingId && Array.from(holder.querySelectorAll('article')).find(article => article.dataset.messageId === editingId);
     function renderMessage(row, root, reply) {
-      if (editing && row.id === editingId && row.is_own && !row.deleted_at && messageActionsEnabled && active.can_post !== false) return editing;
+      if (editing && row.id === editingId && messageActionsEnabled && active.can_post !== false &&
+          window.MessengerActions.canEditRow(row)) return editing;
       return messageNode(row, root, reply);
     }
     const children = [];
