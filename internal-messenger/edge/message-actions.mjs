@@ -26,6 +26,11 @@ export async function handleMessageAction(client, staff, url, payload) {
   } else if (!['pin', 'save'].includes(action) || typeof active !== 'boolean') {
     throw invalid();
   }
+  if (action === 'edit' && staff.relo_message_edits) {
+    await client.query(`select ${schema}.edit_workspace_message($1,$2,$3,$4)`,
+      [channel, payload.messageId, body.trim(), revision]);
+    return {ok:true};
+  }
   await client.query(`select ${schema}.change_message($1,$2,$3,$4,$5,$6)`,
     [channel, payload.messageId, action, action === 'edit' ? body.trim() : null,
       changesMessage ? revision : null, changesMessage ? null : active]);

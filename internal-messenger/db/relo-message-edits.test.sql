@@ -13,6 +13,10 @@ begin
   if current_database()<>'messenger_ci' then raise exception 'Disposable messenger database required'; end if;
   assert not has_function_privilege('authenticated','lawyeon_messenger.can_edit_relo(uuid)','EXECUTE');
   assert not has_function_privilege('anon','lawyeon_messenger.can_edit_relo(uuid)','EXECUTE');
+  assert has_function_privilege('lawyeon_messenger_runtime','lawyeon_messenger.edit_workspace_message(uuid,uuid,text,integer)','EXECUTE');
+  assert not has_function_privilege('anon','lawyeon_messenger.edit_workspace_message(uuid,uuid,text,integer)','EXECUTE');
+  assert not has_function_privilege('authenticated','lawyeon_messenger.edit_workspace_message(uuid,uuid,text,integer)','EXECUTE');
+  assert not has_function_privilege('service_role','lawyeon_messenger.edit_workspace_message(uuid,uuid,text,integer)','EXECUTE');
   assert not has_table_privilege('lawyeon_messenger_runtime','lawyeon_messenger.messages','UPDATE');
   perform set_config(auth_key,'30001',true);
   operator_id:=lawyeon_messenger.actor();
@@ -39,12 +43,12 @@ begin
   foreach ref in array array[trusted_root,trusted_reply,delegated_root,delegated_reply,legacy] loop
     select jsonb_build_array(actor_id,display_author,delegated_by,parent_id,request_id,created_at)
       into strict original from lawyeon_messenger.messages where id=ref;
-    perform lawyeon_messenger.change_message(room,ref,'edit','  Updated  ',0,null);
+    perform lawyeon_messenger.edit_workspace_message(room,ref,'  Updated  ',0);
     select jsonb_build_array(actor_id,display_author,delegated_by,parent_id,request_id,created_at)
       into strict current_state from lawyeon_messenger.messages where id=ref and body='Updated' and revision=1 and edited_at is not null;
     assert current_state=original and lawyeon_messenger.visible_author(room,ref)='Relo';
     begin
-      perform lawyeon_messenger.change_message(room,ref,'edit','Stale edit',0,null);
+      perform lawyeon_messenger.edit_workspace_message(room,ref,'Stale edit',0);
       raise exception 'Stale revision applied';
     exception when unique_violation then null; end;
     begin
@@ -53,32 +57,39 @@ begin
     exception when insufficient_privilege then null; end;
   end loop;
   begin
-    perform lawyeon_messenger.change_message(room,trusted_reply,'edit','',1,null);
+    perform lawyeon_messenger.change_message(room,trusted_root,'edit','Legacy endpoint',1,null);
+    raise exception 'Legacy edit RPC gained delegated authority';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform lawyeon_messenger.edit_workspace_message(room,trusted_reply,'',1);
     raise exception 'Empty text accepted without a file';
   exception when invalid_parameter_value then null; end;
-  perform lawyeon_messenger.change_message(room,delegated_root,'edit','',1,null);
+  perform lawyeon_messenger.edit_workspace_message(room,delegated_root,'',1);
   assert exists(select from lawyeon_messenger.messages where id=delegated_root and revision=2 and attachment_only);
   assert exists(select from lawyeon_messenger.message_files where message_id=delegated_root and name='original.txt'
     and checksum=sha256(convert_to('original bytes','utf8')));
   begin
-    perform lawyeon_messenger.change_message(dm,dm_legacy,'edit','Outside shared channels',0,null);
+    perform lawyeon_messenger.edit_workspace_message(dm,dm_legacy,'Outside shared channels',0);
     raise exception 'Delegated edit succeeded in a DM';
   exception when insufficient_privilege then null; end;
   begin
-    perform lawyeon_messenger.change_message(room,peer_post,'edit','Not my post',0,null);
+    perform lawyeon_messenger.edit_workspace_message(room,peer_post,'Not my post',0);
     raise exception 'Operator edited another staff author';
   exception when insufficient_privilege then null; end;
   perform set_config(auth_key,peer_sub,true);
   assert lawyeon_messenger.is_member(room,true) and not lawyeon_messenger.can_edit_relo(room);
+  perform lawyeon_messenger.edit_workspace_message(room,peer_post,'Own corrected post',0);
+  assert exists(select from lawyeon_messenger.messages where id=peer_post and body='Own corrected post'
+    and revision=1 and actor_id=colleague and display_author='staff');
   begin
-    perform lawyeon_messenger.change_message(room,legacy,'edit','Wrong operator',1,null);
+    perform lawyeon_messenger.edit_workspace_message(room,legacy,'Wrong operator',1);
     raise exception 'Non-operator edited a Relo message whose legacy actor matched';
   exception when insufficient_privilege then null; end;
   perform set_config(auth_key,'30001',true);
   perform lawyeon_messenger.set_matter_hold(room,true,0,'Relo edit fixture');
   assert not lawyeon_messenger.can_edit_relo(room);
   begin
-    perform lawyeon_messenger.change_message(room,trusted_root,'edit','Held post',1,null);
+    perform lawyeon_messenger.edit_workspace_message(room,trusted_root,'Held post',1);
     raise exception 'Held message was edited';
   exception when insufficient_privilege then null; end;
   perform lawyeon_messenger.set_matter_hold(room,false,1,'Relo edit fixture');
@@ -86,7 +97,7 @@ begin
   update lawyeon_messenger.channel_members set can_post=false where channel_id=room and staff_id=bot;
   assert not lawyeon_messenger.can_edit_relo(room);
   begin
-    perform lawyeon_messenger.change_message(room,trusted_root,'edit','Revoked room',1,null);
+    perform lawyeon_messenger.edit_workspace_message(room,trusted_root,'Revoked room',1);
     raise exception 'Revoked Relo posting grant ignored';
   exception when insufficient_privilege then null; end;
   update lawyeon_messenger.channel_members set can_post=true where channel_id=room and staff_id=bot;
@@ -95,7 +106,7 @@ begin
   set local role lawyeon_messenger_runtime;
   perform lawyeon_messenger.change_message(room,operator_root,'delete',null,0,null);
   begin
-    perform lawyeon_messenger.change_message(room,hidden_reply,'edit','Restore by editing',1,null);
+    perform lawyeon_messenger.edit_workspace_message(room,hidden_reply,'Restore by editing',1);
     raise exception 'A hidden reply became editable';
   exception when no_data_found then null; end;
   perform lawyeon_messenger.purge_deleted_message(room,operator_root,1);
