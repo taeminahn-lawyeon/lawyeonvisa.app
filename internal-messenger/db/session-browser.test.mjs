@@ -57,6 +57,7 @@ test('a real Chrome profile retains only authorized messenger sessions across re
   const inboxFixture = await readFile(new URL('./inbox-browser-fixture.js', import.meta.url), 'utf8');
   const formattingFixture = await readFile(new URL('./formatting-browser-fixture.js', import.meta.url), 'utf8');
   const authorFixture = await readFile(new URL('./channel-author-browser-fixture.js', import.meta.url), 'utf8');
+  const editFixture = await readFile(new URL('./relo-edit-browser-fixture.js', import.meta.url), 'utf8');
   let scenario, finish;
   const server = createServer(async (req, res) => {
     try {
@@ -82,6 +83,7 @@ test('a real Chrome profile retains only authorized messenger sessions across re
         const attachments = scenario === 'attachments' ? 'window.qaSamples = ' + JSON.stringify(previewSamples()) + ';\n' + previewFixture + '\n' : '';
         const threads = scenario === 'threads' ? feedFixture + '\n' : scenario === 'inbox' ? inboxFixture + '\n' :
           scenario === 'formatting' ? formattingFixture + '\n' :
+          scenario === 'relo-edit' ? editFixture + '\n' :
           scenario.startsWith('channel-author') ? authorFixture + '\n' : '';
         res.end('window.qaScenario = ' + JSON.stringify(scenario) + ';\n' + attachments + threads + fixtureSource);
         return;
@@ -122,6 +124,8 @@ test('a real Chrome profile retains only authorized messenger sessions across re
     await t.test('phone layout supports presence and channel management', () => launch('personal-phone','inbox','390,844'));
     await t.test('formatting shortcuts style channel posts and thread replies', () => launch('compose','formatting'));
     await t.test('phone composers preserve rich drafts and render sent formatting', () => launch('compose-phone','formatting','390,844'));
+    await t.test('authorized staff edit current and historical Relo messages in place', () => launch('edit','relo-edit'));
+    await t.test('phone message menus respect Relo edit permissions', () => launch('edit-phone','relo-edit','390,844'));
     await t.test('Relo channel posts, retries, and replies use independent author choices',
       () => launch('delegation','channel-author'));
     await t.test('ordinary staff post only as themselves in channels and threads',
