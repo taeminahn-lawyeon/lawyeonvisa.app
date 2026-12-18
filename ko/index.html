@@ -29,7 +29,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400&family=Lato:wght@400;700;900&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@300..700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/site.css?v=360eb9b4906e">
-
+<link rel="stylesheet" href="/css/home-lists.css?v=eefacf62c155">
 
 <script type="application/ld+json">
 {
@@ -444,20 +444,6 @@
     </div>
 </section>
 
-
-<script>
-(function(){
-    var tabs=document.querySelectorAll('#case-categories .ct');
-    var rows=document.querySelectorAll('#case-list .doc-row');
-    tabs.forEach(function(tab){tab.addEventListener('click',function(){
-        var cat=tab.getAttribute('data-cat'), count=0;
-        tabs.forEach(function(item){var active=item===tab;item.classList.toggle('active',active);item.setAttribute('aria-pressed',String(active));});
-        rows.forEach(function(row){var show=cat==='all'||row.getAttribute('data-cat')===cat;row.classList.toggle('hidden',!show);if(show)count++;});
-        document.getElementById('case-empty').style.display=count?'none':'';
-    });});
-})();
-</script>
-
 <!-- ================= CONSULTATION ================= -->
 <section id="consult" class="consult" aria-labelledby="contact-title">
     <div class="wrap">
@@ -478,33 +464,6 @@
 </section>
 
 <script>
-    (function(){
-        var tabs = document.querySelectorAll('#insightCats .ct');
-        var rows = document.querySelectorAll('#insightList .doc-row');
-        var emptyEl = document.getElementById('insightEmpty');
-        if(!tabs.length) return;
-        var valid = Array.prototype.map.call(tabs, function(t){ return t.getAttribute('data-cat'); });
-        function applyCat(cat){
-            var shown = 0;
-            tabs.forEach(function(t){ var active = t.getAttribute('data-cat') === cat; t.classList.toggle('active', active); t.setAttribute('aria-pressed', String(active)); });
-            rows.forEach(function(row){
-                var match = row.getAttribute('data-cat') === cat;
-                row.classList.toggle('hidden', !match);
-                if(match) shown++;
-            });
-            if(emptyEl) emptyEl.style.display = shown ? 'none' : '';
-            try{ sessionStorage.setItem('insightCat', cat); }catch(e){}
-        }
-        tabs.forEach(function(tab){
-            tab.addEventListener('click', function(){ applyCat(tab.getAttribute('data-cat')); });
-        });
-        var init = new URLSearchParams(location.search).get('cat');
-        if(valid.indexOf(init) < 0){
-            try{ init = sessionStorage.getItem('insightCat'); }catch(e){}
-        }
-        if(valid.indexOf(init) < 0) init = valid[0];
-        applyCat(init);
-    })();
     (function(){
         var box = document.getElementById('officeShots');
         if(!box) return;
@@ -578,5 +537,6 @@
 </footer>
 
 <script src="../js/site.js?v=16"></script>
+<script src="/js/home-lists.js?v=e9e64345c34e"></script>
 </body>
 </html>

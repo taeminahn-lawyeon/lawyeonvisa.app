@@ -25,11 +25,12 @@ const SITE_VERIFICATION_TAGS = [
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const replaceAll = (s, find, val) => s.split(find).join(val == null ? '' : val);
-// All languages and static policy pages share one stylesheet URL. Derive the
-// cache version from its contents so a footer/style edit cannot miss a version bump.
-const stylesheetUrl = (file) => '/' + file + '?v=' + crypto.createHash('sha256')
+// Version assets by content, including the two files used only on the home pages.
+const assetUrl = (file) => '/' + file + '?v=' + crypto.createHash('sha256')
   .update(read(file)).digest('hex').slice(0, 12);
-const SITE_CSS_URL = stylesheetUrl('css/site.css');
+const SITE_CSS_URL = assetUrl('css/site.css');
+const HOME_CSS = `<link rel="stylesheet" href="${assetUrl('css/home-lists.css')}">`;
+const HOME_SCRIPT = `<script src="${assetUrl('js/home-lists.js')}"></script>`;
 
 // ---- shared partials ----
 const HEAD = read('partials/head.html');
@@ -936,7 +937,7 @@ function build() {
       const date = ARTICLE_DATES[page.id];
       const ogImage = isArticle ? pageOgImage(bodyHtml) : SITE + '/images/og-image.png';
 
-      const scripts = (page.supabase ? SUPABASE_SCRIPTS + '\n' : '') + SCRIPTS;
+      const scripts = (page.supabase ? SUPABASE_SCRIPTS + '\n' : '') + SCRIPTS + (page.home ? '\n' + HOME_SCRIPT : '');
       let doc = HEAD + '\n' + HEADER + '\n' + bodyHtml + '\n' + FOOTER[lang] + '\n' + scripts + '\n</body>\n</html>\n';
       const subs = {
         '__SITE_CSS_URL__': SITE_CSS_URL,
@@ -954,7 +955,7 @@ function build() {
         '__BRAND_SUB__': S.brandSub,
         '__NAV_EXPERTISE__': S.navExpertise,
         '__EXPERTISE_CURRENT__': page.id.startsWith('expertise-') ? ' class="expertise-current"' : '',
-        '__PAGE_STYLES__': page.expertise ? `<link rel="stylesheet" href="${stylesheetUrl('css/expertise.css')}">` : '',
+        '__PAGE_STYLES__': page.expertise ? `<link rel="stylesheet" href="${assetUrl('css/expertise.css')}">` : (page.home ? HOME_CSS : ''),
         '__NAV_INSIGHTS__': S.navInsights,
         '__NAV_CASE_STUDIES__': S.navCaseStudies,
         '__NAV_CASES__': S.navCases,
@@ -1006,7 +1007,7 @@ function build() {
     const cssLink = /href="\/css\/site\.css(?:\?[^"]*)?"/g;
     if (!cssLink.test(doc)) throw new Error(`Missing shared stylesheet in ${file}`);
     const updated = doc.replace(cssLink, `href="${SITE_CSS_URL}"`)
-      .replace(/href="\/css\/legal\.css(?:\?[^"]*)?"/g, `href="${stylesheetUrl('css/legal.css')}"`)
+      .replace(/href="\/css\/legal\.css(?:\?[^"]*)?"/g, `href="${assetUrl('css/legal.css')}"`)
       .replace(/<header class="header">[\s\S]*?<\/header>(?:\s*<dialog id="site-navigation"[\s\S]*?<\/dialog>)?/, sharedPolicyHeader)
       .replace(/<link href="https:\/\/fonts\.googleapis\.com\/css2\?[^\"]+" rel="stylesheet">/, sharedFonts)
       .replace(/<script src="\/js\/site\.js(?:\?[^\"]*)?"><\/script>/, replaceAll(SCRIPTS, '__BASE__', '/'));
