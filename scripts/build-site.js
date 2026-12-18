@@ -279,20 +279,31 @@ const PAGES = [
       "ko",
       "en"
     ],
-    "modified": "2026-09-17",
     "title": {
-      "ko": "형사·사범심사 — 법무법인 로연",
-      "en": "Criminal Defense & Immigration Enforcement — Law Firm Lawyeon"
+      "ko": "사범심사·입국규제 — 법무법인 로연",
+      "en": "Immigration Enforcement — Law Firm Lawyeon"
     },
     "desc": {
-      "ko": "형사변호와 판결 후 사범심사, 입국규제 확인·해제, 체류·취업 위반 및 출국조치·보호 대응을 다룹니다.",
-      "en": "Criminal defense and post-judgment immigration review, entry-ban checks and lifting, immigration violations, removal measures and detention."
+      "ko": "로연은 형사처벌이나 출입국관리법 위반에 따른 사범심사와 출국명령, 강제퇴거 등 출입국관서의 처분에 대응합니다. 이미 출국하신 분들을 위해 입국규제 해제와 사증발급 거부에 관한 자문 및 대리 업무를 수행합니다.",
+      "en": "We represent clients in immigration reviews following a criminal conviction or an immigration violation, and in challenges to departure and deportation orders. We also advise and represent people outside Korea on lifting entry bans and responding to visa refusals."
     }
   },
   {
-    id: 'expertise-corporate', content: 'expertise-corporate', expertise: true,
-    title: { ko: '기업 자문 — 법무법인 로연', en: 'Corporate Advisory — Law Firm Lawyeon' },
-    desc: { ko: '외국인 채용 전 검토, 고용·체류 관리, 임직원·가족 이주와 국내 사업 진출에 관한 기업 자문을 제공합니다.', en: 'Corporate advice on foreign workforce planning, employment and immigration management, employee relocation and market entry in Korea.' },
+    "id": "expertise-corporate",
+    "content": "expertise-corporate",
+    "expertise": true,
+    "langs": [
+      "ko",
+      "en"
+    ],
+    "title": {
+      "ko": "기업이민 — 법무법인 로연",
+      "en": "Corporate Immigration — Law Firm Lawyeon"
+    },
+    "desc": {
+      "ko": "외국인 임직원을 채용하거나 해외 인력을 국내에 파견하는 기업에 자문하고, 출입국관서의 조사와 제재에 대응합니다.",
+      "en": "We advise employers on hiring foreign nationals and assigning overseas personnel to Korea. We represent companies in immigration investigations and proceedings involving sanctions."
+    }
   },
   {
     "id": "expertise-visa",
@@ -302,14 +313,13 @@ const PAGES = [
       "ko",
       "en"
     ],
-    "modified": "2026-09-17",
     "title": {
-      "ko": "비자·이민 — 법무법인 로연",
-      "en": "Visas & Immigration — Law Firm Lawyeon"
+      "ko": "이민법 자문 — 법무법인 로연",
+      "en": "Immigration Advisory — Law Firm Lawyeon"
     },
     "desc": {
-      "ko": "취업·구직·전문인력, 사업·창업·외국인투자, 가족 초청과 동반 입국을 위한 사증·체류자격을 검토합니다.",
-      "en": "Visas and immigration advice for employment, professional activities, business, start-ups, foreign investment and family entry."
+      "ko": "국내에서 장기간 거주하거나 사업을 시작하려는 분께 적합한 체류자격과 신청 시기에 관하여 자문합니다.",
+      "en": "We advise people planning to settle or start a business in Korea on which immigration status to apply for and when to apply."
     }
   },
   {
@@ -320,18 +330,18 @@ const PAGES = [
       "ko",
       "en"
     ],
-    "modified": "2026-09-17",
     "title": {
-      "ko": "거주·국적 — 법무법인 로연",
-      "en": "Residence & Nationality — Law Firm Lawyeon"
+      "ko": "국적·국제이주 — 법무법인 로연",
+      "en": "Nationality & International Relocation — Law Firm Lawyeon"
     },
     "desc": {
-      "ko": "거주·영주와 체류자격 유지, 한국 국적·재외동포, 외국인등록·체류기록 정리에 관한 법률 업무를 다룹니다.",
-      "en": "Residence and permanent residence, maintaining status, Korean nationality and overseas Koreans, foreign resident registration and immigration records."
+      "ko": "대한민국 국적의 취득과 상실, 복수국적 및 가족관계등록에 관한 업무를 수행합니다. 국내 이주를 앞둔 분께는 체류자격과 자산이전, 투자에 관하여 자문합니다.",
+      "en": "We handle the acquisition and loss of Korean nationality, multiple nationality and family registration. For clients moving to Korea, we advise on immigration status, asset transfers and investment."
     }
   },
   {
     "id": "expertise-admin",
+    "legacy": true,
     "content": "expertise-admin",
     "expertise": true,
     "langs": [
@@ -340,8 +350,8 @@ const PAGES = [
     ],
     "modified": "2026-09-17",
     "title": {
-      "ko": "행정 — 법무법인 로연",
-      "en": "Administrative Disputes & Claims — Law Firm Lawyeon"
+      "ko": "출입국 처분 불복과 반환 청구 — 법무법인 로연",
+      "en": "Immigration Appeals and Refund Claims — Law Firm Lawyeon"
     },
     "desc": {
       "ko": "출입국 처분에 대한 행정심판·행정소송과 국민연금·투자예치금 등 반환 청구를 대리합니다.",
@@ -1018,7 +1028,7 @@ function build() {
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' +
     // 빌드 대상은 아니지만 상시 공개되고 푸터에서 링크되는 문서들.
     STATIC_PAGES.map((p) => `  <url>\n    <loc>${SITE}/${p}</loc>\n    <lastmod>${BUILD_DAY}</lastmod>\n  </url>`).join('\n') + '\n' +
-    PAGES.map(p => {
+    PAGES.filter(p => !p.legacy).map(p => {
       const langs = p.langs || LANGS;
       const lastmod = pageLastmod(p);
       const locs = [];

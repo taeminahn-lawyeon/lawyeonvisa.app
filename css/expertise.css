@@ -80,3 +80,8 @@ a.related-row[href]:hover .link-title{color:var(--hover)}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 @media print{.header,.footer,.detail-sidebar,.practice-nav,.contact-strip{display:none}.expertise-hero{background:white;color:#211C15}.expertise-hero::before{display:none}.hero-caption{color:#6E665B}.detail-layout{display:block}.service-item{break-inside:avoid}}
+
+/* Retain direct links to descriptions removed from the current practice menu. */
+.previous-service:not(:target){display:none}
+.previous-service:target{padding:26px 0 28px;border-bottom:1px solid var(--rule)}
+.previous-service h3{font-size:21px;font-weight:500;line-height:1.5;margin-bottom:14px}
