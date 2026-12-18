@@ -90,6 +90,42 @@ const pageUrl = (page, lang) => `${SITE}/${LANG_DIR[lang]}${pagePath(page, lang)
 // 빌드 시스템 밖에 있으나 색인 대상인 정적 문서.
 const STATIC_PAGES = ['terms-of-service', 'privacy-policy', 'refund-policy'];
 
+// Keep old bookmarks working on GitHub Pages without publishing duplicate lists.
+// The existing homepage reserves #cases for the newsletters / firm news strip.
+const HOME_SECTIONS = {
+  expertise: 'expertise', insights: 'insights', cases: 'case-studies',
+  newsletters: 'cases', news: 'cases',
+};
+
+function writeListRedirects() {
+  for (const lang of LANGS) {
+    const home = HOME_URL[lang];
+    for (const [slug, anchor] of Object.entries(HOME_SECTIONS)) {
+      const target = home + '#' + anchor;
+      const label = lang === 'ko' ? '홈페이지로 이동' : 'Continue to the home page';
+      const redirect = slug === 'insights'
+        ? `const cat = new URLSearchParams(location.search).get('cat');
+location.replace('${home}' + (cat ? '?cat=' + encodeURIComponent(cat) : '') + '#insights');`
+        : `location.replace('${target}');`;
+      const html = `<!DOCTYPE html>
+<html lang="${lang}">
+<head>
+<meta charset="UTF-8">
+<link rel="canonical" href="${SITE}${home}">
+<meta http-equiv="refresh" content="0; url=${target}">
+<title>${STRINGS[lang].siteName}</title>
+</head>
+<body>
+<a href="${target}">${label}</a>
+<script>${redirect}</script>
+</body>
+</html>
+`;
+      fs.writeFileSync(path.join(ROOT, LANG_DIR[lang], slug + '.html'), html, 'utf8');
+    }
+  }
+}
+
 // ---- page registry (add pages here as they are migrated) ----
 const PAGES = [
   {
@@ -144,40 +180,6 @@ const PAGES = [
       "en": "Family life in Korea can support a challenge to a DUI departure order. Contrasting decisions show how settlement and humanitarian grounds are assessed, including for F-4 holders."
     },
     "modified": "2026-09-18"
-  },
-  {
-    "id": "newsletters",
-    "content": "newsletters",
-    "langs": [
-      "ko",
-      "en"
-    ],
-    "modified": "2026-09-18",
-    "title": {
-      "ko": "뉴스레터 — 판결·법령·정책의 시사점 — 법무법인 로연",
-      "en": "Newsletters — Judgments, Law & Policy — Law Firm Lawyeon"
-    },
-    "desc": {
-      "ko": "주요 판결과 법령·매뉴얼·정책 변화가 출입국·국적 사건의 판단과 대응에 미치는 영향을 분석합니다.",
-      "en": "Legal analysis of significant judgments and changes in immigration law, policy and guidance, with implications for individual matters."
-    }
-  },
-  {
-    "id": "news",
-    "content": "news",
-    "langs": [
-      "ko",
-      "en"
-    ],
-    "modified": "2026-09-18",
-    "title": {
-      "ko": "로연 소식 — 법무법인 로연",
-      "en": "Lawyeon News — Law Firm Lawyeon"
-    },
-    "desc": {
-      "ko": "법무법인 로연의 업무 협약과 대외 활동 소식을 전합니다.",
-      "en": "Partnerships, professional activities and news from Law Firm Lawyeon."
-    }
   },
   {
     "id": "f6-visa-extension-separation-before-divorce-judgment",
@@ -267,24 +269,6 @@ const PAGES = [
       "en": "After a KRW 4 million fine, an F-6 holder remained in Korea without a departure order. Lawyeon presented childcare needs and proof that a separate investigation had closed."
     },
     "modified": "2026-09-18"
-  },
-  {
-    "id": "expertise",
-    "content": "expertise",
-    "expertise": true,
-    "langs": [
-      "ko",
-      "en"
-    ],
-    "modified": "2026-09-17",
-    "title": {
-      "ko": "업무분야 — 법무법인 로연",
-      "en": "Expertise — Law Firm Lawyeon"
-    },
-    "desc": {
-      "ko": "형사·사범심사, 비자·이민, 거주·국적, 행정 분야의 주요 업무를 소개합니다. 법무법인 로연 출입국이민법센터.",
-      "en": "Explore Lawyeon’s immigration practice: criminal defense and enforcement, visas, residence and nationality, administrative disputes and claims."
-    }
   },
   {
     "id": "expertise-criminal",
@@ -396,17 +380,6 @@ const PAGES = [
     title: { en: 'Corporate Advisory Inquiry — Law Firm Lawyeon', ko: '기업 자문 문의 — 법무법인 로연' },
     desc:  { en: 'Corporate advisory for foreign-employee visas, immigration compliance and employment matters. Send an inquiry — no sign-up required.',
              ko: '외국인 임직원 비자·출입국 규정 준수·고용 사안에 대한 기업 자문. 회원가입 없이 문의를 남겨 주세요.' },
-  },
-  {
-    id: 'cases', content: 'cases',
-    title: { en: 'Recent Cases — Law Firm Lawyeon', ko: '최근 업무사례 — 법무법인 로연' },
-    desc: { en: 'Recent immigration and administrative matters handled by Law Firm Lawyeon.', ko: '법무법인 로연이 수행한 출입국·이민 및 행정 분야의 최근 업무사례입니다.' },
-  },
-  {
-    id: 'insights', content: 'insights',
-    title: { en: 'Insights — Law Firm Lawyeon', ko: '인사이트 — 법무법인 로연' },
-    desc:  { en: 'Practical notes on visa, immigration and business-immigration practice in Korea by Law Firm Lawyeon attorneys.',
-             ko: '비자·출입국·사업이민 실무에 관한 법무법인 로연 변호사의 인사이트.' },
   },
   {
     "id": "korea-business-immigration-visa-guide-d9-4-d9-5-2026",
@@ -834,9 +807,8 @@ function articleJsonLd(page, lang, canonical, bodyHtml, ogImage) {
 // BreadcrumbList structured data: Home > Insights > Article.
 function breadcrumbJsonLd(page, lang, canonical) {
   const home = SITE + HOME_URL[lang];
-  const insightsDir = lang === 'vi' ? '' : LANG_DIR[lang];
   const section = page.section || 'insights';
-  const insights = SITE + '/' + insightsDir + section;
+  const sectionUrl = home + '#' + HOME_SECTIONS[section];
   const insightsName = section === 'newsletters' ? (lang === 'ko' ? '뉴스레터' : 'Newsletters')
     : section === 'cases' ? (lang === 'ko' ? '최근 업무사례' : 'Recent Cases')
     : section === 'news' ? (lang === 'ko' ? '로연 소식' : 'Lawyeon News')
@@ -846,7 +818,7 @@ function breadcrumbJsonLd(page, lang, canonical) {
     '@type': 'BreadcrumbList',
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Home', item: home },
-      { '@type': 'ListItem', position: 2, name: insightsName, item: insights },
+      { '@type': 'ListItem', position: 2, name: insightsName, item: sectionUrl },
       { '@type': 'ListItem', position: 3, name: stripBrand(page.title[lang]), item: canonical },
     ],
   };
@@ -981,14 +953,12 @@ function build() {
         '__BRAND_NAME__': S.brandName,
         '__BRAND_SUB__': S.brandSub,
         '__NAV_EXPERTISE__': S.navExpertise,
-        '__EXPERTISE_CURRENT__': page.id === 'expertise' ? ' class="expertise-current" aria-current="page"' : (page.id.startsWith('expertise-') ? ' class="expertise-current"' : ''),
+        '__EXPERTISE_CURRENT__': page.id.startsWith('expertise-') ? ' class="expertise-current"' : '',
         '__PAGE_STYLES__': page.expertise ? `<link rel="stylesheet" href="${stylesheetUrl('css/expertise.css')}">` : '',
         '__NAV_INSIGHTS__': S.navInsights,
-        '__INSIGHTS_CURRENT__': page.id === 'insights' ? ' aria-current="page"' : '',
         '__NAV_CASE_STUDIES__': S.navCaseStudies,
-        '__CASE_CURRENT__': page.id === 'cases' ? ' aria-current="page"' : '',
         '__NAV_CASES__': S.navCases,
-        '__NEWS_CURRENT__': ['newsletters', 'news'].includes(page.id) || ['newsletters', 'news'].includes(page.section) ? ' class="news-current"' : '',
+        '__NEWS_CURRENT__': ['newsletters', 'news'].includes(page.section) ? ' class="news-current"' : '',
         '__NAV_CONSULT__': S.navConsult,
         '__NAV_LABEL__': S.navLabel,
         '__LANG_LABEL__': lang === 'ko' ? '언어 선택' : 'Language selection',
@@ -1018,6 +988,7 @@ function build() {
       if (!hasEn) doc = doc.replace(/<link rel="alternate" hreflang="en"[^>]*>\n?/g, '');
       if (!hasKo) doc = doc.replace(/<link rel="alternate" hreflang="ko"[^>]*>\n?/g, '');
 
+      if (/href="[^"]*__[A-Z][A-Z_]*__/.test(doc)) throw new Error('Unresolved link in ' + out);
       const dest = path.join(ROOT, out);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, doc, 'utf8');
@@ -1025,6 +996,7 @@ function build() {
       count++;
     }
   }
+  writeListRedirects();
   // Policy content is authored separately; keep its shared navigation and assets current.
   const sharedPolicyHeader = read('ko/index.html').match(/<header class="header">[\s\S]*?<\/header>\s*<dialog id="site-navigation"[\s\S]*?<\/dialog>/)[0];
   const sharedFonts = HEAD.match(/<link href="https:\/\/fonts\.googleapis\.com\/css2\?[^\"]+" rel="stylesheet">/)[0];
