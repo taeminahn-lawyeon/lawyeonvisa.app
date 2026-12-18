@@ -63,8 +63,7 @@
     }
   }
 
-  function renderedOutlineLine(line, rich) {
-    const visible = rich ? plainText(richPrefix + line) : line;
+  function renderedOutlineLine(line, visible) {
     const item = parseOutlineLine(visible);
     if (!item || line === visible) return item;
 
@@ -90,7 +89,14 @@
     return {...item, content: opening + line.slice(offset), markerMarks};
   }
 
-  function appendOutline(target, outlines, index, appendText, rich) {
+  function appendBlankLines(target, count) {
+    const space = document.createElement('div');
+    space.setAttribute('aria-hidden', 'true');
+    space.style.blockSize = count + 'lh';
+    target.append(space);
+  }
+
+  function appendOutline(target, outlines, gaps, index, appendText, rich) {
     const stack = [];
     while (index < outlines.length && outlines[index]) {
       const item = outlines[index++];
@@ -124,6 +130,13 @@
       inline(li, item.content, appendText, false, rich);
       frame.list.append(li);
       frame.lastItem = li;
+      if (gaps.has(index)) {
+        const start = index;
+        while (index < outlines.length && !outlines[index]) index++;
+        // The blank rows belong between these items. Keep them out of the
+        // list's numbering and leave its nesting stack intact.
+        appendBlankLines(li, index - start);
+      }
     }
     return index;
   }
@@ -133,7 +146,9 @@
     const rich=source.startsWith(richPrefix);
     if(rich)source=source.slice(richPrefix.length);
     const lines = source.replace(/\r\n?/g, '\n').split('\n');
-    const outlines = lines.map(line => renderedOutlineLine(line, rich));
+    const visibleLines = rich ? lines.map(line => plainText(richPrefix + line)) : lines;
+    const outlines = lines.map((line, i) => renderedOutlineLine(line, visibleLines[i]));
+    const gaps = outlineGapStarts(visibleLines, outlines);
     let index = 0;
     while (index < lines.length) {
       const line = lines[index], fence = line.match(fenceLine);
@@ -148,7 +163,11 @@
         }
         code.textContent = rich ? plainText(richPrefix+value.join('\n')) : value.join('\n'); block.append(code); target.append(block);
       } else if (outlines[index]) {
-        index = appendOutline(target, outlines, index, appendText, rich);
+        index = appendOutline(target, outlines, gaps, index, appendText, rich);
+      } else if (!visibleLines[index].trim()) {
+        const start = index++;
+        while (index < lines.length && !visibleLines[index].trim()) index++;
+        appendBlankLines(target, index - start);
       } else if (quoteLine.test(line)) {
         const block = document.createElement('blockquote'), value = [];
         while (index < lines.length && quoteLine.test(lines[index])) {
@@ -358,9 +377,40 @@
     ['quote', '인용', '❝'], ['bullet', '글머리 기호 목록', '• 목록'], ['number', '번호 목록', '1. 목록']
   ];
 
+  // Blank lines can separate complete lists or add space within the same outline.
+  // Numbering after a gap tells us whether the author continued or restarted it.
+  function outlineGapStarts(lines, items) {
+    const gaps = new Set(), ancestors = [];
+    let index = 0;
+    while (index < lines.length) {
+      if (!lines[index].trim()) {
+        const first = index;
+        while (index < lines.length && !lines[index].trim()) index++;
+        const previous = items[first - 1], next = items[index];
+        const peer = next && ancestors[next.depth];
+        if (previous && next && (next.depth > previous.depth ||
+            (peer?.ordered === next.ordered && (!next.ordered || next.number === peer.number + 1)))) {
+          gaps.add(first);
+        } else {
+          ancestors.length = 0;
+        }
+      } else {
+        const item = items[index++];
+        if (item) {
+          ancestors.length = item.depth + 1;
+          ancestors[item.depth] = item;
+        } else {
+          ancestors.length = 0;
+        }
+      }
+    }
+    return gaps;
+  }
+
   function outlineRows(value) {
     let offset = 0, fenceWidth = 0;
-    return value.split('\n').map(line => {
+    const lines = value.split('\n');
+    const rows = lines.map(line => {
       const fence = line.match(fenceLine);
       const inCode = Boolean(fenceWidth || fence);
       if (fenceWidth) {
@@ -370,6 +420,11 @@
       offset += line.length + 1;
       return row;
     });
+    const gaps = outlineGapStarts(lines, rows.map(row => row.item));
+    for (const first of gaps) {
+      for (let i = first; i < rows.length && !rows[i].line.trim(); i++) rows[i].spacer = true;
+    }
+    return rows;
   }
 
   function showLengthLimit(field) {
@@ -431,7 +486,7 @@
       const {item, line, offset} = row;
       const active = i >= first && i <= last;
       if (row.inCode || (!item && (move || !active))) {
-        if (row.inCode || !line.trim()) { numbers.length = changed.length = oldNumbers.length = oldStarts.length = 0; }
+        if (row.inCode || (!line.trim() && !row.spacer)) { numbers.length = changed.length = oldNumbers.length = oldStarts.length = 0; }
         continue;
       }
       const oldDepth = item?.depth ?? 0;
@@ -485,7 +540,7 @@
         let next = item.number + 1;
         for (const sibling of rows.slice(index + 1)) {
           if (!sibling.item) {
-            if (sibling.inCode || !sibling.line.trim()) break;
+            if (sibling.inCode || (!sibling.line.trim() && !sibling.spacer)) break;
             continue;
           }
           if (sibling.item.depth > item.depth) continue;
@@ -496,6 +551,44 @@
       }
       replaceOutlinePrefixes(field, edits, start, end);
     }
+    return true;
+  }
+
+  function insertOutlineGap(field) {
+    const caret = field.selectionStart;
+    if (caret == null || caret !== field.selectionEnd) return false;
+    const value = field.plainText ?? field.value;
+    const rows = outlineRows(value);
+    const index = rows.findLastIndex(row => row.offset <= caret);
+    const row = rows[index];
+    if (!row?.item) return false;
+
+    // At either side of a parent/child boundary, insert the spacer before the
+    // child. Editing at the child caret itself could split its number or text.
+    let parent;
+    if (caret === row.offset + row.line.length && rows[index + 1]?.item?.depth > row.item.depth) {
+      parent = row;
+    } else if (caret <= row.offset + row.item.prefix.length && rows[index - 1]?.item?.depth < row.item.depth) {
+      parent = rows[index - 1];
+    } else {
+      return false;
+    }
+    if (field.maxLength >= 0 && field.value.length >= field.maxLength) {
+      showLengthLimit(field);
+      return true;
+    }
+    // At the beginning of the child, the browser inserts a single soft break
+    // even when the parent and child are separate editable DIVs. Inserting a
+    // paragraph at the end of the parent would also split its block or marks.
+    const from = parent.offset + parent.line.length + 1;
+    field.setSelectionRange(from, from);
+    if (field instanceof MessageEditor) {
+      document.execCommand('insertLineBreak');
+    } else {
+      field.setRangeText('\n', from, from);
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+    }
+    field.setSelectionRange(from, from);
     return true;
   }
 
@@ -564,6 +657,10 @@
     if (field.readOnly || e.isComposing || e.keyCode===229 || e.defaultPrevented || e.altKey ||
         window.MessengerSocial?.isSelecting(field)) return;
     if (!e.ctrlKey && !e.metaKey) {
+      if (e.shiftKey && (e.key === 'Tab' || e.key === 'Enter') && insertOutlineGap(field)) {
+        e.preventDefault();
+        return;
+      }
       if (e.key === 'Tab' && editOutline(field, e.shiftKey ? 'outdent' : 'indent')) e.preventDefault();
       if (e.key === 'Enter' && e.shiftKey && continueOutline(field)) e.preventDefault();
       return;
