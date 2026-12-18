@@ -25,3 +25,11 @@
 - 배포 전 `npm run validate`, `npm run validate:biz-i18n`, 새 페이지의 내부 링크·언어 전환·앵커를 확인한다.
 
 소개 페이지는 정적 콘텐츠이며 접수 데이터베이스나 신청서 동작을 변경하지 않는다.
+
+## 2026-12-18 상세 설명 검토 기록
+
+- 사범심사에서 교통사고 사건의 불송치 결정서를 제출한 경위와 심사 결과는 [센터가 공개한 업무사례](/ko/f6-immigration-review-no-departure-order-case-2026)를 따른다. 당시 심사기준과 해당 사건의 결과를 다른 사건에 일반화하지 않는다.
+- 사증 거부와 입국금지결정의 구별은 [대법원 2017두38874](https://www.law.go.kr/precInfoP.do?precSeq=208725), 파견 근로자에 대한 사용사업주의 고용 여부는 [대법원 2018도3690](https://www.law.go.kr/LSW/precInfoP.do?precSeq=211623)의 사실관계와 판시 범위에 한정했다.
+- [출입국관리법](https://www.law.go.kr/법령/출입국관리법) 제60조·제65조의 절차를 구분했다. [국적법](https://www.law.go.kr/법령/국적법) 제9조·제10조의 국적회복과 외국국적 포기 의무, 제14조부터 제15조까지의 국적이탈과 상실 시점을 구분했다.
+- 귀국 시 부동산 신고는 [부동산 거래신고 등에 관한 법률 제8조](https://www.law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1033340101), 투자 유형별 체류자격은 [법무부 공익사업 투자이민 안내](https://www.immigration.go.kr/immigration/1523/subview.do)를 참고했다.
+- 출장·파견과 원격근무는 [단기취업 안내](https://www.mofa.go.kr/my-en/brd/m_26576/view.do?page=2&seq=5)와 [디지털노마드 안내](https://overseas.mofa.go.kr/us-newyork-ko/brd/m_4217/view.do?seq=1072083)를 참고했다. 공관별 제출서류나 변동되는 연도별 소득 기준은 싣지 않았다.
