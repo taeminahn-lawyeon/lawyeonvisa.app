@@ -6,7 +6,7 @@
 
 | 분야 | 세부 업무 |
 | --- | --- |
-| 사범심사·입국규제 | 출입국 조사·사범심사 / 출국명령·강제퇴거·보호 / 체류허가 불허·취소 / 입국규제 해제·사증발급 거부 / 행정심판·행정소송 |
+| 사범심사·입국규제 | 출입국 조사·사범심사 / 출국명령·강제퇴거·보호 / 입국규제 해제·사증발급 거부 / 행정심판·행정소송 |
 | 국적·국제이주 | 국적 취득·회복·상실 / 복수국적·국적선택·이탈 / 국적판정·가족관계등록 / 재외동포의 귀국·자산이전 / 외국인투자·투자이민 |
 | 기업이민 | 출입국관리법 위반 조사·제재 / 해외 임직원의 출장·파견 / 외국인 채용·취업활동 |
 | 이민법 자문 | 국내 장기체류·영주 / 사업·창업과 체류자격 / 해외소득·원격근무자의 국내 체류 |
@@ -33,3 +33,9 @@
 - [출입국관리법](https://www.law.go.kr/법령/출입국관리법) 제60조·제65조의 절차를 구분했다. [국적법](https://www.law.go.kr/법령/국적법) 제9조·제10조의 국적회복과 외국국적 포기 의무, 제14조부터 제15조까지의 국적이탈과 상실 시점을 구분했다.
 - 귀국 시 부동산 신고는 [부동산 거래신고 등에 관한 법률 제8조](https://www.law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1033340101), 투자 유형별 체류자격은 [법무부 공익사업 투자이민 안내](https://www.immigration.go.kr/immigration/1523/subview.do)를 참고했다.
 - 출장·파견과 원격근무는 [단기취업 안내](https://www.mofa.go.kr/my-en/brd/m_26576/view.do?page=2&seq=5)와 [디지털노마드 안내](https://overseas.mofa.go.kr/us-newyork-ko/brd/m_4217/view.do?seq=1072083)를 참고했다. 공관별 제출서류나 변동되는 연도별 소득 기준은 싣지 않았다.
+
+## 2026-12-18 업무 소개 최종 반영
+
+국·영문 네 분야와 15개 세부 업무에는 체류자격의 명칭을 쓰고 코드는 생략한다. 분야 페이지의 관련 글 링크 문구에도 같은 기준을 적용했다. 글 원문과 발행 제목, 주소는 유지한다. 종전 `expertise-criminal#stay`는 주요 업무 제목으로 연결한다. 사례와 판례 해설은 개별 글에서 다룬다.
+
+[콘텐츠 품질](https://developers.google.com/search/docs/fundamentals/creating-helpful-content), [SEO 기본 가이드](https://developers.google.com/search/docs/fundamentals/seo-starter-guide), [생성형 AI 검색](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) 및 [AI 기능](https://developers.google.com/search/docs/appearance/ai-features)의 본문·링크 설명 지침을 참고했다. 코드 생략은 센터의 편집 방침이다. [커뮤니티 질문](https://support.google.com/webmasters/thread/479165369/how-should-i-structure-service-pages-on-a-small-business-website-to-improve-local-visibility?hl=en)은 답변을 확인하지 못해 반영하지 않았다.

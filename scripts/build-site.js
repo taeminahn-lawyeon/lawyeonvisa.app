@@ -284,8 +284,8 @@ const PAGES = [
       "en": "Immigration Enforcement — Law Firm Lawyeon"
     },
     "desc": {
-      "ko": "출입국 조사에 동석하고 사범심사와 출국명령·강제퇴거, 체류허가 불허·취소에 대응합니다. 입국규제 조회와 특별해제 요청, 사증발급 거부에 대한 불복을 대리합니다.",
-      "en": "Lawyeon represents clients in immigration investigations and challenges to departure and deportation orders, refusals of stay and visa denials. We check entry bans and seek their removal."
+      "ko": "출입국 조사와 사범심사, 출국명령·강제퇴거명령에 대한 불복 절차를 대리합니다. 출국하신 분의 위임을 받아 입국규제를 조회하고 해제 요청과 사증발급 신청을 진행합니다.",
+      "en": "We represent clients in immigration investigations and reviews, challenges to departure and deportation orders, applications to lift entry bans and visa applications."
     }
   },
   {
@@ -301,8 +301,8 @@ const PAGES = [
       "en": "Corporate Immigration — Law Firm Lawyeon"
     },
     "desc": {
-      "ko": "외국인 고용과 관련해 출입국관서의 조사를 받는 기업을 대리합니다. 해외 설비업체의 기술자 파견, 외국인 전문인력 채용과 근무처 변경에 필요한 사증 및 허가에 관하여 자문합니다.",
-      "en": "We advise employers on immigration investigations and sanctions, visits by technical staff, assignments to Korea, E-7 hiring and changes of workplace."
+      "ko": "외국인 채용과 해외 임직원의 출장·파견에 필요한 사증 및 체류허가 신청을 대리합니다. 외국인 고용에 따른 출입국관리법 위반 조사와 제재에 대응합니다.",
+      "en": "We advise companies on hiring foreign employees and assigning staff to Korea. We handle visa applications, immigration investigations and challenges to sanctions."
     }
   },
   {
@@ -318,8 +318,8 @@ const PAGES = [
       "en": "Immigration Advisory — Law Firm Lawyeon"
     },
     "desc": {
-      "ko": "국내에서 장기체류·영주를 준비하거나 사업을 인수·창업하는 분, 해외 사업이나 원격근무를 계속하려는 분께 적합한 체류자격과 신청 시기, 허용되는 활동 범위에 관하여 서면으로 자문합니다.",
-      "en": "Written advice on long-term and permanent residence, buying or starting a business in Korea, remote work for overseas clients and immigration options after leaving a job."
+      "ko": "국내 장기체류와 영주, 사업체 인수 및 창업, 해외소득과 원격근무에 관하여 서면으로 자문합니다. 신청 가능한 체류자격별 장단점과 향후 체류에 미치는 영향을 검토합니다.",
+      "en": "We provide written advice on long-term and permanent residence, starting or acquiring a business, overseas income and remote work in Korea."
     }
   },
   {
@@ -335,8 +335,8 @@ const PAGES = [
       "en": "Nationality & International Relocation — Law Firm Lawyeon"
     },
     "desc": {
-      "ko": "외국 국적을 취득한 경위와 시점부터 조사해 본인과 자녀의 한국 국적을 확인합니다. 국적회복·이탈·판정과 가족관계등록, 귀국에 따른 부동산·금융자산 정리와 국내 투자에 관해 자문합니다.",
-      "en": "We establish Korean nationality across generations, advise on naturalization, reinstatement, renunciation and family registration, and assist with property, financial assets and investment when moving to Korea."
+      "ko": "대한민국 국적의 취득과 상실, 국적선택과 이탈, 국적판정 및 가족관계등록 업무를 맡고 있습니다. 귀국과 국내 이주에 따른 자산이전과 외국인투자에 관하여 자문합니다.",
+      "en": "We advise on Korean nationality, naturalization, reinstatement, renunciation and family registration, as well as asset transfers and investment when moving to Korea."
     }
   },
   {
