@@ -88,6 +88,75 @@ function formattingBrowserFixture(room, root) {
     edit.closest('form').requestSubmit();
     await until(()=>roots[1].revision===1 && !posted()?.querySelector('.message-inline-editor') &&
       posted()?.querySelector('.message-body u'),'Edit did not persist formatting');
+
+    function pressTab(field, text, backwards=false) {
+      const offset=field.plainText.indexOf(text);
+      check(offset>=0,'Cannot find outline text '+text);
+      field.focus();
+      field.setSelectionRange(offset+text.length,offset+text.length);
+      const event=new KeyboardEvent('keydown',{key:'Tab',shiftKey:backwards,bubbles:true,cancelable:true});
+      field.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    draft.value=[
+      '1. Section','2. Detail','3. Example','','- Topic','- Child','- Leaf','',
+      '2. Next section','An explanatory paragraph','1) Manually typed','2) Next sibling',
+      '```','1. Literal in a fence','```'
+    ].join('\n');
+    draft.focus();
+    select(draft,'1. Section'); shortcut(draft,'b');
+    select(draft,'Detail'); shortcut(draft,'i');
+    check(pressTab(draft,'Detail') && pressTab(draft,'Example') && pressTab(draft,'Example'),
+      'Tab did not indent the numbered items');
+    check(pressTab(draft,'Example',true) && /^ +2\) Example$/m.test(draft.plainText),
+      'Shift+Tab did not restore the next sibling number');
+    pressTab(draft,'Example');
+    check(!pressTab(draft,'Example') && !pressTab(draft,'Section',true),
+      'Tab trapped focus at an outline boundary');
+    check(pressTab(draft,'Child') && pressTab(draft,'Leaf') && pressTab(draft,'Leaf'),
+      'Tab did not indent the bullet items');
+    check(!pressTab(draft,'An explanatory paragraph') && !pressTab(draft,'Literal in a fence'),
+      'Tab was consumed outside an outline');
+    check(/^ +1\) Detail$/m.test(draft.plainText) && /^ +\(1\) Example$/m.test(draft.plainText) &&
+      /^ +○ Child$/m.test(draft.plainText) && /^ +· Leaf$/m.test(draft.plainText),
+      'The editor lost the selected numbering or bullet depth');
+    channel.requestSubmit();
+    const outlinePost=()=>roots[2] && byId('messages').querySelector('[data-message-id="'+roots[2].id+'"]');
+    await until(()=>outlinePost()?.querySelector('.message-body pre code'),'Posted outline failed to render');
+    const outline=outlinePost().querySelector('.message-body');
+    function verifyLevels(names,listTag) {
+      const items=names.map(name=>findRun(outline,name).parentElement.closest('li'));
+      check(items.every(item=>item?.parentElement.tagName===listTag),'Missing '+listTag+' outline items');
+      const lists=items.map(item=>item.parentElement);
+      check(items[0].contains(lists[1]) && items[1].contains(lists[2]),'Posted lists lost their nesting');
+      check(new Set(lists.map(list=>getComputedStyle(list).listStyleType)).size===3,
+        'Posted list levels no longer have distinct markers');
+    }
+    verifyLevels(['Section','Detail','Example'],'OL');
+    verifyLevels(['Topic','Child','Leaf'],'UL');
+    const manual=findRun(outline,'Manually typed').parentElement.closest('li');
+    check(manual && manual.nextElementSibling?.textContent==='Next sibling' &&
+      getComputedStyle(manual.parentElement).listStyleType===
+      getComputedStyle(findRun(outline,'Detail').parentElement.closest('ol')).listStyleType,
+      'Manually typed parentheses after prose changed to decimal points');
+    check(outline.querySelector('pre code').textContent==='1. Literal in a fence' &&
+      styleOf(outline,'Detail').fontStyle==='italic' && Number(styleOf(outline,'Section').fontWeight)>=600,
+      'Posting the outline changed code or rich formatting');
+    outlinePost().querySelector('.message-more').click();
+    const editOutline=[...document.querySelectorAll('.message-menu button')].find(button=>button.textContent===editAction.textContent);
+    check(editOutline,'Cannot reopen posted outline'); editOutline.click();
+    const reopened=outlinePost().querySelector('.message-edit-input[contenteditable=true]');
+    check(reopened && pressTab(reopened,'Example',true) && /^ +2\) Example$/m.test(reopened.plainText),
+      'Reopening the post lost its editable outline hierarchy');
+    const afterDetail=reopened.plainText.indexOf('Detail')+'Detail'.length;
+    reopened.setSelectionRange(afterDetail,afterDetail);
+    const nextItem=new KeyboardEvent('keydown',{key:'Enter',shiftKey:true,bubbles:true,cancelable:true});
+    reopened.dispatchEvent(nextItem); type('Another detail');
+    check(nextItem.defaultPrevented && /^ +1\) Detail\n +2\) Another detail\n +3\) Example$/m.test(reopened.plainText),
+      'Shift+Enter did not continue the current level and renumber its next sibling');
+    reopened.closest('form').requestSubmit();
+    await until(()=>roots[2].revision===1 && outlinePost()?.querySelector('.message-body')?.textContent.includes('Another detail'),
+      'The edited outline failed to save');
   }
   return {roster,response,exercise};
 }

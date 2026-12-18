@@ -480,6 +480,30 @@ message-editor:is(:empty, :has(> br:only-child))::before { content: attr(placeho
 .composer.is-file-drop .upload-status { color: var(--link); font-weight: 600; }
 
 .message-body :is(ul, ol) { margin: .15rem 0; padding-inline-start: 1.6rem; }
+@counter-style outline-right-paren {
+  system: extends decimal;
+  suffix: ") ";
+}
+@counter-style outline-parenthesized {
+  system: extends decimal;
+  prefix: "(";
+  suffix: ") ";
+}
+.message-body .message-outline {
+  --outline-skipped: 0;
+  --outline-extra: 0ch;
+  margin: 0;
+  margin-inline-start: calc(var(--outline-skipped) * 1.6rem);
+  padding-inline-start: calc(1.6rem + var(--outline-extra));
+}
+ol.message-outline[data-depth="0"] { list-style-type: decimal; }
+ol.message-outline[data-depth="1"] { list-style-type: outline-right-paren; }
+ol.message-outline[data-depth="2"] { list-style-type: outline-parenthesized; }
+ul.message-outline[data-depth="0"] { list-style-type: "● "; }
+ul.message-outline[data-depth="1"] { list-style-type: "○ "; }
+ul.message-outline[data-depth="2"] { list-style-type: "· "; }
+.message-outline > [data-marker-marks*="b"]::marker { font-weight: bold; }
+.message-outline > [data-marker-marks*="i"]::marker { font-style: italic; }
 .message-body li { padding-inline-start: .12rem; }
 .message-body blockquote { margin: .15rem 0; border-inline-start: 3px solid var(--control-strong); padding-inline-start: .7rem; color: var(--secondary-ink); }
 .message-body code { border: 1px solid var(--line); border-radius: .25rem; background: var(--surface-subtle); padding: .04em .24em; font: .9em/1.5 ui-monospace, Consolas, monospace; }
