@@ -34,3 +34,6 @@
 .list-pager button:focus-visible { outline: 2px solid var(--hover); }
 .pager-count { min-width: 3.2em; text-align: center; word-spacing: .2em; }
 .pager-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Use one equal column per practice. Narrow screens retain the scrolling tab bar. */
+.home-expertise .practice-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
