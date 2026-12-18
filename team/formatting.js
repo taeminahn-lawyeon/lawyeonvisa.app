@@ -2,7 +2,6 @@
   'use strict';
 
   const tags = { '**': 'strong', '*': 'strong', '__': 'strong', '_': 'em', '~~': 's', '~': 's' };
-  const listLine = /^ {0,3}([-+*]|\d{1,9}[.)])[ \t]+(.*)$/u;
   const quoteLine = /^ {0,3}>[ \t]?(.*)$/u;
   const fenceLine = /^ {0,3}(`{3,})(?:[\w.+#-]+)?[ \t]*$/u;
 
@@ -64,14 +63,80 @@
     }
   }
 
+  function renderedOutlineLine(line, rich) {
+    const visible = rich ? plainText(richPrefix + line) : line;
+    const item = parseOutlineLine(visible);
+    if (!item || line === visible) return item;
+
+    // A bold heading may include its number. Remove the visible prefix while
+    // retaining any styles that continue across the marker into the item text.
+    const tag = /<(\/?)([bius])>/y, active = new Set();
+    let offset = 0, consumed = 0, markerMarks = '';
+    const markerStart = visible.search(/\S/u);
+    while (consumed < visible.length - item.content.length) {
+      tag.lastIndex = offset;
+      const match = tag.exec(line);
+      if (match) {
+        if (match[1]) active.delete(match[2]);
+        else active.add(match[2]);
+        offset = tag.lastIndex;
+      } else {
+        if (consumed === markerStart) markerMarks = [...active].join('');
+        offset++;
+        consumed++;
+      }
+    }
+    const opening = [...active].map(mark => '<' + mark + '>').join('');
+    return {...item, content: opening + line.slice(offset), markerMarks};
+  }
+
+  function appendOutline(target, outlines, index, appendText, rich) {
+    const stack = [];
+    while (index < outlines.length && outlines[index]) {
+      const item = outlines[index++];
+      while (stack.length && stack.at(-1).depth > item.depth) stack.pop();
+      let frame = stack.at(-1);
+      if (frame?.depth === item.depth && frame.ordered !== item.ordered) {
+        stack.pop();
+        frame = stack.at(-1);
+      }
+      if (!frame || frame.depth < item.depth) {
+        const list = document.createElement(item.ordered ? 'ol' : 'ul');
+        list.className = 'message-outline';
+        list.dataset.depth = String(item.depth);
+        const skipped = item.depth - (frame ? frame.depth + 1 : 0);
+        if (skipped) list.style.setProperty('--outline-skipped', String(skipped));
+        if (item.ordered && item.number !== 1) list.start = item.number;
+        (frame ? frame.lastItem : target).append(list);
+        frame = {depth: item.depth, ordered: item.ordered, list, lastItem: null, digits: 1};
+        stack.push(frame);
+      }
+      const li = document.createElement('li');
+      if (item.ordered) {
+        li.value = item.number;
+        const digits = String(item.number).length;
+        if (digits > frame.digits) {
+          frame.digits = digits;
+          frame.list.style.setProperty('--outline-extra', (digits - 1) + 'ch');
+        }
+      }
+      if (item.markerMarks) li.dataset.markerMarks = item.markerMarks;
+      inline(li, item.content, appendText, false, rich);
+      frame.list.append(li);
+      frame.lastItem = li;
+    }
+    return index;
+  }
+
   function render(target, source, appendText) {
     if (!source) return;
     const rich=source.startsWith(richPrefix);
     if(rich)source=source.slice(richPrefix.length);
     const lines = source.replace(/\r\n?/g, '\n').split('\n');
+    const outlines = lines.map(line => renderedOutlineLine(line, rich));
     let index = 0;
     while (index < lines.length) {
-      const line = lines[index], fence = line.match(fenceLine), list = line.match(listLine);
+      const line = lines[index], fence = line.match(fenceLine);
       if (fence) {
         const code = document.createElement('code'), block = document.createElement('pre');
         const value = [];
@@ -82,22 +147,8 @@
           value.push(lines[index++]);
         }
         code.textContent = rich ? plainText(richPrefix+value.join('\n')) : value.join('\n'); block.append(code); target.append(block);
-      } else if (list) {
-        const ordered = /^\d/u.test(list[1]), block = document.createElement(ordered ? 'ol' : 'ul');
-        let expected = ordered ? parseInt(list[1], 10) : 0;
-        if (ordered && expected !== 1) block.start = expected;
-        while (index < lines.length) {
-          const item = lines[index].match(listLine);
-          if (!item || /^\d/u.test(item[1]) !== ordered) break;
-          const li = document.createElement('li');
-          if (ordered) {
-            const value = parseInt(item[1], 10);
-            if (value !== expected) li.value = value;
-            expected = value + 1;
-          }
-          inline(li, item[2], appendText,false,rich); block.append(li); index++;
-        }
-        target.append(block);
+      } else if (outlines[index]) {
+        index = appendOutline(target, outlines, index, appendText, rich);
       } else if (quoteLine.test(line)) {
         const block = document.createElement('blockquote'), value = [];
         while (index < lines.length && quoteLine.test(lines[index])) {
@@ -106,7 +157,7 @@
         inline(block, value.join('\n'), appendText,false,rich); target.append(block);
       } else {
         const part = document.createElement('div'), value = [lines[index++]];
-        while (index < lines.length && !fenceLine.test(lines[index]) && !listLine.test(lines[index]) && !quoteLine.test(lines[index])) {
+        while (index < lines.length && !fenceLine.test(lines[index]) && !outlines[index] && !quoteLine.test(lines[index])) {
           value.push(lines[index++]);
         }
         inline(part, value.join('\n'), appendText,false,rich);
@@ -116,6 +167,24 @@
     }
   }
 
+
+  const bullets = ['●', '○', '·'];
+
+  function parseOutlineLine(line) {
+    const match = /^([ \t]*)(\((\d{1,9})\)|(\d{1,9})([.)])|[-+*•●○◦·])(?:[ \t]+|$)/u.exec(line);
+    if (!match) return null;
+    const [, indent, marker, enclosed, digits, suffix] = match;
+    const implied = enclosed || marker === '·' ? 2 : suffix === ')' || marker === '○' || marker === '◦' ? 1 : 0;
+    const spaces = indent.replace(/\t/gu, '  ').length;
+    const depth = Math.min(2, Math.max(implied, Math.floor(spaces / 2)));
+    return {depth, ordered: Boolean(enclosed || digits), number: enclosed || digits ? Number(enclosed || digits) : null,
+      prefix: match[0], content: line.slice(match[0].length)};
+  }
+
+  function outlinePrefix(depth, ordered, number) {
+    const marker = !ordered ? bullets[depth] : depth === 0 ? number + '.' : depth === 1 ? number + ')' : '(' + number + ')';
+    return '  '.repeat(depth) + marker + ' ';
+  }
 
   const commands = {bold:'bold', italic:'italic', underline:'underline', strike:'strikeThrough'};
   const richTags = {'<b>':'strong','<i>':'em','<u>':'u','<s>':'s'};
@@ -274,7 +343,6 @@
       }
       editor.addEventListener('input',syncValue);
       editor.addEventListener('compositionend',syncValue);
-      editor.addEventListener('keydown',event=>shortcut(editor,event));
       return editor;
   }
   if(window.customElements && 'attachInternals' in HTMLElement.prototype) {
@@ -289,7 +357,122 @@
     ['quote', '인용', '❝'], ['bullet', '글머리 기호 목록', '• 목록'], ['number', '번호 목록', '1. 목록']
   ];
 
+  function outlineRows(value) {
+    let offset = 0, fenceWidth = 0;
+    return value.split('\n').map(line => {
+      const fence = line.match(fenceLine);
+      const inCode = Boolean(fenceWidth || fence);
+      if (fenceWidth) {
+        if (/^`+$/u.test(line.trim()) && line.trim().length >= fenceWidth) fenceWidth = 0;
+      } else if (fence) fenceWidth = fence[1].length;
+      const row = {offset, line, item: inCode ? null : parseOutlineLine(line), inCode};
+      offset += line.length + 1;
+      return row;
+    });
+  }
+
+  function replaceOutlinePrefixes(field, edits, start, end) {
+    let length = field.value.length;
+    for (const {from, cut, insert} of edits) length += insert.length - cut;
+    if (field.maxLength >= 0 && length > field.maxLength) return;
+    function mapped(position) {
+      let delta = 0;
+      for (const {from, cut, insert} of edits) {
+        if (position < from) break;
+        delta += insert.length - Math.min(cut, position - from);
+      }
+      return position + delta;
+    }
+    // Edit only the prefixes. Replacing a whole line also replaces its inline styles.
+    for (const {from, cut, insert} of edits.slice().reverse()) {
+      field.setRangeText(insert, from, from + cut);
+    }
+    field.focus({preventScroll:true});
+    field.setSelectionRange(mapped(start), mapped(end));
+    field.dispatchEvent(new Event('input', {bubbles:true}));
+  }
+
+  function editOutline(field, action) {
+    const value = field.plainText ?? field.value;
+    const start = field.selectionStart ?? value.length, end = field.selectionEnd ?? start;
+    const rows = outlineRows(value);
+    const first = rows.findLastIndex(row => row.offset <= start);
+    const last = rows.findLastIndex(row => row.offset <= Math.max(start, end - 1));
+    const selected = rows.slice(first, last + 1);
+    const move = action === 'indent' || action === 'outdent';
+    if (move && !selected.some(({item}) => item && (action === 'indent' ? item.depth < 2 : item.depth > 0))) return false;
+    const ordered = action === 'number';
+    const remove = !move && selected.every(row => row.item?.ordered === ordered);
+    const edits = [], numbers = [], changed = [];
+    for (const [i, row] of rows.entries()) {
+      const {item, line, offset} = row;
+      const active = i >= first && i <= last;
+      if (row.inCode || (!item && (move || !active))) {
+        if (row.inCode || !line.trim()) { numbers.length = 0; changed.length = 0; }
+        continue;
+      }
+      const oldDepth = item?.depth ?? 0;
+      let depth = oldDepth, numbered = item?.ordered ?? ordered;
+      let number = item?.number, prefix = item?.prefix ?? '';
+      if (active && move) depth = Math.max(0, Math.min(2, oldDepth + (action === 'indent' ? 1 : -1)));
+      if (active && !move) numbered = ordered;
+      if (active && remove) {
+        edits.push({from:offset, cut:prefix.length, insert:''});
+        changed[oldDepth] = true;
+        continue;
+      }
+      const transformed = depth !== oldDepth || (active && !move && (!item || numbered !== item.ordered));
+      if (transformed) {
+        changed[oldDepth] = changed[depth] = true;
+        number = (numbers[depth] ?? 0) + 1;
+      } else if (numbered && changed[depth]) {
+        number = (numbers[depth] ?? 0) + 1;
+      }
+      if (transformed || (numbered && item && number !== item.number)) {
+        const insert = outlinePrefix(depth, numbered, number);
+        edits.push({from:offset, cut:prefix.length, insert});
+      }
+      numbers.length = changed.length = depth + 1;
+      numbers[depth] = numbered ? number : undefined;
+      // If an item moves inward, subsequent siblings at its former level must close the gap.
+      if (depth !== oldDepth) changed[oldDepth] = true;
+    }
+    if (edits.length) replaceOutlinePrefixes(field, edits, start, end);
+    return true;
+  }
+
+  function continueOutline(field) {
+    const value = field.plainText ?? field.value, start = field.selectionStart, end = field.selectionEnd;
+    if (start == null || start !== end) return false;
+    const rows = outlineRows(value);
+    const index = rows.findLastIndex(row => row.offset <= start);
+    const row = rows[index], item = row?.item;
+    if (!item || start < row.offset + item.prefix.length) return false;
+    if (!item.content.trim()) {
+      replaceOutlinePrefixes(field, [{from:row.offset, cut:item.prefix.length, insert:''}], start, end);
+    } else {
+      const insert = '\n' + outlinePrefix(item.depth, item.ordered, item.number + 1);
+      const edits = [{from:start, cut:0, insert}];
+      if (item.ordered) {
+        let next = item.number + 1;
+        for (const sibling of rows.slice(index + 1)) {
+          if (!sibling.item) {
+            if (sibling.inCode || !sibling.line.trim()) break;
+            continue;
+          }
+          if (sibling.item.depth > item.depth) continue;
+          if (sibling.item.depth < item.depth || sibling.item.number !== next) break;
+          edits.push({from:sibling.offset, cut:sibling.item.prefix.length, insert:outlinePrefix(item.depth, true, next + 1)});
+          next++;
+        }
+      }
+      replaceOutlinePrefixes(field, edits, start, end);
+    }
+    return true;
+  }
+
   function decorateSelection(field, kind) {
+    if (kind === 'bullet' || kind === 'number') { editOutline(field, kind); return; }
     if(field instanceof MessageEditor && commands[kind]) {
       field.focus({preventScroll:true});
       document.execCommand(commands[kind]);
@@ -321,13 +504,13 @@
       const boundary = value.indexOf('\n', last);
       to = boundary === -1 ? value.length : boundary;
       const lines = value.slice(from, to).split('\n');
-      const prefix = kind === 'quote' ? /^> /u : kind === 'bullet' ? /^[-+*] /u : /^\d+[.)] /u;
+      const prefix = /^> /u;
       const remove = lines.every(line => prefix.test(line));
       let offset = from;
       selectFrom = start; selectTo = end;
       replacement = lines.map((line, i) => {
         const existing = line.match(prefix)?.[0] || '';
-        const insert = remove || existing ? '' : kind === 'quote' ? '> ' : kind === 'bullet' ? '- ' : (i + 1) + '. ';
+        const insert = remove || existing ? '' : '> ';
         const cut = remove ? existing.length : 0;
         for (const [pos, first] of [[start, true], [end, false]]) {
           if (pos >= offset) {
@@ -351,7 +534,14 @@
   }
 
   function shortcut(field,e) {
-    if (field.readOnly || e.isComposing || e.keyCode===229 || e.defaultPrevented || e.shiftKey || e.altKey || !(e.ctrlKey || e.metaKey))return;
+    if (field.readOnly || e.isComposing || e.keyCode===229 || e.defaultPrevented || e.altKey ||
+        window.MessengerSocial?.isSelecting(field)) return;
+    if (!e.ctrlKey && !e.metaKey) {
+      if (e.key === 'Tab' && editOutline(field, e.shiftKey ? 'outdent' : 'indent')) e.preventDefault();
+      if (e.key === 'Enter' && e.shiftKey && continueOutline(field)) e.preventDefault();
+      return;
+    }
+    if (e.shiftKey) return;
     const kind={b:'bold',i:'italic',u:'underline'}[e.key.toLowerCase()] ||
       {KeyB:'bold',KeyI:'italic',KeyU:'underline'}[e.code];
     if(kind){e.preventDefault();decorateSelection(field,kind);}
@@ -409,7 +599,7 @@
     bar.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); bar.hidden = true; toggle.setAttribute('aria-expanded', 'false'); toggle.focus(); }
     });
-    if(!(field instanceof MessageEditor))field.addEventListener('keydown',event=>{
+    field.addEventListener('keydown',event=>{
       if(!composing)shortcut(field,event);
     });
   }
@@ -417,6 +607,10 @@
   function inlineEditor(textarea) {
     const field=createEditor(textarea);
     if(field instanceof MessageEditor)bindClipboard(field);
+    let composing = false;
+    field.addEventListener('compositionstart', () => { composing = true; });
+    field.addEventListener('compositionend', () => { composing = false; });
+    field.addEventListener('keydown', event => { if (!composing) shortcut(field, event); });
     return field;
   }
   window.MessengerFormatting = Object.freeze({ render, bind, plainText, inlineEditor });
