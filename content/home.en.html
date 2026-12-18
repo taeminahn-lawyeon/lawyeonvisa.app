@@ -246,7 +246,19 @@
 <!-- ================= CASE STUDIES ================= -->
 <section id="case-studies" class="case-studies home-list" aria-labelledby="case-heading">
     <div class="wrap">
-        <div class="list-head"><h2 class="sec-title" id="case-heading">Recent Case</h2></div>
+        <div class="list-head"><h2 class="sec-title" id="case-heading">Recent Case</h2>
+            <div class="cat-toggle" id="case-categories" hidden role="group" aria-label="Case categories">
+                <button class="ct active" data-cat="all" aria-pressed="true">All</button>
+                <span class="ct-div">|</span>
+                <button class="ct" data-cat="criminal" aria-pressed="false">Criminal &amp; Immigration Review</button>
+                <span class="ct-div">|</span>
+                <button class="ct" data-cat="visa" aria-pressed="false">Visa &amp; Immigration</button>
+                <span class="ct-div">|</span>
+                <button class="ct" data-cat="residence" aria-pressed="false">Residence &amp; Nationality</button>
+                <span class="ct-div">|</span>
+                <button class="ct" data-cat="admin" aria-pressed="false">Administrative Affairs</button>
+            </div>
+        </div>
         <div class="doc-list" id="case-list">
             <a class="doc-row" data-cat="criminal" href="foreigner-drug-use-allegation-non-prosecution-korea">
                 <div class="doc-main"><div class="doc-title">Non-prosecution of a drug-use allegation in a foreign national’s drug delivery case</div><div class="doc-tags"><span>#DrugCase</span><span>#DrugUseAllegation</span><span>#NonProsecution</span></div></div>
@@ -262,6 +274,7 @@
         </a>
 
         </div>
+        <div class="doc-empty" id="case-empty" style="display:none">No cases in this category.</div>
     </div>
 </section>
 
@@ -326,33 +339,6 @@
 </section>
 
 <script>
-    (function(){
-        var tabs = document.querySelectorAll('#insightCats .ct');
-        var rows = document.querySelectorAll('#insightList .doc-row');
-        var emptyEl = document.getElementById('insightEmpty');
-        if(!tabs.length) return;
-        var valid = Array.prototype.map.call(tabs, function(t){ return t.getAttribute('data-cat'); });
-        function applyCat(cat){
-            var shown = 0;
-            tabs.forEach(function(t){ var active = t.getAttribute('data-cat') === cat; t.classList.toggle('active', active); t.setAttribute('aria-pressed', String(active)); });
-            rows.forEach(function(row){
-                var match = row.getAttribute('data-cat') === cat;
-                row.classList.toggle('hidden', !match);
-                if(match) shown++;
-            });
-            if(emptyEl) emptyEl.style.display = shown ? 'none' : '';
-            try{ sessionStorage.setItem('insightCat', cat); }catch(e){}
-        }
-        tabs.forEach(function(tab){
-            tab.addEventListener('click', function(){ applyCat(tab.getAttribute('data-cat')); });
-        });
-        var init = new URLSearchParams(location.search).get('cat');
-        if(valid.indexOf(init) < 0){
-            try{ init = sessionStorage.getItem('insightCat'); }catch(e){}
-        }
-        if(valid.indexOf(init) < 0) init = valid[0];
-        applyCat(init);
-    })();
     (function(){
         var box = document.getElementById('officeShots');
         if(!box) return;
