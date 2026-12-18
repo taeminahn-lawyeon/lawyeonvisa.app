@@ -77,6 +77,9 @@ const STRINGS = {
 
 // Directory prefix each language's built pages live under (en at root).
 const LANG_DIR = { en: '', ko: 'ko/', vi: 'vi/' };
+// Root-absolute nav home per language, so shared header links resolve correctly
+// from any depth (vi pages reuse the English top-level pages).
+const NAV_HOME = { en: '', ko: '/ko/', vi: '/' };
 // 각 언어의 홈 URL. 홈은 /main 이 아니라 도메인 루트다 — Google 은 사이트 이름을
 // 루트에서만 읽고, /main 과 / 가 함께 있으면 홈페이지가 둘로 갈린다.
 const HOME_URL = { en: '/', ko: '/ko/', vi: '/' };
@@ -944,6 +947,7 @@ function build() {
         '__ALT_EN__': altEn,
         '__ALT_KO__': altKo,
         '__HREFLANG_VI__': hreflangVi,
+        '__NAV_HOME__': NAV_HOME[lang],
         '__HOME__': HOME_URL[lang],
         '__DOMAIN__': DOMAIN,
         '__BRAND_NAME__': S.brandName,
@@ -984,6 +988,7 @@ function build() {
       if (!hasEn) doc = doc.replace(/<link rel="alternate" hreflang="en"[^>]*>\n?/g, '');
       if (!hasKo) doc = doc.replace(/<link rel="alternate" hreflang="ko"[^>]*>\n?/g, '');
 
+      if (/href="[^"]*__[A-Z][A-Z_]*__/.test(doc)) throw new Error('Unresolved link in ' + out);
       const dest = path.join(ROOT, out);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, doc, 'utf8');
