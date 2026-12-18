@@ -312,7 +312,8 @@
     setRangeText(text,from,to,mode) {
       this.focus();
       this.setSelectionRange(from,to);
-      document.execCommand('insertText',false,text);
+      if (text) document.execCommand('insertText',false,text);
+      else if (from !== to) document.execCommand('delete');
       if(mode==='end')this.setSelectionRange(from+text.length,from+text.length);
     }
     formResetCallback(){this.value='';}
@@ -371,10 +372,18 @@
     });
   }
 
+  function showLengthLimit(field) {
+    const notice = field.form?.querySelector('[role=alert]');
+    if (notice) notice.textContent = '메시지는 ' + field.maxLength.toLocaleString('ko-KR') + '자까지 입력할 수 있습니다.';
+  }
+
   function replaceOutlinePrefixes(field, edits, start, end) {
-    let length = field.value.length;
-    for (const {from, cut, insert} of edits) length += insert.length - cut;
-    if (field.maxLength >= 0 && length > field.maxLength) return;
+    const previous = field.value, rich = field instanceof MessageEditor;
+    const delta = edits.reduce((sum, edit) => sum + edit.insert.length - edit.cut, 0);
+    if (field.maxLength >= 0 && (field.plainText ?? previous).length + delta > field.maxLength) {
+      showLengthLimit(field);
+      return;
+    }
     function mapped(position) {
       let delta = 0;
       for (const {from, cut, insert} of edits) {
@@ -384,8 +393,22 @@
       return position + delta;
     }
     // Edit only the prefixes. Replacing a whole line also replaces its inline styles.
-    for (const {from, cut, insert} of edits.slice().reverse()) {
-      field.setRangeText(insert, from, from + cut);
+    // Synchronize a multi-line change once so that drafts cannot save a partial renumbering.
+    const deferInput = event => event.stopImmediatePropagation();
+    if (rich) field.addEventListener('input', deferInput, true);
+    try {
+      for (const {from, cut, insert} of edits.slice().reverse()) {
+        field.setRangeText(insert, from, from + cut);
+      }
+    } finally {
+      if (rich) field.removeEventListener('input', deferInput, true);
+    }
+    if (rich && encodeBody(field).length > field.maxLength) {
+      field.savedValue = null;
+      field.value = previous;
+      field.setSelectionRange(start, end);
+      showLengthLimit(field);
+      return;
     }
     field.focus({preventScroll:true});
     field.setSelectionRange(mapped(start), mapped(end));
@@ -403,15 +426,19 @@
     if (move && !selected.some(({item}) => item && (action === 'indent' ? item.depth < 2 : item.depth > 0))) return false;
     const ordered = action === 'number';
     const remove = !move && selected.every(row => row.item?.ordered === ordered);
-    const edits = [], numbers = [], changed = [];
+    const edits = [], numbers = [], changed = [], oldNumbers = [], oldStarts = [];
     for (const [i, row] of rows.entries()) {
       const {item, line, offset} = row;
       const active = i >= first && i <= last;
       if (row.inCode || (!item && (move || !active))) {
-        if (row.inCode || !line.trim()) { numbers.length = 0; changed.length = 0; }
+        if (row.inCode || !line.trim()) { numbers.length = changed.length = oldNumbers.length = oldStarts.length = 0; }
         continue;
       }
       const oldDepth = item?.depth ?? 0;
+      const previousNumber = oldNumbers[oldDepth];
+      oldNumbers.length = oldStarts.length = oldDepth + 1;
+      if (previousNumber == null) oldStarts[oldDepth] = item?.number ?? 1;
+      oldNumbers[oldDepth] = item?.number;
       let depth = oldDepth, numbered = item?.ordered ?? ordered;
       let number = item?.number, prefix = item?.prefix ?? '';
       if (active && move) depth = Math.max(0, Math.min(2, oldDepth + (action === 'indent' ? 1 : -1)));
@@ -426,7 +453,8 @@
         changed[oldDepth] = changed[depth] = true;
         number = (numbers[depth] ?? 0) + 1;
       } else if (numbered && changed[depth]) {
-        number = (numbers[depth] ?? 0) + 1;
+        if (previousNumber != null && number !== previousNumber + 1) changed[depth] = false;
+        else number = (numbers[depth] ?? oldStarts[depth] - 1) + 1;
       }
       if (transformed || (numbered && item && number !== item.number)) {
         const insert = outlinePrefix(depth, numbered, number);
@@ -523,8 +551,7 @@
       }).join('\n');
     }
     if (field.maxLength >= 0 && value.length + replacement.length - (to - from) > field.maxLength) {
-      const notice = field.form?.querySelector('[role=alert]');
-      if (notice) notice.textContent = '메시지는 ' + field.maxLength.toLocaleString('ko-KR') + '자까지 입력할 수 있습니다.';
+      showLengthLimit(field);
       return;
     }
     field.setRangeText(replacement, from, to);
