@@ -176,7 +176,7 @@
       <label>이어지는 글 (내부링크)</label>
       <div id="rels"></div>
       <button class="btn sm" onclick="addRel()">+ 링크 추가</button>
-      <div class="muted" style="margin-top:6px">slug는 확장자 없는 글 주소입니다(예: <code>foreigner-dui-deportation-korea-2026</code>). 목록으로 보내는 링크는 <code>insights?cat=criminal</code> 형태로 씁니다.</div>
+      <div class="muted" style="margin-top:6px">slug는 확장자 없는 글 주소입니다(예: <code>foreigner-dui-deportation-korea-2026</code>). 목록으로 보내는 링크는 <code>__HOME__?cat=criminal#insights</code> 형태로 씁니다.</div>
     </div>
 
     <!-- 7. 점검 & 출력 -->
@@ -326,7 +326,7 @@ function renderRels(){
   state.rels.forEach(function(r){
     var d=document.createElement('div'); d.className='rel-item';
     d.innerHTML='<div class="blk-head"><span class="blk-tag">링크</span><span class="grow"></span><button class="btn sm danger" onclick="delRel('+r.id+')">삭제</button></div>'+
-      '<div class="row"><div style="flex:2"><input type="text" value="'+attr(r.href)+'" placeholder="slug 또는 insights?cat=criminal" oninput="setRel('+r.id+',\'href\',this.value)"></div>'+
+      '<div class="row"><div style="flex:2"><input type="text" value="'+attr(r.href)+'" placeholder="slug 또는 __HOME__?cat=criminal#insights" oninput="setRel('+r.id+',\'href\',this.value)"></div>'+
       '<div style="flex:0;min-width:90px"><input type="text" value="'+attr(r.tag)+'" placeholder="태그" oninput="setRel('+r.id+',\'tag\',this.value)"></div></div>'+
       '<input type="text" value="'+attr(r.title)+'" placeholder="표시 제목" style="margin-top:6px" oninput="setRel('+r.id+',\'title\',this.value)">';
     host.appendChild(d);
@@ -427,7 +427,7 @@ function buildMeta(){
   m+='\n— Claude Code 등록 절차 —\n';
   m+='1) 위 항목을 정하고 본문의 __…__ 자리를 채운 뒤 content/<slug>.'+lg+'.html 저장\n';
   m+='2) scripts/build-site.js PAGES에 등록(langs 포함), ARTICLE_DATES에 발행일 추가\n';
-  m+='3) content/insights.'+lg+'.html · home.'+lg+'.html 목록에 행 추가(data-cat='+$('cat').value+', 최신순)\n';
+  m+='3) content/home.'+lg+'.html 인사이트 목록에 행 추가(data-cat='+$('cat').value+', 최신순)\n';
   m+='4) node scripts/build-site.js → 커밋 → main 배포';
   return m;
 }

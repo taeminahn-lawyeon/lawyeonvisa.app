@@ -74,10 +74,10 @@
 ## 4) 자동 처리(손대지 말 것)
 빌드가 기사 페이지에 자동 삽입: **BlogPosting·FAQPage·BreadcrumbList JSON-LD, og:type=article, 기사별 og:image(본문 첫 blog 이미지), 트위터 카드, article 작성일 메타, 제목 브랜드 접미사 제거, sitemap lastmod, 언어 토글/hreflang.**
 
-## 5) 인사이트·홈 목록에 노출
-`content/insights.ko.html`, `content/insights.en.html`, `content/home.ko.html`, `content/home.en.html` 4개 파일의 `#insightList` 안에 행을 추가한다.
+## 5) 홈의 인사이트 목록에 노출
+`content/home.ko.html`, `content/home.en.html` 두 파일의 `#insightList` 안에 행을 추가한다.
 - **카테고리(`data-cat`)**: `visa`(비자·이민) / `criminal`(형사) / `residence`(거주·국적) / `admin`(행정).
-- **기본 표시 카테고리는 `visa`** → visa는 `class="doc-row"`, 그 외는 `class="doc-row hidden"`.
+- **기본 표시 카테고리는 `criminal`** → criminal은 `class="doc-row"`, 그 외는 `class="doc-row hidden"`.
 - **날짜는 연·월만**(`YYYY.MM`). 일(DD)까지 쓰지 말 것.
 - **최신 글이 위로**: 같은 카테고리 안에서 최신이면 그 카테고리 블록 맨 위에.
 - 국문·영문 양쪽 목록에 같은 글을 등록하고, 각 언어의 제목과 해당 언어 페이지로 연결한다. 업무사례는 양쪽 홈의 업무사례 목록에 등록한다.
@@ -123,7 +123,7 @@ node scripts/build-site.js      # "Done. N page(s) generated." 확인
 - [ ] 출처 링크·출처 연도 강조·공개자료 표현을 발행본문에서 제외하고 내부 검증기록에 보관
 - [ ] `PAGES` + `ARTICLE_DATES` 등록, `langs`에 `ko`·`en` 모두 포함, 양쪽 본문·제목·메타설명 준비
 - [ ] 국문·영문의 법적 의미·조건·예외·사례 사실·수치 대조, 승인 원고에 없는 주장 추가 없음
-- [ ] 양쪽 인사이트·홈 또는 업무사례 목록에 제목과 해당 언어 링크 반영
+- [ ] 양쪽 홈의 인사이트 또는 업무사례 목록에 제목과 해당 언어 링크 반영
 - [ ] 실제 국문·영문 URL, 양방향 언어 전환, canonical·hreflang·사이트맵 확인
 - [ ] 사진은 축소+워터마크 후 `images/blog/`, 본문은 `__BASE__` 경로
 - [ ] `node scripts/build-site.js` 성공 → `main` 푸시

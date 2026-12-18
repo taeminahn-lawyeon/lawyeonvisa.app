@@ -170,7 +170,7 @@
       <label>이어지는 글 (관련 인사이트 내부링크)</label>
       <div id="rels"></div>
       <button class="btn sm" onclick="addRel()">+ 링크 추가</button>
-      <div class="muted" style="margin-top:6px">slug는 확장자 없는 글 주소입니다(예: <code>foreigner-dui-deportation-korea-2026</code>). 사례 목록(메인 페이지 하단)으로 보내는 링크는 <code>__HOME__#case-list</code> 형태로 씁니다.</div>
+      <div class="muted" style="margin-top:6px">slug는 확장자 없는 글 주소입니다(예: <code>foreigner-dui-deportation-korea-2026</code>). 사례 목록(메인 페이지 하단)으로 보내는 링크는 <code>__HOME__#case-studies</code> 형태로 씁니다.</div>
     </div>
 
     <!-- 6. 자가 점검 -->
@@ -312,7 +312,7 @@ function renderRels(){
   state.rels.forEach(function(r){
     var d=document.createElement('div'); d.className='rel-item';
     d.innerHTML='<div class="blk-head"><span class="blk-tag">링크</span><span class="grow"></span><button class="btn sm danger" onclick="delRel('+r.id+')">삭제</button></div>'+
-      '<div class="row"><div style="flex:2"><input type="text" value="'+attr(r.href)+'" placeholder="slug 또는 __HOME__#case-list" oninput="setRel('+r.id+',\'href\',this.value)"></div>'+
+      '<div class="row"><div style="flex:2"><input type="text" value="'+attr(r.href)+'" placeholder="slug 또는 __HOME__#case-studies" oninput="setRel('+r.id+',\'href\',this.value)"></div>'+
       '<div style="flex:0;min-width:90px"><input type="text" value="'+attr(r.tag)+'" placeholder="태그" oninput="setRel('+r.id+',\'tag\',this.value)"></div></div>'+
       '<input type="text" value="'+attr(r.title)+'" placeholder="표시 제목" style="margin-top:6px" oninput="setRel('+r.id+',\'title\',this.value)">';
     host.appendChild(d);

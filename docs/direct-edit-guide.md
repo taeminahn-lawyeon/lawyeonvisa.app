@@ -12,8 +12,7 @@ GitHub 웹사이트에서 직접 하는 방법입니다. 파일을 고쳐 main�
 | 화면 | 한국어 파일 | 영어 파일 |
 |---|---|---|
 | 인사이트 글 본문 | `content/<글주소>.ko.html` | `content/<글주소>.en.html` |
-| 인사이트 목록 페이지 | `content/insights.ko.html` | `content/insights.en.html` |
-| 홈(첫 화면·목록·소개) | `content/home.ko.html` | `content/home.en.html` |
+| 홈(업무분야·인사이트·최근 업무사례·뉴스레터 및 소식) | `content/home.ko.html` | `content/home.en.html` |
 | 소식 — 조선대 MOU | `content/chosun-university-student-legal-mou-2026.ko.html` | 같은 이름 `.en.html` |
 | 소식 — 극동대 MOU | `content/far-east-university-student-job-fair-mou-2026.ko.html` | 같은 이름 `.en.html` |
 | 상담/예약/기업자문 등 | `content/consultation.ko.html`, `content/booking.ko.html`, `content/corporate-advisory.ko.html` … | 같은 이름 `.en.html` |
