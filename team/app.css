@@ -499,8 +499,8 @@ message-editor:is(:empty, :has(> br:only-child))::before { content: attr(placeho
 ol.message-outline[data-depth="0"] { list-style-type: decimal; }
 ol.message-outline[data-depth="1"] { list-style-type: outline-right-paren; }
 ol.message-outline[data-depth="2"] { list-style-type: outline-parenthesized; }
-ul.message-outline[data-depth="0"] { list-style-type: "● "; }
-ul.message-outline[data-depth="1"] { list-style-type: "○ "; }
+ul.message-outline[data-depth="0"] { list-style-type: disc; }
+ul.message-outline[data-depth="1"] { list-style-type: circle; }
 ul.message-outline[data-depth="2"] { list-style-type: "· "; }
 .message-outline > [data-marker-marks*="b"]::marker { font-weight: bold; }
 .message-outline > [data-marker-marks*="i"]::marker { font-style: italic; }
