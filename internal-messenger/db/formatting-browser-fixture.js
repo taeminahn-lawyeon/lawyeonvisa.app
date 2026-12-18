@@ -111,7 +111,7 @@ function formattingBrowserFixture(room, root) {
     check(pressTab(draft,'Example',true) && /^ +2\) Example$/m.test(draft.plainText),
       'Shift+Tab did not restore the next sibling number');
     pressTab(draft,'Example');
-    check(!pressTab(draft,'Example') && !pressTab(draft,'Section',true),
+    check(!pressTab(draft,'Example') && !pressTab(draft,'Next section',true),
       'Tab trapped focus at an outline boundary');
     check(pressTab(draft,'Child') && pressTab(draft,'Leaf') && pressTab(draft,'Leaf'),
       'Tab did not indent the bullet items');
@@ -120,6 +120,22 @@ function formattingBrowserFixture(room, root) {
     check(/^ +1\) Detail$/m.test(draft.plainText) && /^ +\(1\) Example$/m.test(draft.plainText) &&
       /^ +○ Child$/m.test(draft.plainText) && /^ +· Leaf$/m.test(draft.plainText),
       'The editor lost the selected numbering or bullet depth');
+    const beforeGap=draft.value, plain=draft.plainText, parentEnd=plain.indexOf('\n');
+    const expectedGap=plain.slice(0,parentEnd)+'\n'+plain.slice(parentEnd);
+    // The start of an editable child includes the positions before and after its literal prefix.
+    for (const [key,offset] of [['Tab',parentEnd+1],['Tab',plain.indexOf('Detail')],['Enter',parentEnd],['Tab',parentEnd]]) {
+      draft.value=beforeGap;
+      draft.setSelectionRange(offset,offset);
+      const gap=new KeyboardEvent('keydown',{key,shiftKey:true,bubbles:true,cancelable:true});
+      draft.dispatchEvent(gap);
+      check(gap.defaultPrevented && draft.plainText===expectedGap && draft.selectionStart===parentEnd+1 &&
+        draft.selectionEnd===parentEnd+1,'Spacing the parent and child changed the outline or misplaced the caret: '+key+' at '+offset);
+      if (offset!==parentEnd) {
+        type('gap text');
+        check(draft.plainText===expectedGap.slice(0,parentEnd+1)+'gap text'+expectedGap.slice(parentEnd+1),
+          'Typing on the new blank line changed an adjacent list item');
+      }
+    }
     channel.requestSubmit();
     const outlinePost=()=>roots[2] && byId('messages').querySelector('[data-message-id="'+roots[2].id+'"]');
     await until(()=>outlinePost()?.querySelector('.message-body pre code'),'Posted outline failed to render');
@@ -134,6 +150,13 @@ function formattingBrowserFixture(room, root) {
     }
     verifyLevels(['Section','Detail','Example'],'OL');
     verifyLevels(['Topic','Child','Leaf'],'UL');
+    function textTop(name) {
+      const range=document.createRange();
+      range.selectNodeContents(findRun(outline,name));
+      return range.getBoundingClientRect().top;
+    }
+    const lineHeight=parseFloat(getComputedStyle(outline.querySelector('li')).lineHeight);
+    check(textTop('Detail')-textTop('Section')>=1.75*lineHeight,'Posted nested list lost its visible blank line');
     const manual=findRun(outline,'Manually typed').parentElement.closest('li');
     check(manual && manual.nextElementSibling?.textContent==='Next sibling' &&
       getComputedStyle(manual.parentElement).listStyleType===
@@ -146,7 +169,7 @@ function formattingBrowserFixture(room, root) {
     const editOutline=[...document.querySelectorAll('.message-menu button')].find(button=>button.textContent===editAction.textContent);
     check(editOutline,'Cannot reopen posted outline'); editOutline.click();
     const reopened=outlinePost().querySelector('.message-edit-input[contenteditable=true]');
-    check(reopened && pressTab(reopened,'Example',true) && /^ +2\) Example$/m.test(reopened.plainText),
+    check(reopened && reopened.plainText===expectedGap && pressTab(reopened,'Example',true) && /^ +2\) Example$/m.test(reopened.plainText),
       'Reopening the post lost its editable outline hierarchy');
     const afterDetail=reopened.plainText.indexOf('Detail')+'Detail'.length;
     reopened.setSelectionRange(afterDetail,afterDetail);
