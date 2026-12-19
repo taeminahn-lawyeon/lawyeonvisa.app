@@ -47,7 +47,7 @@
     list.after(pager);
 
     let category, page;
-    function render(cat, requestedPage) {
+    function render(cat, requestedPage, fromTab = false) {
       category = cat;
       const matches = rows.filter(row => cat === 'all' || row.dataset.cat === cat);
       const total = Math.ceil(matches.length / pageSize);
@@ -70,7 +70,14 @@
       // Back/forward should use this history entry. A link from the article
       // to the list creates a new entry, so also retain the selection per tab.
       const selection = { category, page };
-      try { history.replaceState({ ...history.state, [key]: selection }, ''); } catch (_) {}
+      try {
+        const url = new URL(location.href);
+        if (isInsight && (fromTab || url.searchParams.get('cat') === 'admin')) {
+          url.searchParams.set('cat', cat);
+          if (fromTab) url.hash = section.id;
+        }
+        history.replaceState({ ...history.state, [key]: selection }, '', url);
+      } catch (_) {}
       try {
         sessionStorage.setItem(key, JSON.stringify(selection));
         if (isInsight) sessionStorage.setItem('insightCat', category);
@@ -85,8 +92,11 @@
         if (isInsight) oldCategory = sessionStorage.getItem('insightCat');
       } catch (_) {}
       const query = isInsight && new URLSearchParams(location.search).get('cat');
+      // The old Administrative Affairs link led to the pension refund article.
+      // The separate Recent Cases list still has its own admin category.
+      const normalize = value => isInsight && value === 'admin' ? 'residence' : value;
       const cat = filters.hidden ? 'all' :
-        [entry?.category, query, last?.category, oldCategory].find(c => categories.includes(c)) || categories[0];
+        [query, entry?.category, last?.category, oldCategory].map(normalize).find(c => categories.includes(c)) || categories[0];
       const returning = document.referrer.startsWith(location.origin + '/') || location.hash === '#' + section.id;
       const saved = entry || (returning && last);
       render(cat, saved?.category === cat && Number.isInteger(saved.page) ? saved.page : 1);
@@ -97,7 +107,7 @@
     }
 
     tabs.forEach(tab => tab.addEventListener('click', () => {
-      if (category !== tab.dataset.cat) render(tab.dataset.cat, 1);
+      if (category !== tab.dataset.cat) render(tab.dataset.cat, 1, true);
     }));
     restore();
     window.addEventListener('popstate', event => {

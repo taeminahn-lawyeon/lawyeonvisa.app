@@ -139,3 +139,15 @@
     .publication-feature .publication-meta { margin: 0; padding: 0; }
     .publication-feature .publication-arrow { display: none; }
 }
+
+/* Keep all four English practice names together at narrow tablet widths. */
+@media (min-width: 761px) and (max-width: 880px) {
+    html[lang="en"] #insightCats {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+        gap: 4px 12px;
+    }
+    html[lang="en"] #insightCats .ct-div { display: none; }
+    html[lang="en"] #insightCats .ct { min-height: 44px; white-space: normal; }
+}
