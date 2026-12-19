@@ -37,6 +37,21 @@
   }
 
   ready(function () {
+    // Only the visible bar contracts. The header's space in the page stays fixed.
+    var header = document.querySelector('.header');
+    if (header) {
+      var compact;
+      function updateHeader() {
+        var next = window.scrollY > 12;
+        if (compact === next) return;
+        compact = next;
+        header.classList.toggle('is-scrolled', next);
+      }
+      window.addEventListener('scroll', updateHeader, { passive: true });
+      window.addEventListener('pageshow', updateHeader);
+      updateHeader();
+    }
+
     // Publication cards remain ordinary links; the controls scroll the native strip.
     (function publicationCards() {
       var track = document.querySelector('.publication-track');
@@ -269,6 +284,7 @@
      var next;
      if(event.key==='ArrowRight')next=(index+1)%tabs.length;
      else if(event.key==='ArrowLeft')next=(index+tabs.length-1)%tabs.length;
+     else if((event.key==='ArrowDown'||event.key==='ArrowUp') && tabs.length===4 && tabs[2].offsetTop!==tabs[0].offsetTop)next=(index+2)%4;
      else if(event.key==='Home')next=0;
      else if(event.key==='End')next=tabs.length-1;
      else return;

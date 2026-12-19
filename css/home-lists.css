@@ -35,5 +35,107 @@
 .pager-count { min-width: 3.2em; text-align: center; word-spacing: .2em; }
 .pager-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* Use one equal column per practice. Narrow screens retain the scrolling tab bar. */
-.home-expertise .practice-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* Keep the complete headline at all card widths. */
+.publication-feature .publication-title {
+    display: block;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+}
+
+/* Give every category a visible touch target, even with long English labels. */
+@media (max-width: 760px) {
+    .home-list, .publication-feature { padding-bottom: 38px; }
+    .home-expertise { padding-top: 36px; }
+    .home-list .list-head, .publication-feature .sec-head-row {
+        display: flex;
+        align-items: stretch;
+        flex-direction: column;
+        gap: 14px;
+        padding-bottom: 0;
+        margin-bottom: 12px;
+        border: 0;
+    }
+    .home-list .sec-title, .publication-feature .sec-title {
+        font-size: 25px;
+        line-height: 1.35;
+    }
+    .home-list .cat-toggle:not([hidden]) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: stretch;
+        width: 100%;
+        padding: 0;
+        gap: 1px;
+        background: var(--rule-d);
+        border: 1px solid var(--rule-d);
+        overflow: visible;
+    }
+    .home-list .cat-toggle .ct-div { display: none; }
+    .home-list .cat-toggle .ct {
+        min-height: 48px;
+        min-width: 0;
+        padding: 10px 8px;
+        background: white;
+        color: var(--ink);
+        font-size: 16px;
+        line-height: 1.35;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-wrap: balance;
+    }
+    .home-list .ct[data-cat="all"] { grid-column: 1 / -1; }
+    .home-list .cat-toggle .ct.active,
+    .home-list .cat-toggle .ct.active:hover:not(:disabled):not([aria-disabled="true"]) {
+        background: var(--brown-d);
+        color: white;
+        font-weight: 600;
+        text-decoration: none;
+    }
+    .home-list .ct:focus-visible { outline: 2px solid currentColor; outline-offset: -5px; }
+    .home-list .doc-row:not(.hidden) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 7px 10px;
+        padding: 17px 15px;
+    }
+    .home-list .doc-main { display: contents; }
+    .home-list .doc-title, .publication-feature .publication-title {
+        grid-column: 1 / -1;
+        font-size: 18px;
+        line-height: 1.48;
+        text-wrap: pretty;
+    }
+    .home-list .doc-tags { margin: 0; gap: 2px 9px; }
+    .home-list .doc-tags span, .home-list .doc-date,
+    .publication-feature .publication-category, .publication-feature .publication-meta {
+        color: var(--muted);
+        font-size: 13.5px;
+        line-height: 1.5;
+        font-weight: 400;
+    }
+    .home-list .doc-date { align-self: end; }
+    .list-pager { margin-top: 10px; }
+    /* The news strip becomes a full list, with no clipped titles. */
+    .publication-feature .publication-controls { display: none; }
+    .publication-feature .publication-track {
+        grid-auto-flow: row;
+        grid-template-columns: minmax(0, 1fr);
+        grid-auto-columns: auto;
+        gap: 0;
+        overflow: visible;
+        scroll-snap-type: none;
+    }
+    .publication-feature .publication-card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 7px 10px;
+        min-height: 0;
+        padding: 17px 15px;
+        border: 0;
+        border-bottom: 1px solid #E2E2E2;
+    }
+    .publication-feature .publication-category { margin: 0; }
+    .publication-feature .publication-title { grid-row: 1; }
+    .publication-feature .publication-meta { margin: 0; padding: 0; }
+    .publication-feature .publication-arrow { display: none; }
+}

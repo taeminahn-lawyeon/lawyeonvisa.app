@@ -38,7 +38,12 @@ const HEADER = read('partials/header.html');
 const FOOTER = { en: read('partials/footer.en.html'), ko: read('partials/footer.ko.html'), vi: read('partials/footer.vi.html') };
 // Scripts every built page gets. site.js is presentation-only (site navigation,
 // article CTAs, share button) — it no longer touches auth.
-const SCRIPTS = '<script src="__BASE__js/site.js?v=16"></script>';
+const SCRIPTS = `<script src="${assetUrl('js/site.js')}"></script>`;
+function fontPreloads(lang) {
+  const fonts = ['eb-garamond', 'source-sans-3'];
+  if (lang === 'ko') fonts.push('suit');
+  return fonts.map(name => `<link rel="preload" href="/css/fonts/${name}.woff2" as="font" type="font/woff2" crossorigin>`).join('\n');
+}
 
 // Supabase is loaded only by the pages that actually submit a form
 // (pre-consultation, visit booking, corporate advisory). Article and index
@@ -951,6 +956,7 @@ function build() {
       let doc = HEAD + '\n' + HEADER + '\n' + bodyHtml + '\n' + FOOTER[lang] + '\n' + scripts + '\n</body>\n</html>\n';
       const subs = {
         '__SITE_CSS_URL__': SITE_CSS_URL,
+        '__FONT_PRELOADS__': fontPreloads(lang),
         '__LANG__': lang,
         '__TITLE__': isArticle ? stripBrand(page.title[lang]) : page.title[lang],
         '__DESC__': page.desc[lang],
@@ -1010,17 +1016,17 @@ function build() {
   writeListRedirects();
   // Policy content is authored separately; keep its shared navigation and assets current.
   const sharedPolicyHeader = read('ko/index.html').match(/<header class="header">[\s\S]*?<\/header>\s*<dialog id="site-navigation"[\s\S]*?<\/dialog>/)[0];
-  const sharedFonts = HEAD.match(/<link href="https:\/\/fonts\.googleapis\.com\/css2\?[^\"]+" rel="stylesheet">/)[0];
   for (const id of STATIC_PAGES) {
     const file = `${id}.html`;
     const doc = read(file);
     const cssLink = /href="\/css\/site\.css(?:\?[^"]*)?"/g;
     if (!cssLink.test(doc)) throw new Error(`Missing shared stylesheet in ${file}`);
-    const updated = doc.replace(cssLink, `href="${SITE_CSS_URL}"`)
+    const updated = doc
+      .replace(/^<link [^>]*(?:fonts\.(?:googleapis|gstatic)\.com|\/css\/fonts\/)[^>]*>\r?\n/gm, '')
+      .replace(/<link rel="stylesheet" href="\/css\/site\.css[^"]*">/, `${fontPreloads('ko')}\n<link rel="stylesheet" href="${SITE_CSS_URL}">`)
       .replace(/href="\/css\/legal\.css(?:\?[^"]*)?"/g, `href="${assetUrl('css/legal.css')}"`)
       .replace(/<header class="header">[\s\S]*?<\/header>(?:\s*<dialog id="site-navigation"[\s\S]*?<\/dialog>)?/, sharedPolicyHeader)
-      .replace(/<link href="https:\/\/fonts\.googleapis\.com\/css2\?[^\"]+" rel="stylesheet">/, sharedFonts)
-      .replace(/<script src="\/js\/site\.js(?:\?[^\"]*)?"><\/script>/, replaceAll(SCRIPTS, '__BASE__', '/'));
+      .replace(/<script src="\/js\/site\.js(?:\?[^\"]*)?"><\/script>/, SCRIPTS);
     if (updated !== doc) fs.writeFileSync(path.join(ROOT, file), updated, 'utf8');
   }
   // ---- sitemap.xml + robots.txt ----
