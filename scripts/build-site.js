@@ -271,7 +271,7 @@ const PAGES = [
       "en": "Continued F-6 residence without a departure order after a KRW 4 million fine"
     },
     "desc": {
-      "ko": "사범심사 당시 이미 종결된 교통사고가 수사 중으로 표시되어 불송치 결정서를 제출했습니다. 의뢰인이 출국할 경우 자녀 양육에 공백이 생기는 사정도 소명했습니다.",
+      "ko": "사범심사 과정에서 이미 종결된 교통사고가 수사 중인 것으로 조회되어 불송치 결정서를 제출했습니다. 의뢰인이 출국할 경우 자녀 양육에 공백이 생기는 사정도 소명했습니다.",
       "en": "During an immigration review, Lawyeon filed the decision closing a separate case still listed as pending and explained the effect of the client’s departure on childcare."
     },
     "modified": "2026-12-19"
@@ -458,7 +458,7 @@ const PAGES = [
       "en": "Legal support agreement with Chosun University for international students"
     },
     "desc": {
-      "ko": "법무법인 로연이 조선대학교 대외협력처와 외국인 유학생 법률지원 업무협약을 체결했습니다. 협약 당일에는 출입국관리법과 졸업 후 비자를 주제로 한국 법령 특강을 진행했습니다.",
+      "ko": "법무법인 로연이 조선대학교 대외협력처와 외국인 유학생 법률지원 업무협약을 체결했습니다. 조선대학교 유학생을 대상으로 출입국관리법과 졸업 후 비자를 주제로 한국 법령 특강을 진행했습니다.",
       "en": "Lawyeon signed an agreement with Chosun University to support international students and delivered a lecture on Korean immigration law and visa options after graduation."
     },
     "modified": "2026-12-19"
@@ -571,7 +571,7 @@ const PAGES = [
       "en": "Reapplication and appeals after a stay extension or status change denial"
     },
     "desc": {
-      "ko": "체류기간 연장이나 자격 변경이 불허된 경우, 불허 당시의 사실관계와 그 후 새로 갖춘 요건에 따라 재신청과 불복 중 어떤 절차를 선택할지 살펴봅니다.",
+      "ko": "체류기간 연장이나 자격 변경이 불허된 경우, 처분의 근거가 된 사실관계와 그 후 새로 갖춘 요건에 따라 재신청과 불복 중 어떤 절차를 선택할지 살펴봅니다.",
       "en": "How to decide whether to reapply or challenge the refusal of a stay extension or a change of status in Korea, and how to distinguish departure and appeal deadlines."
     },
     "modified": "2026-12-19"
