@@ -69,3 +69,9 @@
 같은 날 [콘텐츠 품질](https://developers.google.com/search/docs/fundamentals/creating-helpful-content), [SEO 기본](https://developers.google.com/search/docs/fundamentals/seo-starter-guide), [생성형 검색](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide), [AI 기능](https://developers.google.com/search/docs/appearance/ai-features)의 원문에서 제목과 본문 일치, 독창적 분석, 텍스트·탐색·색인 요건을 확인했다. [커뮤니티 질문](https://support.google.com/webmasters/thread/480793210/if-i-rewrite-my-entire-site-s-content-with-ai-help-will-i-get-a-penalty-or-better-results?hl=en-KY)은 검색 결과에 노출된 질문과 2026.12.9 OptimistPrime(Product Expert)의 추천 답변까지만 확인했다. 상세 화면에서 전체 스레드는 읽지 못했다. 공식 정책으로 적용하지 않았다.
 
 출산 전후 결혼이민, 보호일시해제, 영문 체류불허 및 연금 사례의 제목과 목록을 동기화했다. 본문과 겹치는 11편의 상담 상자와 문답은 필요한 조건을 본문에 남긴 뒤 정리했다. 기존 자동 삽입 버튼은 하단 한 곳으로 줄였다. 순위·인용 효과나 모든 법령의 최신성까지 검증한 작업은 아니다.
+
+### 사범심사 인용 표기 및 게시글 문체 정리
+
+- 2026. 12. 19. 한국어 게시글 28편의 본문을 발송 문안과 자문서에 쓰인 어법에 맞추었다. 위임인이 처한 사정과 신청·불복 방법의 관계를 설명하고 실제 사건에서는 대리인이 제출한 자료와 기관이 밝힌 판단 이유를 구분하였다. 직접 작성한 국적회복 원문과 인용문은 보존하였다. 비공개 자문 사례와 메일은 문체만 참고하였다.
+- 07 국·영문 본문에는 두 지침의 명칭만으로 인용하고 기준일과 재결번호를 노출하지 않았다. 근거는 위 검토 기록의 중앙행정심판위원회 2024-19149와 감사원 보고서다. 심사기준은 위 사례에 적용된 범위, 입국금지 기간은 지침에 실린 예로 기재하였다. 확인한 자료 이후의 지침 전문은 확보하지 못하였다. 출국명령을 취소한 주문과 입국금지 기간을 기재한 심사결정 통고서를 구분하였다. 처분을 분석하는 다른 글의 출처와 각 글의 발행일은 유지하였다.
+- 위 검색 품질 안내를 다시 확인하였다. 커뮤니티에서 논의하는 문단 길이나 FAQ 형식은 편집 요건으로 삼지 않았다.

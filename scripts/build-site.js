@@ -515,8 +515,8 @@ const PAGES = [
       "en": "Immigration review and removal after a final criminal judgment in Korea"
     },
     "desc": {
-      "ko": "벌금액이 출국조치 기준에 해당하면 무엇을 더 다툴 수 있을까요? 사범심사에서 과거 수사·처벌 기록을 확인하는 이유와 출국명령, 입국규제에 관한 판단을 설명합니다.",
-      "en": "What remains in dispute when a fine meets a removal threshold? We examine past investigations and convictions, grounds for a departure order and restrictions on re-entry."
+      "ko": "두 차례 벌금형을 받으신 경우 각각의 벌금액과 형이 확정된 날을 확인하는 이유를 설명하고, 음주운전으로 벌금 500만 원을 선고받은 외국인에 대한 출국명령이 취소된 사례를 소개합니다.",
+      "en": "How two fines can affect an immigration review in Korea and why a departure order was set aside in a case involving a KRW 5 million fine for driving under the influence."
     }
   },
   {
