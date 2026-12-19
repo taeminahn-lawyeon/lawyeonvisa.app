@@ -1,15 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
-    <loc>https://www.lawyeon-immigration.com/terms-of-service</loc>
-    <lastmod>2026-12-19</lastmod>
-  </url>
-  <url>
     <loc>https://www.lawyeon-immigration.com/privacy-policy</loc>
-    <lastmod>2026-12-19</lastmod>
-  </url>
-  <url>
-    <loc>https://www.lawyeon-immigration.com/refund-policy</loc>
     <lastmod>2026-12-19</lastmod>
   </url>
   <url>
@@ -196,56 +188,42 @@
   </url>
   <url>
     <loc>https://www.lawyeon-immigration.com/consultation</loc>
-    <lastmod>2026-10-20</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://www.lawyeon-immigration.com/consultation"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://www.lawyeon-immigration.com/ko/consultation"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.lawyeon-immigration.com/consultation"/>
   </url>
   <url>
     <loc>https://www.lawyeon-immigration.com/ko/consultation</loc>
-    <lastmod>2026-10-20</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://www.lawyeon-immigration.com/consultation"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://www.lawyeon-immigration.com/ko/consultation"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.lawyeon-immigration.com/consultation"/>
   </url>
   <url>
     <loc>https://www.lawyeon-immigration.com/booking</loc>
-    <lastmod>2026-10-20</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://www.lawyeon-immigration.com/booking"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://www.lawyeon-immigration.com/ko/booking"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.lawyeon-immigration.com/booking"/>
   </url>
   <url>
     <loc>https://www.lawyeon-immigration.com/ko/booking</loc>
-    <lastmod>2026-10-20</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://www.lawyeon-immigration.com/booking"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://www.lawyeon-immigration.com/ko/booking"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.lawyeon-immigration.com/booking"/>
   </url>
   <url>
-    <loc>https://www.lawyeon-immigration.com/price-list</loc>
-    <lastmod>2026-10-20</lastmod>
-    <xhtml:link rel="alternate" hreflang="en" href="https://www.lawyeon-immigration.com/price-list"/>
-    <xhtml:link rel="alternate" hreflang="ko" href="https://www.lawyeon-immigration.com/ko/price-list"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.lawyeon-immigration.com/price-list"/>
-  </url>
-  <url>
-    <loc>https://www.lawyeon-immigration.com/ko/price-list</loc>
-    <lastmod>2026-10-20</lastmod>
-    <xhtml:link rel="alternate" hreflang="en" href="https://www.lawyeon-immigration.com/price-list"/>
-    <xhtml:link rel="alternate" hreflang="ko" href="https://www.lawyeon-immigration.com/ko/price-list"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.lawyeon-immigration.com/price-list"/>
-  </url>
-  <url>
     <loc>https://www.lawyeon-immigration.com/corporate-advisory</loc>
-    <lastmod>2026-10-20</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://www.lawyeon-immigration.com/corporate-advisory"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://www.lawyeon-immigration.com/ko/corporate-advisory"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.lawyeon-immigration.com/corporate-advisory"/>
   </url>
   <url>
     <loc>https://www.lawyeon-immigration.com/ko/corporate-advisory</loc>
-    <lastmod>2026-10-20</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://www.lawyeon-immigration.com/corporate-advisory"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://www.lawyeon-immigration.com/ko/corporate-advisory"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.lawyeon-immigration.com/corporate-advisory"/>
