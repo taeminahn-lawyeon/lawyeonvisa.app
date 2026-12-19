@@ -68,10 +68,7 @@ a.related-row[href]:hover .link-title{color:var(--hover)}
  .expertise-hero.detail-hero h1{font-size:28px}.detail-hero .hero-caption{font-size:13px}
  .overview-content{padding:30px 0 42px}.overview-heading{margin-bottom:24px;padding-bottom:14px}.overview-heading h2{font-size:25px}
  .practice-grid{gap:32px}.practice-title{margin-bottom:14px}.practice-title h3{font-size:22px}.practice li a{min-height:60px;font-size:18px;line-height:1.5;padding:16px 18px}
- .practice-nav .wrap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;padding:1px 0;background:var(--rule-d)}
- .practice-nav a{display:grid;place-items:center;text-align:center;white-space:normal;min-height:48px;font-size:16px;line-height:1.35;padding:10px 8px;background:white;border:0;text-wrap:balance;overflow-wrap:anywhere}
- .practice-nav a[aria-current="page"]{background:var(--brown-d);color:white;font-weight:600;--hover:white}
- .practice-nav a:focus-visible{outline-color:currentColor;outline-offset:-5px}
+ .practice-nav .wrap{display:grid;gap:0 12px;padding-block:5px}
  .detail-layout{padding:26px 0 44px;background:#fff}.detail-sidebar{margin-bottom:0;gap:10px;padding-inline:20px}
  .detail-sidebar nav{width:100%}.sidebar-menu{gap:6px 14px;display:grid;grid-template-columns:auto auto 1fr;align-items:stretch}.sidebar-menu a{display:grid;align-items:center;min-height:44px;height:100%;font-size:14px;line-height:1.4;padding:7px 0;text-wrap:balance}
  .detail-body{padding:26px 20px}.detail-section{margin-bottom:40px}.detail-section>h2{font-size:24px;margin-bottom:20px}
