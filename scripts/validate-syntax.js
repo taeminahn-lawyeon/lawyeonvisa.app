@@ -131,7 +131,7 @@ function validatePaymentFlow() {
 
     // 2. (제거) service-apply-general.html ↔ data/services.json id 정합성 검사.
     //    서비스 신청 플로우와 상세 요금 데이터가 함께 archive/ 로 내려가면서
-    //    비교 대상이 사라졌다. 공개 보수 기준은 content/price-list.{en,ko}.html.
+    //    비교 대상이 사라졌다.
 
     // 3. Edge Function 파일 존재 확인
     const confirmPaymentPath = path.join(ROOT, 'supabase', 'functions', 'confirm-payment', 'index.ts');

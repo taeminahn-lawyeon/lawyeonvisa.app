@@ -94,7 +94,7 @@ const pagePath = (page, lang) => (page.home ? '' : page.id);
 const pageUrl = (page, lang) => `${SITE}/${LANG_DIR[lang]}${pagePath(page, lang)}`;
 
 // 빌드 시스템 밖에 있으나 색인 대상인 정적 문서.
-const STATIC_PAGES = ['terms-of-service', 'privacy-policy', 'refund-policy'];
+const STATIC_PAGES = ['privacy-policy'];
 
 // Keep old bookmarks working on GitHub Pages without publishing duplicate lists.
 // The existing homepage reserves #cases for the newsletters / firm news strip.
@@ -384,12 +384,6 @@ const PAGES = [
     title: { en: 'Book a Visit Consultation — Law Firm Lawyeon', ko: '방문 상담 예약 — 법무법인 로연' },
     desc:  { en: 'Book an in-person consultation at the Seoul or Gwangju office of Law Firm Lawyeon. Weekdays 10:00–17:00, 1-hour slots.',
              ko: '법무법인 로연 서울·광주 사무소 방문 상담 예약. 평일 10:00–17:00, 1시간 단위(점심 12:00–13:00 제외).' },
-  },
-  {
-    id: 'price-list', content: 'price-list',
-    title: { en: 'Fees — Law Firm Lawyeon', ko: '보수 기준 — 법무법인 로연' },
-    desc:  { en: 'Reference fees for immigration matters handled by Law Firm Lawyeon. The fee for every matter is proposed after a pre-consultation and a review of the procedure involved.',
-             ko: '법무법인 로연 출입국 업무 보수 기준. 모든 업무에 관한 비용은 사전 상담 후 업무 절차를 검토하여 제안을 드립니다.' },
   },
   {
     id: 'corporate-advisory', content: 'corporate-advisory', supabase: true,
