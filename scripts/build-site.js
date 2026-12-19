@@ -137,14 +137,14 @@ const PAGES = [
       "en"
     ],
     "section": "newsletters",
-    "modified": "2026-09-18",
+    "modified": "2026-12-19",
     "title": {
       "ko": "출국명령 취소 후 G-1 체류불허의 위법성",
-      "en": "G-1 visa refusal after cancellation of a departure order"
+      "en": "Refusal of a change to G-1 status after a departure order was set aside"
     },
     "desc": {
-      "ko": "불법취업 이력을 이유로 한 G-1 체류불허를 취소한 판결입니다. 종전 출국명령 취소판결의 기속력과 취업허가 심사로 제도 남용을 막을 수 있다는 비례원칙 판단을 분석합니다.",
-      "en": "A court set aside a G-1 refusal based on unauthorized employment. The judgment examines the earlier departure-order ruling and work-permit scrutiny as an alternative to refusing stay."
+      "ko": "출국명령 취소판결의 기속력에 관한 주장을 배척하고도 법원이 같은 취업 이력을 이유로 한 체류자격 변경 불허를 취소한 이유를 살펴봅니다.",
+      "en": "Why a court set aside a refusal to change to G-1 status even though it found that the earlier ruling on the departure order did not bind the immigration authority on that question."
     }
   },
   {
@@ -155,14 +155,14 @@ const PAGES = [
       "en"
     ],
     "section": "cases",
-    "modified": "2026-09-18",
+    "modified": "2026-12-19",
     "title": {
       "ko": "외국인 마약 전달 사건의 투약 혐의 불기소",
       "en": "Non-prosecution of a drug-use allegation in a foreign national’s drug delivery case"
     },
     "desc": {
-      "ko": "로연은 마약 전달 사건에 연루된 외국인을 변호하여 투약 혐의의 불기소 처분을 이끌어냈습니다. 간이시약 음성 결과와 자백 외 객관적 증거의 부재를 제시한 사례입니다.",
-      "en": "Lawyeon secured non-prosecution of a drug-use allegation by presenting a negative preliminary test and the lack of objective evidence beyond the client’s admission."
+      "ko": "마약 전달 사건에서 투약 혐의도 함께 조사받은 의뢰인을 변호했습니다. 투약 혐의에 대해서는 불기소 처분이 내려졌고 전달 혐의는 공판에서 다뤄졌습니다.",
+      "en": "Lawyeon represented a client investigated for both drug delivery and drug use. The prosecution declined to charge the client with drug use. The delivery charge went to trial."
     }
   },
   {
@@ -177,10 +177,10 @@ const PAGES = [
       "en": "DUI departure orders and humanitarian grounds for F-4 visa holders"
     },
     "desc": {
-      "ko": "F-4 재외동포의 음주운전 출국명령에서 국내 가족생활을 심사에 반영하지 않았다면 이를 다툴 수 있습니다. 생활기반을 인정한 사례와 출국명령을 유지한 사례를 비교합니다.",
-      "en": "Family life in Korea can support a challenge to a DUI departure order. Contrasting decisions show how settlement and humanitarian grounds are assessed, including for F-4 holders."
+      "ko": "음주운전으로 출국명령을 받은 두 사건에서 가족의 국내 생활기반과 재범 우려에 관한 판단이 어떻게 달랐는지 재결 이유를 살펴봅니다.",
+      "en": "Two Korean immigration appeals after drink-driving convictions show how the evidence of family life in Korea and the risk of further offences affected each decision."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "f6-visa-extension-separation-before-divorce-judgment",
@@ -190,7 +190,7 @@ const PAGES = [
       "en"
     ],
     "section": "newsletters",
-    "modified": "2026-09-18",
+    "modified": "2026-12-19",
     "title": {
       "ko": "이혼 확정 전 혼인단절과 F-6 비자 연장",
       "en": "F-6 visa extension for marital breakdown before divorce"
@@ -208,7 +208,7 @@ const PAGES = [
       "en"
     ],
     "section": "newsletters",
-    "modified": "2026-09-18",
+    "modified": "2026-12-19",
     "title": {
       "ko": "E-7-4·E-7-4R 고용한도 예외와 추가 추천",
       "en": "Exceptions to E-7-4 and E-7-4R employment limits"
@@ -226,14 +226,14 @@ const PAGES = [
       "en"
     ],
     "title": {
-      "ko": "결혼이민 비자(F-6) 신청 요건과 체류자격 변경",
-      "en": "F-6 marriage visa requirements and changes of status in Korea"
+      "ko": "출산 전후의 결혼이민 비자 신청과 국내 체류",
+      "en": "Applying for an F-6 marriage visa and staying in Korea before and after childbirth"
     },
     "desc": {
-      "ko": "자녀 출생에 따른 F-6 요건 면제를 받아야 하는 부부의 출산 전 체류 방안을 다룹니다. 실제 활동에 맞는 순차적 비자 변경과 통상적인 증빙이 부족한 경우의 소명 방법을 설명합니다.",
-      "en": "For couples relying on F-6 exemptions after childbirth, the article examines lawful stay before birth, successive visa changes and submissions where standard evidence is insufficient."
+      "ko": "자녀 출생신고 전에 체류기간이 끝나는 부부가 결혼이민 자격으로 변경하려는 경우, 요건별 면제 시기와 그 사이 국내 체류 방법을 살펴봅니다.",
+      "en": "For couples whose current stay expires before the birth can be registered, the timing of F-6 exemptions matters when planning how to remain in Korea."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "foreigner-pension-refund-overseas-case-2026",
@@ -245,13 +245,13 @@ const PAGES = [
     ],
     "title": {
       "ko": "소멸시효를 앞둔 해외 거주 외국인의 국민연금 반환일시금 지급",
-      "en": "Overseas Korean pension refund claim completed before the limitation period expired"
+      "en": "Korean National Pension refund claimed from abroad before the deadline"
     },
     "desc": {
-      "ko": "소멸시효가 임박한 해외 거주 외국인의 국민연금 반환일시금 청구를 대리한 사례입니다. 해외 공증·아포스티유와 국내 청구를 조율하여 추가 보완 없이 해외송금으로 지급받았습니다.",
-      "en": "Lawyeon coordinated overseas notarization, apostille and filing before the pension-refund claim expired. Payment was made by overseas remittance without additional document requests."
+      "ko": "국민연금 반환일시금 청구 시효가 약 3개월 남은 상황에서 해외 계좌 증빙을 공단과 협의하고 호주에서 인증한 원본을 받아 청구한 사례입니다.",
+      "en": "With about three months left to claim a Korean National Pension refund, Lawyeon discussed bank records with the NPS and filed the originals sent from Australia."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "f6-immigration-review-no-departure-order-case-2026",
@@ -266,10 +266,10 @@ const PAGES = [
       "en": "Continued F-6 residence without a departure order after a KRW 4 million fine"
     },
     "desc": {
-      "ko": "공무집행방해로 벌금 400만 원을 받은 결혼이민자의 사범심사 사례입니다. 자녀 양육의 필요성과 별도 사건의 종결을 소명하여 출국명령 없이 계속 체류할 수 있었습니다.",
-      "en": "After a KRW 4 million fine, an F-6 holder remained in Korea without a departure order. Lawyeon presented childcare needs and proof that a separate investigation had closed."
+      "ko": "사범심사 당시 이미 종결된 교통사고가 수사 중으로 표시되어 불송치 결정서를 제출했습니다. 의뢰인이 출국할 경우 자녀 양육에 공백이 생기는 사정도 소명했습니다.",
+      "en": "During an immigration review, Lawyeon filed the decision closing a separate case still listed as pending and explained the effect of the client’s departure on childcare."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "expertise-criminal",
@@ -403,7 +403,7 @@ const PAGES = [
       "ko": "외국인이 본인 명의의 개인사업자로 한국에서 매장을 운영할 때 적용되는 D-9-4·D-9-5 요건을 설명합니다. 법인 창업과 개인사업의 차이, 학력에 따른 투자금 기준을 다룹니다.",
       "en": "D-9-4 and D-9-5 requirements for foreign nationals operating a sole proprietorship in Korea, including how business form and education affect the visa and investment requirements."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "foreigner-franchise-business-korea-2026",
@@ -413,10 +413,10 @@ const PAGES = [
       "en": "Investment fund requirements for D-9-4 and D-9-5 visas"
     },
     "desc": {
-      "ko": "D-9-4·D-9-5 비자는 투자금의 액수뿐 아니라 출처와 송금 경로, 실제 사업비 지출을 심사합니다. 부모의 송금과 국내 저축을 합산한 자금을 투자금으로 입증하는 문제를 다룹니다.",
-      "en": "D-9-4 and D-9-5 applications require evidence of investment sources, remittance and business spending. The article examines funds combining parental transfers and savings earned in Korea."
+      "ko": "부모가 보낸 돈과 국내에서 모은 자금을 합쳐 사업을 시작할 때 각각 얼마를 투자금으로 인정받을 수 있는지, 송금 경위와 지출 증빙을 살펴봅니다.",
+      "en": "When a business owner combines family transfers and savings in Korea, how much counts toward the D-9 investment requirement? The evidence depends on the source and use of the funds."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "how-to-open-a-business-in-korea-as-a-foreigner-2026",
@@ -426,10 +426,10 @@ const PAGES = [
       "en": "Starting a business in Korea and applying for a D-9 visa"
     },
     "desc": {
-      "ko": "D-9 비자는 국내 계약과 사업 준비에 비용을 지출한 뒤 심사를 받습니다. 가맹 심사 전 임대차계약을 체결하는 위험과 인허가·해외 서류가 신청 일정에 미치는 영향을 설명합니다.",
-      "en": "A D-9 application involves contracts and spending before visa approval. The article examines early lease commitments and how licensing and overseas documents affect the application timetable."
+      "ko": "가맹 승인과 사증 발급 전에 점포 임대차계약을 요구받은 경우를 들어, 계약과 인허가 및 사증 신청의 순서와 지출에 따른 위험을 살펴봅니다.",
+      "en": "A prospective franchisee is asked to sign a lease before the franchise and visa are approved. What happens to the deposit and other costs if either falls through?"
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "korea-permanent-residency-foreign-business-owner-2026",
@@ -439,10 +439,10 @@ const PAGES = [
       "en": "D-9 extensions and changes to F-2-99 residence status"
     },
     "desc": {
-      "ko": "D-9 사업자의 체류 연장은 실제 영업 실적을 심사하며, F-2-99 변경에는 체류기간 외에도 소득·품행 등의 요건이 적용됩니다. 요건을 갖추는 시점과 가족의 체류 문제를 설명합니다.",
-      "en": "D-9 extensions depend on actual business operations. F-2-99 applications also require income and conduct qualifications, which affect application timing and accompanying family members."
+      "ko": "개인사업자의 영업 실적에 따른 체류기간 연장과 거주자격 변경을 구분하고, 체류기간 산정과 소득을 증명할 수 있는 시점이 신청에 미치는 영향을 살펴봅니다.",
+      "en": "Extending D-9 status and changing to F-2-99 involve different tests. The qualifying period and the availability of tax records can affect when to apply."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "chosun-university-student-legal-mou-2026",
@@ -456,7 +456,7 @@ const PAGES = [
       "ko": "법무법인 로연이 조선대학교 대외협력처와 외국인 유학생 법률지원 업무협약을 체결했습니다. 협약 당일에는 출입국관리법과 졸업 후 비자를 주제로 한국 법령 특강을 진행했습니다.",
       "en": "Lawyeon signed an agreement with Chosun University to support international students and delivered a lecture on Korean immigration law and visa options after graduation."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "d10-job-seeker-visa-korea-2026",
@@ -466,10 +466,10 @@ const PAGES = [
       "en": "D-10 job seeker visa requirements and permitted activities"
     },
     "desc": {
-      "ko": "D-10 구직 비자의 점수제 면제와 체류기간, 인턴·시간제 취업 요건을 설명합니다. 국내 대학 신규 졸업자와 E-1~E-7 근무 경력자에게 적용되는 활동 제한을 함께 다룹니다.",
-      "en": "D-10 points exemptions, stay periods and work permissions, with particular attention to the different rules for new Korean graduates and former E-1 to E-7 professionals."
+      "ko": "구직 자격으로 변경한 뒤 인턴이나 시간제 취업이 가능한지, 국내 대학 졸업자와 전문직 근무 후 구직하는 사람의 활동 범위를 비교합니다.",
+      "en": "Can you work as an intern or take a part-time job in Korea on D-10 status? The rules differ for recent graduates of Korean universities and former professional workers."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "d10-visa-points-system-deduction-korea-2026",
@@ -486,7 +486,7 @@ const PAGES = [
       "ko": "D-10-1 점수제에서 벌금·범칙금은 감점이나 결격사유가 될 수 있습니다. 처벌 이력의 적용기간과 한국어 성적 등 증빙의 유효기간이 신청일의 점수에 미치는 영향을 설명합니다.",
       "en": "Criminal fines and immigration penalties can reduce a D-10-1 score or bar an application. Deduction periods and evidence expiry dates affect the score available when applying."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "d10-2-startup-preparation-visa-korea-2026",
@@ -503,33 +503,33 @@ const PAGES = [
       "ko": "D-10-2는 특허 출원·등록과 OASIS 이수 등 신청 근거에 따라 준비할 수 있는 체류기간이 달라집니다. 그 기간에 D-8-4 변경의 필수항목과 점수를 갖추는 계획을 설명합니다.",
       "en": "D-10-2 stay periods depend on qualifying grounds such as patent registration or OASIS training. Preparation must also allow time to meet the mandatory items and points for D-8-4."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "foreigner-criminal-fine-deportation-reentry-ban-korea-2026",
     "content": "foreigner-criminal-fine-deportation-reentry-ban-korea-2026",
-    "modified": "2026-09-18",
-    "modifiedKo": "2026-09-17",
+    "modified": "2026-12-19",
+    "modifiedKo": "2026-12-19",
     "title": {
       "ko": "외국인 형사판결 확정 후 사범심사와 출국조치·입국규제 대응",
       "en": "Immigration review and removal after a final criminal judgment in Korea"
     },
     "desc": {
-      "ko": "형사판결 확정 후 사범심사에서는 과거 처벌과 수사 중인 사건도 확인합니다. 벌금액·죄종별 출국조치 기준과 계속 체류를 위한 국익·인도적 사유의 소명을 설명합니다.",
-      "en": "Immigration review after a conviction examines past penalties and pending cases. The article explains removal criteria and public-interest or humanitarian grounds for continued stay."
+      "ko": "벌금액이 출국조치 기준에 해당하면 무엇을 더 다툴 수 있을까요? 사범심사에서 과거 수사·처벌 기록을 확인하는 이유와 출국명령, 입국규제에 관한 판단을 설명합니다.",
+      "en": "What remains in dispute when a fine meets a removal threshold? We examine past investigations and convictions, grounds for a departure order and restrictions on re-entry."
     }
   },
   {
     "id": "foreigner-immigration-penalty-fine-deportation-korea-2026",
     "content": "foreigner-immigration-penalty-fine-deportation-korea-2026",
-    "modified": "2026-09-18",
+    "modified": "2026-12-19",
     "title": {
       "ko": "외국인 출입국 범칙금 처분과 체류 제한 기준",
       "en": "Immigration penalty notices and residence restrictions in Korea"
     },
     "desc": {
-      "ko": "출입국 범칙금을 납부해도 체류허가가 제한될 수 있습니다. 형사상 벌금과 다른 금액·합산 기준, 위반 사실에 대한 대응과 체류허가 예외 사유를 설명합니다.",
-      "en": "Paying an immigration penalty does not resolve a stay restriction. The article explains the applicable thresholds, challenges to alleged violations and exceptions supporting continued stay."
+      "ko": "범칙금 300만 원과 별건 벌금 200만 원을 받은 경우를 예로 들어 구직 자격 변경의 제한과 감점을 구분하고, 범칙금 납부기한과 출국기한을 살펴봅니다.",
+      "en": "How an immigration penalty and a criminal fine can affect a change of status in Korea, and what to check in the record of the violation."
     }
   },
   {
@@ -540,23 +540,23 @@ const PAGES = [
       "en": "Voluntary departure and immigration enforcement after an overstay in Korea"
     },
     "desc": {
-      "ko": "불법체류자의 자진출국 여부는 범칙금과 재입국 제한에 영향을 줍니다. 한시적 감면제도의 적용 조건과 출국 전 확인할 국내 체류허가 가능성을 설명합니다.",
-      "en": "Voluntary departure can affect penalties and re-entry restrictions after an overstay. The article examines temporary relief conditions and possible grounds to regularize stay before leaving."
+      "ko": "자진출국과 단속 적발에 따른 처분의 차이, 한시적으로 시행된 범칙금·입국금지 감면의 범위와 출국 전에 확인할 국내 체류 절차를 살펴봅니다.",
+      "en": "Voluntary departure after an overstay in Korea, the limits of past amnesty programs and which options for lawful stay to check before reporting departure."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "foreigner-immigration-detention-temporary-release-korea-2026",
     "content": "foreigner-immigration-detention-temporary-release-korea-2026",
     "title": {
-      "ko": "외국인 보호조치와 보호일시해제 청구",
+      "ko": "외국인 보호조치와 보호일시해제 신청",
       "en": "Immigration detention and temporary release in Korea"
     },
     "desc": {
-      "ko": "보호일시해제 심사에서는 치료·가족 부양 등 해제의 필요성과 도주 우려를 함께 판단합니다. 고정 거주지와 신원보증, 치료 자료로 각 요건을 소명하는 문제를 다룹니다.",
-      "en": "Temporary release from immigration detention depends on the need for release and flight risk. Residence, guarantees and medical evidence support different aspects of that assessment."
+      "ko": "보호 중인 가족을 위해 일시해제를 신청하는 절차와 치료 필요성, 거주지 등 심사사항을 설명합니다. 강제퇴거명령에 대한 불복기한은 별도로 확인해야 합니다.",
+      "en": "How to apply for temporary release from immigration detention in Korea, document the need for treatment and keep track of the separate deadline for a deportation challenge."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "visa-extension-change-denial-reapply-appeal-korea-2026",
@@ -566,10 +566,10 @@ const PAGES = [
       "en": "Reapplication and appeals after a stay extension or status change denial"
     },
     "desc": {
-      "ko": "체류 연장·변경 불허 사유에 따라 부족한 요건을 보완하거나 처분의 위법성을 다툴 수 있습니다. 위반 이력을 이유로 한 불허의 비례성과 출국기한·불복기간을 설명합니다.",
-      "en": "After a stay denial, applicants may remedy a missing requirement or challenge the decision. The article examines proportionality, departure deadlines and separate appeal periods."
+      "ko": "체류기간 연장이나 자격 변경이 불허된 경우, 불허 당시의 사실관계와 그 후 새로 갖춘 요건에 따라 재신청과 불복 중 어떤 절차를 선택할지 살펴봅니다.",
+      "en": "How to decide whether to reapply or challenge the refusal of a stay extension or a change of status in Korea, and how to distinguish departure and appeal deadlines."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "foreigner-national-pension-lump-sum-refund-korea-2026",
@@ -582,7 +582,7 @@ const PAGES = [
       "ko": "외국인의 국민연금 반환일시금은 국적·체류자격과 가입 이력에 따라 지급 여부를 판단합니다. 해외에서의 대리 청구와 가입기간 확인, 소멸시효에 따른 청구기한을 설명합니다.",
       "en": "Eligibility for a Korean National Pension refund depends on nationality, immigration status and contribution history. The article covers overseas claims, qualifying periods and limitation deadlines."
     },
-    "modified": "2026-09-26"
+    "modified": "2026-12-19"
   },
   {
     "id": "far-east-university-student-job-fair-mou-2026",
@@ -593,28 +593,28 @@ const PAGES = [
       "en": "Employment support agreement with Far East University for international students"
     },
     "desc": {
-      "ko": "법무법인 로연이 극동대학교와 외국인 유학생 취업지원 업무협약을 체결했습니다. 취업 박람회에서는 졸업 후 취업 비자 특강과 무료 비자·법률 상담을 진행했습니다.",
-      "en": "Lawyeon signed an international-student employment support agreement with Far East University and provided a work-visa lecture and free legal consultations at its student job fair."
+      "ko": "로연 출입국이민법센터는 극동대학교와 유학생 취업지원 협약을 체결하고 교내 취업 박람회에서 졸업 후 취업 비자에 관한 특강과 개별 상담을 진행했습니다.",
+      "en": "Lawyeon signed an agreement with Far East University and held a lecture and individual consultations on work visas at the university’s job fair for international students."
     },
-    "modified": "2026-09-18"
+    "modified": "2026-12-19"
   },
   {
     "id": "foreigner-dui-deportation-korea-2026",
     "content": "foreigner-dui-deportation-korea-2026",
-    "modified": "2026-09-18",
+    "modified": "2026-12-19",
     "title": {
       "ko": "외국인 음주운전 벌금과 사범심사, 강제출국 기준",
       "en": "DUI fines and immigration removal criteria in Korea"
     },
     "desc": {
-      "ko": "외국인의 음주운전은 벌금액과 반복 처벌 이력에 따라 출국조치 심사로 이어질 수 있습니다. 재범 위험과 국내 가족·사업상 체류 필요성이 심사에서 어떻게 평가되는지 설명합니다.",
-      "en": "DUI fines and repeat convictions can trigger immigration review for removal. The article examines repeat-offence risk and family or business grounds for remaining in Korea."
+      "ko": "음주운전으로 벌금형을 받은 외국인의 사범심사에서 사고 경위와 피해 회복, 과거 처벌과 재위반이 출국조치 판단에 어떻게 반영되는지 살펴봅니다.",
+      "en": "How immigration authorities assess a DUI conviction in Korea, including the circumstances of the incident, compensation for harm and prior offences."
     }
   },
   {
     "id": "foreigner-divorce-f6-visa-stay-korea-2026",
     "content": "foreigner-divorce-f6-visa-stay-korea-2026",
-    "modified": "2026-09-18",
+    "modified": "2026-12-19",
     "langs": [
       "ko",
       "en",
@@ -646,7 +646,7 @@ const PAGES = [
       "ko": "65세 미만 국적회복 신청의 병역기피 목적·품행단정 심사 기준, 외국 국적 포기의무와 예외, 관련 판결 및 신청 시기를 설명합니다.",
       "en": "Nationality reinstatement before 65: military-service evasion, good conduct, court decisions, foreign-nationality renunciation and application timing."
     },
-    "modified": "2026-09-28"
+    "modified": "2026-12-19"
   },
   {
     "id": "nationality-reinstatement-procedure-korea-2026",
@@ -663,7 +663,7 @@ const PAGES = [
       "ko": "외국 시민권을 유지하며 한국에 정착하려는 동포를 위해 65세 국적회복 요건, F-4 체류 후 신청, 영주귀국 심사와 신원 기록 불일치의 대응을 설명합니다.",
       "en": "Retaining foreign citizenship through Korean nationality reinstatement: returning before 65 on F-4 status, permanent settlement and conflicting identity records."
     },
-    "modified": "2026-09-22"
+    "modified": "2026-12-19"
   },
   {
     "id": "foreigner-entry-ban-check-lift-korea-2026",
@@ -672,14 +672,14 @@ const PAGES = [
       "ko",
       "en"
     ],
-    "modified": "2026-09-18",
+    "modified": "2026-12-19",
     "title": {
       "ko": "출국명령·강제퇴거 후 입국규제 해제와 재입국",
       "en": "Entry-ban relief and re-entry after departure or deportation"
     },
     "desc": {
-      "ko": "입국규제 기간 중에도 국익·인도적 사유로 특별해제를 신청할 수 있습니다. 양육·치료·사업상 사정이 현재 입국의 필요성을 입증하는지와 해제 후 재입국 요건을 설명합니다.",
-      "en": "An entry ban may be lifted early on public-interest or humanitarian grounds. Childcare, treatment and business evidence must support the present need to enter Korea; re-entry also requires the appropriate status."
+      "ko": "출국 후 다시 한국에 입국하려는 경우 입국규제의 사유와 기간을 확인하는 방법, 특별해제를 요청할 사정과 사증 발급 요건을 살펴봅니다.",
+      "en": "How to check the grounds and duration of a Korean entry ban after departure, assess grounds for early relief and determine which visa requirements still apply."
     }
   },
 ];

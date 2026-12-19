@@ -54,3 +54,18 @@
 - 최신 지시: 제목 아래 법무법인명·발행일 표시를 추가하지 않음. 기존 분류 표시와 검색용 메타데이터 유지.
 - Google 세 기준 검토: 같은 작업에서 확인한 공식 콘텐츠 품질·생성형 AI 문서 및 커뮤니티 원문 내용을 재사용. 적용은 읽기 쉬운 표 설명과 내부 링크이며 순위·AI 인용 효과를 단정하지 않음.
 - Search Console: 연결된 GSC Wizard의 속성조회가 payment_required(체험 종료 또는 활성 구독 없음)로 실패하여 URL 색인·Google 선택 canonical은 미확인. 별도 등록·제출 없음.
+
+## 2026-12-19 기존 게시글의 오류와 중복 정리
+
+대상은 이 저장소의 발행 원고 28편(국·영문 각 28개 및 이혼 후 체류 베트남어 1개)이다. `scripts/build-site.js`의 등록부와 `content/`의 언어별 원고를 대조했다. 다음 번호는 수정 전 한국어 홈에 나오는 순서다. 원래 주소와 검색용 발행일, 센터 소개 및 개별 자문 고지, 승인된 판결 인용을 보존했다. 이전 블로그 리디렉션은 그대로 두었다.
+
+- 01, 06, 07, 23. 사범심사에서 벌금 기준과 법률상 처분 사유를 구분했다. 음주운전 두 재결의 사실과 이유를 비교했다. 최초 통고서에 적힌 입국금지 기간과 출국명령 취소 주문을 구별했다. [2024-19149](https://www.law.go.kr/LSW/deccInfoP.do?deccSeq=259001&mode=3), [2025-00055](https://www.law.go.kr/LSW/deccInfoP.do?deccSeq=258999&mode=3), [2024-06167](https://www.law.go.kr/LSW/deccInfoP.do?deccSeq=251859&mode=3). 2021년 7월 심사결정 기준과 입국규제 지침은 해당 재결 및 감사원 「외국인 출입국 등 관리실태」 36~38쪽에서 확인한 시점으로 한정했다. 최신 지침 전문은 확보하지 못했다. 23은 별건의 불송치 결정서를 제출한 경위와 양육 공백을 구분했고, 전산 정정 완료나 결과의 원인을 추정하지 않았다. 05는 규제 조회, 해제, 사증과 입국 심사를 연결했다.
+- 02~04, 13, 25. [국적법 제10조](https://www.law.go.kr/lsLinkCommonInfo.do?ancYnChk=&chrClsCd=010202&lsJoLnkSeq=1017195089)와 [주캐나다대사관 안내](https://www.mofa.go.kr/ca-ko/brd/m_5345/view.do?page=1&seq=1260371)의 입국·거소신고·신청 시점을 구분했다. 02 판결 두 건은 승인 인용을 보존했다. [대법원 2018두66869](https://www.law.go.kr/판례/(2018두66869))와 서울행정법원 2025구단53041의 주된 귀책사유를 구별해 설명했다. 법무부 2026.9 체류민원 매뉴얼 493~500쪽, 사증민원 매뉴얼 328~339쪽에서 면접교섭 특칙과 일반 연장, 출산과 해외 공동생활에 따른 면제 범위를 확인했다.
+- 08~11, 24. 출입국관리법 제54·60·63·65·66·68·105·106조, [시행령 제79조의2~80조](https://www.law.go.kr/LSW/lsPdfPrint.do?ancYnChk=0&bylChaChk=N&efGubun=Y&efYd=20261002&joAllCheck=Y&joEfOutPutYn=on&lsiSeq=290501&mokChaChk=N#page=36), [행정소송법 제20조](https://www.law.go.kr/LSW/lsLinkCommonInfo.do?lsJoLnkSeq=900768200), 행정심판법 제27·30조, 서울행정법원 2022구단53597 판결 1~6쪽. 범칙금 납부와 체류 심사, 일시해제 신청과 직권 해제, 취소와 재보호, 불복기간과 출국기한을 나눴다. [상시 자진출국](https://immigration.go.kr/immigration/1516/subview.do)과 [종료된 특별 제도](https://www.immigration.go.kr/bbs/immigration/214/487876/download.do)를 구분했다. 현재 특례의 유무나 하급심 판결 확정 여부를 단정하지 않았다.
+- 12, 22. [국민연금공단 외국인 반환일시금 안내](https://www.nps.or.kr/eng/ntnlpnsplan/frgnrlpsmrfnd/getOHAI0015M0.do?menuId=MN24001368)와 국민연금법 제115·126조. 체류자격별 가입기간을 구분하고 공단 협의와 지급 통지의 범위를 원 사례와 맞췄다.
+- 14~20, 26. 법무부 2026.9 체류민원 매뉴얼 117~118, 128, 132~135, 142~160, 298·301, 392~398, 404~405, 428, 609·615쪽과 사증민원 매뉴얼 27~30, 106, 119~120쪽 등 관련 부분을 대조했다. 구직 특례와 결격·감점, 특허 출원과 등록, 개인사업자와 공동투자, 국내 조성자금 한도, 가맹계약과 사증, 소득금액증명 발급 시기, 숙련인력 합산 한도의 예외를 정리했다. [법무부 창업 점수표](https://www.immigration.go.kr/bbs/moj/184/486283/download.do#page=2), [부가가치세법 시행령 제11조](https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1032156421). 9월판 적용 예를 후속 개정 확인으로 간주하지 않는다.
+- 21, 27~28. 투약 혐의의 처분과 전달 혐의의 공판을 구분하고 재식별에 불필요한 사정을 덜었다. 협약 범위와 당일 특강·상담을 구별했다. 공개된 사진과 사건 결과를 추가하지 않았다.
+
+같은 날 [콘텐츠 품질](https://developers.google.com/search/docs/fundamentals/creating-helpful-content), [SEO 기본](https://developers.google.com/search/docs/fundamentals/seo-starter-guide), [생성형 검색](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide), [AI 기능](https://developers.google.com/search/docs/appearance/ai-features)의 원문에서 제목과 본문 일치, 독창적 분석, 텍스트·탐색·색인 요건을 확인했다. [커뮤니티 질문](https://support.google.com/webmasters/thread/480793210/if-i-rewrite-my-entire-site-s-content-with-ai-help-will-i-get-a-penalty-or-better-results?hl=en-KY)은 검색 결과에 노출된 질문과 2026.12.9 OptimistPrime(Product Expert)의 추천 답변까지만 확인했다. 상세 화면에서 전체 스레드는 읽지 못했다. 공식 정책으로 적용하지 않았다.
+
+출산 전후 결혼이민, 보호일시해제, 영문 체류불허 및 연금 사례의 제목과 목록을 동기화했다. 본문과 겹치는 11편의 상담 상자와 문답은 필요한 조건을 본문에 남긴 뒤 정리했다. 기존 자동 삽입 버튼은 하단 한 곳으로 줄였다. 순위·인용 효과나 모든 법령의 최신성까지 검증한 작업은 아니다.
